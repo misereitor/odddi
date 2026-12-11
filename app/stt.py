@@ -14,7 +14,9 @@ Contrato (plano l.150, governado pelo plano):
   (alias `audio` aceito) webm/ogg/wav/mp3 -> ffmpeg converte p/ wav
   16 kHz mono -> faster-whisper. lang=auto|en|pt (auto detecta; aluno
   falando EN com sotaque BR deve usar lang=en). Resposta:
-  {transcript, lang_detected, confidence, needs_confirmation}.
+  {transcript, lang_detected, confidence, needs_confirmation, device}
+  (device = cuda|cpu|api que rodou; aditivo no Todo 10 p/ o bench de
+  co-residencia provar qual device respondeu sem parsear log).
 - confidence = clamp(exp(avg_logprob), 0, 1) com avg_logprob = media
   ponderada pela duracao dos segmentos. ATENCAO: isto NAO e uma
   probabilidade calibrada do Whisper (media de log-probs de tokens
@@ -195,6 +197,9 @@ def build_response(raw: dict) -> dict:
         "lang_detected": raw.get("lang_detected"),
         "confidence": confidence,
         "needs_confirmation": confidence < CONFIDENCE_THRESHOLD,
+        # Todo 10 (aditivo): device que rodou (cuda/cpu/api); None nos
+        # fakes de teste antigos que nao devolvem o campo.
+        "device": raw.get("device"),
     }
 
 

@@ -1,0 +1,119 @@
+{
+  "generated_at": "2026-12-11T17:48:43.553213+00:00",
+  "model": "gemma4:12b",
+  "num_ctx": 8192,
+  "prompt": "Write a short story of about 120 words about a small robot learning to surf.",
+  "native_url": "http://127.0.0.1:11434",
+  "simulate_slow": false,
+  "thresholds": {
+    "tok_s_loss_max_pct": 10.0,
+    "ttft_worse_max_pct": 25.0
+  },
+  "note": "nativo re-medido nesta sessao (servico Ollama do host, so requests via API; servico nao reiniciado/reconfigurado); docker = container llm do compose pelo IP da rede interna; warmup descartado antes de cada medicao, com o outro lado descarregado via keep_alive=0",
+  "docker_url": "http://192.168.0.3:11434",
+  "docker_url_label": "compose-llm container IP (rede interna, sem porta publicada)",
+  "host_ollama_version": "0.33.2",
+  "runs_order": [
+    "native",
+    "docker",
+    "native",
+    "docker",
+    "native",
+    "docker"
+  ],
+  "native": {
+    "tok_s_median": 38.31148364393448,
+    "ttft_ms_median": 112.05410957336426,
+    "runs": [
+      {
+        "rep": 0,
+        "ttft_ms": 111.50026321411133,
+        "tok_s": 38.377701566516556,
+        "eval_count": 163,
+        "warmup_s_before": 4.8,
+        "vram_mib_after": 8601
+      },
+      {
+        "rep": 1,
+        "ttft_ms": 112.05410957336426,
+        "tok_s": 38.258582010204485,
+        "eval_count": 163,
+        "warmup_s_before": 4.6,
+        "vram_mib_after": 8601
+      },
+      {
+        "rep": 2,
+        "ttft_ms": 113.0669116973877,
+        "tok_s": 38.31148364393448,
+        "eval_count": 163,
+        "warmup_s_before": 4.8,
+        "vram_mib_after": 8601
+      }
+    ]
+  },
+  "docker": {
+    "tok_s_median_measured": 39.19616218446785,
+    "ttft_ms_median_measured": 113.08860778808594,
+    "tok_s_median": 39.19616218446785,
+    "ttft_ms_median": 113.08860778808594,
+    "runs": [
+      {
+        "rep": 0,
+        "ttft_ms": 5443.682670593262,
+        "tok_s": 39.350871927332385,
+        "eval_count": 161,
+        "warmup_s_before": 68.4,
+        "vram_mib_after": 8549
+      },
+      {
+        "rep": 1,
+        "ttft_ms": 112.54000663757324,
+        "tok_s": 39.15967711022014,
+        "eval_count": 161,
+        "warmup_s_before": 4.5,
+        "vram_mib_after": 8551
+      },
+      {
+        "rep": 2,
+        "ttft_ms": 113.08860778808594,
+        "tok_s": 39.19616218446785,
+        "eval_count": 161,
+        "warmup_s_before": 4.6,
+        "vram_mib_after": 8551
+      }
+    ]
+  },
+  "comparison": {
+    "tok_s_loss_pct": -2.309173272315794,
+    "ttft_worse_pct": 0.9232130964767261,
+    "tok_s_loss_max_pct": 10.0,
+    "ttft_worse_max_pct": 25.0,
+    "pass": true
+  },
+  "co_residence": {
+    "audio_fixture": "tests/fixtures/audio/en01.wav",
+    "chat_request_s": 0.3,
+    "chat_response_snippet": "Hello, how are you today?",
+    "llm_ps_models": [
+      "gemma4:12b"
+    ],
+    "llm_loaded_before_stt": true,
+    "vram_before_stt_mib": 8551,
+    "bench_user_register_status": 201,
+    "bench_user_email": "bench10-1797011448@example.local",
+    "stt_http_status": 200,
+    "stt_latency_ms": 2532.1,
+    "transcript": "Hello, how are you today?",
+    "stt_device": "cuda",
+    "stt_log_device": "cuda",
+    "vram_total_llm_whisper_mib": 10759,
+    "status": "cuda-ok"
+  },
+  "verdict": {
+    "pass": true,
+    "perf_pass": true,
+    "co_residence_pass": true,
+    "reason": "ok"
+  },
+  "vram_after_cleanup_mib": 2219
+}

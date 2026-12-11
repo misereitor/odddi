@@ -192,6 +192,15 @@ def test_allow_registration_zero_with_existing_user_403(client, monkeypatch):
     monkeypatch.setenv("ALLOW_REGISTRATION", "0")
     resp = _register(client, email="bia@example.com")
     assert resp.status_code == 403
+    # Todo 10: fechar registro NAO bloqueia login de usuario existente.
+    client.post("/api/auth/logout")
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "ana@example.com", "senha": "senha-forte-1"},
+    )
+    assert login.status_code == 200, login.text
+    assert login.json()["email"] == "ana@example.com"
+    assert client.get("/api/auth/me").status_code == 200
 
 
 def test_allow_registration_zero_bootstrap_allowed(client, monkeypatch):
