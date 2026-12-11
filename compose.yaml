@@ -35,6 +35,15 @@ services:
       STT_MODEL_DIR: "${STT_MODEL_DIR:-/models/voice/hf}"
       STT_MODEL: "${STT_MODEL:-large-v3-turbo}"
       STT_DEVICE: "${STT_DEVICE:-auto}"
+      # STT via API (Todo 7, desligado por padrao): defaults vazios/0/local
+      # sobem sem nada configurado. A chave NUNCA tem default real aqui —
+      # so passe STT_API_* pelo ambiente do dono apos declarar o teto.
+      STT_PROVIDER: "${STT_PROVIDER:-local}"
+      STT_API_ENABLED: "${STT_API_ENABLED:-0}"
+      STT_API_KEY: "${STT_API_KEY:-}"
+      STT_API_BASE_URL: "${STT_API_BASE_URL:-}"
+      STT_API_MODEL: "${STT_API_MODEL:-whisper-1}"
+      STT_API_MONTHLY_BUDGET_BRL: "${STT_API_MONTHLY_BUDGET_BRL:-0}"
     volumes:
       - dados_db:/data/db
       - modelos_voz:/models/voice

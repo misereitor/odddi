@@ -30,4 +30,16 @@ def health():
                 llm = "reachable"
     except Exception:
         llm = "down"
-    return {"status": "ok", "llm": llm}
+    # Todo 7: sinaliza o provider de STT efetivo. Sem TODAS as flags da
+    # API (ou com STT_PROVIDER != api) isto e "local" — aliases
+    # stt_provider/provider com o mesmo valor, que e o contrato do
+    # /api/stt/config. Nenhum valor secreto aqui, so o estado.
+    stt_cfg = stt.api_provider_config()
+    effective = stt_cfg["effective_provider"]
+    return {
+        "status": "ok",
+        "llm": llm,
+        "stt_provider": effective,
+        "provider": effective,
+        "provider_api_available": stt_cfg["provider_api_available"],
+    }

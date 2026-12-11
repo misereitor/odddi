@@ -24,7 +24,26 @@ Contrato (plano l.150, governado pelo plano):
 - Limites: max 25 MB (413) e 120 s de audio apos conversao (400);
   formato nao suportado/audio corrompido -> 400 sem stacktrace p/
   cliente. Arquivos temporarios sao apagados apos cada request.
-- NAO: enviar audio p/ nuvem (provider API e o Todo 7, desligado).
+- NAO: enviar audio p/ nuvem por padrao (provider API e o Todo 7,
+  DESLIGADO por padrao — ver abaixo).
+
+Adapter API (Todo 7, desligado por padrao):
+- Interface unica transcribe(audio_path, language) com duas
+  implementacoes: LocalWhisper (faster-whisper local, Todo 6) e
+  ApiWhisper (POST {STT_API_BASE_URL}/audio/transcriptions compativel
+  OpenAI, modelo STT_API_MODEL, default "whisper-1").
+- Selecao: STT_PROVIDER=local (DEFAULT) | api, ou ?provider=local|api
+  no POST (o query vence). Provider api SO ativa com TODAS as flags:
+  STT_API_ENABLED=1, STT_API_KEY nao-vazia, STT_API_BASE_URL presente e
+  STT_API_MONTHLY_BUDGET_BRL>0. Faltando qualquer uma: sem provider
+  explicito o endpoint cai p/ local; ?provider=api -> 503 explicativo
+  com ZERO chamadas de rede; /health sinaliza stt_provider=local.
+- GET /api/stt/config (auth) expoe so booleanos dos flags + modelo
+  (nunca o valor da chave/base/budget); anonimo -> 401.
+- Falha da API (500/rede/parse): fallback p/ local EXATAMENTE 1x, aluno
+  nunca ve 500 por esse caminho (falha local preserva o 503 do Todo 6).
+- Toda chamada API grava 1 linha em api_usage (data, duracao, provider,
+  ok|fallback, status HTTP) SEM conteudo (nunca transcript/audio).
 """
 
 import contextlib
@@ -39,6 +58,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
+from app import db
 from app.auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -51,6 +71,11 @@ if not logger.handlers:  # uvicorn nao expoe INFO da app por padrao
 router = APIRouter(prefix="/api", tags=["stt"])
 
 DEFAULT_MODEL = "large-v3-turbo"
+# Modelo default do provider API (compativel OpenAI). Documentado em
+# .env.example; sobrescrevivel por STT_API_MODEL (ex.: gpt-4o-mini-transcribe
+# num endpoint compativel que aceite esse id).
+DEFAULT_API_MODEL = "whisper-1"
+API_TIMEOUT_SECONDS = 60
 DEFAULT_MODEL_DIR = "/models/voice/hf"  # volume modelos_voz:/models/voice
 MAX_AUDIO_BYTES = 25 * 1024 * 1024
 MAX_AUDIO_SECONDS = 120
@@ -67,12 +92,87 @@ class STTEngineError(Exception):
     """Engine indisponivel nas 2 tentativas -> rota responde 503."""
 
 
+class STTApiError(Exception):
+    """Chamada ao provider API falhou (HTTP/rede/parse) -> fallback local 1x.
+
+    `status` = HTTP retornado pela API, ou None se falhou antes disso
+    (rede/parse). Nunca carrega transcript/audio (o log em api_usage e
+    sem conteudo por construcao)."""
+
+    def __init__(self, message, status=None):
+        super().__init__(message)
+        self.status = status
+
+
 def model_dir() -> str:
     return os.environ.get("STT_MODEL_DIR") or DEFAULT_MODEL_DIR
 
 
 def model_name() -> str:
     return os.environ.get("STT_MODEL") or DEFAULT_MODEL
+
+
+def api_model_name() -> str:
+    return os.environ.get("STT_API_MODEL") or DEFAULT_API_MODEL
+
+
+def _budget_declared() -> bool:
+    raw = (os.environ.get("STT_API_MONTHLY_BUDGET_BRL") or "").strip()
+    if not raw:
+        return False
+    try:
+        return float(raw) > 0
+    except ValueError:
+        return False
+
+
+def configured_provider() -> str:
+    """STT_PROVIDER normalizado: 'api' so com o valor exato; resto='local'."""
+    raw = (os.environ.get("STT_PROVIDER") or "local").strip().lower()
+    return "api" if raw == "api" else "local"
+
+
+def api_provider_config() -> dict:
+    """Estado PUBLICO dos flags do provider API (sem valores secretos).
+
+    provider_api_available = TODAS as condicoes do plano: enabled=1,
+    chave presente, base_url presente, budget>0. `missing` lista so os
+    NOMES das envs faltantes (nunca valores) p/ o 503 explicativo.
+    effective_provider = 'api' apenas se STT_PROVIDER=api E disponivel;
+    em qualquer outro caso 'local' (fallback sinalizado no /health).
+    """
+    enabled = (os.environ.get("STT_API_ENABLED") or "").strip() == "1"
+    has_key = bool((os.environ.get("STT_API_KEY") or "").strip())
+    has_base = bool((os.environ.get("STT_API_BASE_URL") or "").strip())
+    budget = _budget_declared()
+    missing = []
+    if not enabled:
+        missing.append("STT_API_ENABLED=1")
+    if not has_key:
+        missing.append("STT_API_KEY")
+    if not has_base:
+        missing.append("STT_API_BASE_URL")
+    if not budget:
+        missing.append("STT_API_MONTHLY_BUDGET_BRL>0")
+    available = enabled and has_key and has_base and budget
+    provider = configured_provider()
+    effective = "api" if (provider == "api" and available) else "local"
+    return {
+        "provider": provider,
+        "effective_provider": effective,
+        "stt_provider": effective,
+        "provider_api_available": available,
+        "api_enabled": enabled,
+        "api_key_configured": has_key,
+        "api_base_url_configured": has_base,
+        "api_budget_declared": budget,
+        "api_model": api_model_name(),
+        "missing": missing,
+    }
+
+
+def provider_api_available() -> bool:
+    return bool(api_provider_config()["provider_api_available"])
 
 
 def confidence_from_avg_logprob(avg_logprob: float) -> float:
@@ -233,6 +333,107 @@ class LocalWhisperEngine:
             return {**raw, "device": "cpu"}
 
 
+# Nome da interface unica (Todo 7): LocalWhisper e o engine do Todo 6.
+LocalWhisper = LocalWhisperEngine
+
+
+class ApiWhisper:
+    """Whisper via API compativel OpenAI (Todo 7, desligado por padrao).
+
+    Mesma superficie de LocalWhisper.transcribe(wav_path, language):
+    devolve o dict cru {transcript, lang_detected, avg_logprob, device}
+    p/ build_response montar a MESMA resposta publica do local.
+
+    POST {STT_API_BASE_URL}/audio/transcriptions (multipart: file wav,
+    model=STT_API_MODEL|whisper-1, response_format=verbose_json,
+    language quando nao-auto) com Authorization: Bearer $STT_API_KEY.
+    Pede verbose_json p/ ter segments[].avg_logprob (confidence no mesmo
+    padrao do local); sem segments, avg_logprob=0.0 (confidence 1.0 —
+    heuristica do contrato, nao probabilidade calibrada). Qualquer
+    falha (HTTP nao-200, rede, JSON invalido) -> STTApiError(status) e
+    a rota cai p/ local 1x. Este metodo NAO loga transcript/audio.
+    """
+
+    def transcribe(self, wav_path, language=None) -> dict:
+        base = (os.environ.get("STT_API_BASE_URL") or "").strip().rstrip("/")
+        key = (os.environ.get("STT_API_KEY") or "").strip()
+        if not base or not key:
+            # Defesa em profundidade: a rota so chama com flags completas;
+            # aqui tambem nunca sai p/ rede sem base+chave.
+            raise STTApiError("provider API nao configurado (base/chave ausentes)")
+        import httpx
+
+        try:
+            audio_bytes = Path(wav_path).read_bytes()
+        except OSError as exc:
+            raise STTApiError(f"nao foi possivel ler o audio convertido: {exc}") from exc
+        form = {"model": api_model_name(), "response_format": "verbose_json"}
+        if language:
+            form["language"] = language
+        try:
+            with httpx.Client(timeout=API_TIMEOUT_SECONDS) as client:
+                resp = client.post(
+                    f"{base}/audio/transcriptions",
+                    headers={"Authorization": f"Bearer {key}"},
+                    files={"file": ("audio.wav", audio_bytes, "audio/wav")},
+                    data=form,
+                )
+        except httpx.HTTPError as exc:
+            raise STTApiError(f"falha de rede p/ provider API: {exc}") from exc
+        if resp.status_code != 200:
+            raise STTApiError(
+                f"provider API respondeu {resp.status_code}",
+                status=int(resp.status_code),
+            )
+        try:
+            payload = resp.json()
+        except ValueError as exc:
+            raise STTApiError(
+                "provider API respondeu JSON invalido", status=int(resp.status_code)
+            ) from exc
+        if not isinstance(payload, dict) or "text" not in payload:
+            raise STTApiError(
+                "provider API respondeu sem campo 'text'", status=int(resp.status_code)
+            )
+        return {
+            "transcript": str(payload.get("text") or ""),
+            "lang_detected": payload.get("language") or language,
+            "avg_logprob": _avg_logprob_from_segments(payload.get("segments")),
+            "device": "api",
+        }
+
+
+def _avg_logprob_from_segments(segments) -> float:
+    """Media ponderada de avg_logprob dos segments (0.0 se nao houver)."""
+    if not isinstance(segments, list) or not segments:
+        return 0.0
+    weighted_sum, total_weight = 0.0, 0.0
+    for seg in segments:
+        if not isinstance(seg, dict):
+            continue
+        try:
+            weight = float(seg.get("end", 0) or 0) - float(seg.get("start", 0) or 0)
+            value = float(seg.get("avg_logprob", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        if weight <= 0:
+            weight = 1.0
+        weighted_sum += value * weight
+        total_weight += weight
+    return weighted_sum / total_weight if total_weight else 0.0
+
+
+def _record_api_usage_safely(duration, outcome, status) -> None:
+    """1 linha em api_usage por chamada API; falha de log nao derruba o STT
+    (transcript ja obtido/fallback em curso), mas e logada como warning."""
+    try:
+        db.record_api_usage(
+            duration_sec=duration, provider="api", outcome=outcome, status=status
+        )
+    except Exception as exc:  # tabela ausente/banco travado: nunca 500 p/ aluno
+        logger.warning("STT: falha ao gravar api_usage (%s)", exc)
+
+
 _engine = None
 _engine_lock = threading.Lock()
 
@@ -313,16 +514,44 @@ def transcribe_file(path, lang: str = "auto") -> dict:
             os.unlink(wav_path)
 
 
+@router.get("/stt/config")
+def stt_config_endpoint(current_user: dict = Depends(get_current_user)):
+    """Flags do provider API p/ a UI (Todo 9): so booleanos + modelo.
+
+    provider_api_available=true e a unica condicao p/ mostrar o seletor
+    "API (teste)". Nunca expoe valor de STT_API_KEY/STT_API_BASE_URL/
+    budget — apenas estado configurado/sim-nao. Anonimo -> 401 via
+    get_current_user.
+    """
+    return api_provider_config()
+
+
 @router.post("/stt")
 def stt_endpoint(
     current_user: dict = Depends(get_current_user),
     file: UploadFile | None = File(default=None, description="audio webm/ogg/wav/mp3"),
     audio: UploadFile | None = File(default=None, description="alias de 'file'"),
     lang: str = Query(default="auto", pattern="^(auto|en|pt)$"),
+    provider: str | None = Query(default=None, pattern="^(local|api)$"),
 ):
     upload = file if file is not None else audio
     if upload is None:
         raise HTTPException(status_code=422, detail="campo 'file' (multipart) e obrigatorio")
+    # Todo 7: selecao do provider. ?provider= explicito vence o env.
+    # ?provider=api sem TODAS as flags -> 503 explicativo ANTES de ler/
+    # converter o arquivo: ZERO chamadas de rede (e zero engine local).
+    cfg = api_provider_config()
+    requested = provider if provider is not None else cfg["provider"]
+    if provider == "api" and not cfg["provider_api_available"]:
+        raise HTTPException(
+            status_code=503,
+            detail=(
+                "provider API nao disponivel: faltam "
+                + ", ".join(cfg["missing"])
+                + "; configure as envs do STT via API ou use ?provider=local"
+            ),
+        )
+    use_api = requested == "api" and cfg["provider_api_available"]
     suffix = Path(upload.filename or "").suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
         raise HTTPException(
@@ -359,8 +588,45 @@ def stt_endpoint(
                 status_code=400,
                 detail=f"audio excede o limite de {MAX_AUDIO_SECONDS}s",
             )
+        engine_lang = _lang_param_to_engine(lang)
+        if use_api:
+            try:
+                raw = ApiWhisper().transcribe(wav_path, engine_lang)
+            except STTApiError as exc:
+                _record_api_usage_safely(duration, "fallback", exc.status)
+                logger.warning(
+                    "STT: provider API falhou (status=%s); fallback p/ local 1x (user=%s)",
+                    exc.status, current_user.get("id"),
+                )
+                try:
+                    raw = get_engine().transcribe(wav_path, engine_lang)
+                except STTEngineError:
+                    logger.exception(
+                        "STT: fallback local apos falha da API indisponivel user=%s",
+                        current_user.get("id"),
+                    )
+                    raise HTTPException(
+                        status_code=503,
+                        detail="transcricao indisponivel no momento; tente de novo em instantes",
+                    )
+            except Exception as exc:  # inesperado: mesmo fallback 1x, nunca 500 cru
+                _record_api_usage_safely(duration, "fallback", None)
+                logger.warning(
+                    "STT: provider API erro inesperado (%s); fallback p/ local 1x",
+                    exc,
+                )
+                try:
+                    raw = get_engine().transcribe(wav_path, engine_lang)
+                except STTEngineError:
+                    raise HTTPException(
+                        status_code=503,
+                        detail="transcricao indisponivel no momento; tente de novo em instantes",
+                    )
+            else:
+                _record_api_usage_safely(duration, "ok", 200)
+            return build_response(raw)
         try:
-            raw = get_engine().transcribe(wav_path, _lang_param_to_engine(lang))
+            raw = get_engine().transcribe(wav_path, engine_lang)
         except STTEngineError:
             logger.exception("STT: engine indisponivel para user=%s", current_user.get("id"))
             raise HTTPException(
