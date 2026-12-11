@@ -1,0 +1,26 @@
+{
+  "description": "20 casos de rubrica do tutor EN->PT (5 categorias x 4). Cada caso: production falada tipica de brasileiro, expected_corrected e keywords obrigatorios. Passagem: similaridade de tokens normalizados (Dice multiset) >= 0.8 E todos os keywords em corrected E explanation_pt aprovado pelo detector (ver scripts/bench_models.py).",
+  "categories": ["tempo_verbal", "preposicao", "ordem_pergunta", "cognato_falso", "vocabulario"],
+  "cases": [
+    {"id": "tv1", "category": "tempo_verbal", "spoken": "Yesterday he go to school.", "expected_corrected": "Yesterday he went to school.", "keywords": ["yesterday", "went", "school"]},
+    {"id": "tv2", "category": "tempo_verbal", "spoken": "She don't likes coffee.", "expected_corrected": "She doesn't like coffee.", "keywords": ["doesn't", "like", "coffee"]},
+    {"id": "tv3", "category": "tempo_verbal", "spoken": "They was happy yesterday.", "expected_corrected": "They were happy yesterday.", "keywords": ["they", "were", "happy"]},
+    {"id": "tv4", "category": "tempo_verbal", "spoken": "I will to call you tomorrow.", "expected_corrected": "I will call you tomorrow.", "keywords": ["will", "call", "tomorrow"]},
+    {"id": "pp1", "category": "preposicao", "spoken": "I am good in English.", "expected_corrected": "I am good at English.", "keywords": ["good", "at", "english"]},
+    {"id": "pp2", "category": "preposicao", "spoken": "He is married with Ana.", "expected_corrected": "He is married to Ana.", "keywords": ["married", "ana"]},
+    {"id": "pp3", "category": "preposicao", "spoken": "I depend of you.", "expected_corrected": "I depend on you.", "keywords": ["depend", "on", "you"]},
+    {"id": "pp4", "category": "preposicao", "spoken": "She arrived at home late.", "expected_corrected": "She arrived home late.", "keywords": ["arrived", "home", "late"]},
+    {"id": "op1", "category": "ordem_pergunta", "spoken": "Where you live?", "expected_corrected": "Where do you live?", "keywords": ["where", "do", "live"]},
+    {"id": "op2", "category": "ordem_pergunta", "spoken": "What you are doing?", "expected_corrected": "What are you doing?", "keywords": ["what", "are", "doing"]},
+    {"id": "op3", "category": "ordem_pergunta", "spoken": "You like coffee?", "expected_corrected": "Do you like coffee?", "keywords": ["do", "you", "like", "coffee"]},
+    {"id": "op4", "category": "ordem_pergunta", "spoken": "Why she didn't came?", "expected_corrected": "Why didn't she come?", "keywords": ["why", "didn't", "come"]},
+    {"id": "cf1", "category": "cognato_falso", "spoken": "I have 30 years.", "expected_corrected": "I am 30 years old.", "keywords": ["am", "years", "old"]},
+    {"id": "cf2", "category": "cognato_falso", "spoken": "I pretended my exam yesterday.", "expected_corrected": "I intended to take my exam yesterday.", "keywords": ["intended", "exam", "yesterday"]},
+    {"id": "cf3", "category": "cognato_falso", "spoken": "I went to the library to buy a book.", "expected_corrected": "I went to the bookstore to buy a book.", "keywords": ["bookstore", "buy", "book"]},
+    {"id": "cf4", "category": "cognato_falso", "spoken": "Actually, I work in a bank.", "expected_corrected": "Currently, I work in a bank.", "keywords": ["currently", "work", "bank"]},
+    {"id": "vc1", "category": "vocabulario", "spoken": "Can you borrow me your pen?", "expected_corrected": "Can you lend me your pen?", "keywords": ["lend", "pen"]},
+    {"id": "vc2", "category": "vocabulario", "spoken": "She has a lot of furnitures in the house.", "expected_corrected": "She has a lot of furniture in the house.", "keywords": ["furniture", "house"]},
+    {"id": "vc3", "category": "vocabulario", "spoken": "I am boring at the party.", "expected_corrected": "I am bored at the party.", "keywords": ["bored", "party"]},
+    {"id": "vc4", "category": "vocabulario", "spoken": "I made a photo of the beach.", "expected_corrected": "I took a photo of the beach.", "keywords": ["took", "photo", "beach"]}
+  ]
+}
