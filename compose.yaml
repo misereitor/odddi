@@ -44,6 +44,18 @@ services:
       STT_API_BASE_URL: "${STT_API_BASE_URL:-}"
       STT_API_MODEL: "${STT_API_MODEL:-whisper-1}"
       STT_API_MONTHLY_BUDGET_BRL: "${STT_API_MONTHLY_BUDGET_BRL:-0}"
+      # TTS dual nativo (Todo 8): Kokoro CPU na imagem (torch CPU +
+      # kokoro==0.9.4); pesos/vozes SOMENTE no volume modelos_voz
+      # (HF_HOME=/models/voice/hf), cache de audio em /models/voice/tts-cache
+      # com teto de 500 MB. TTS_ENABLED=0 deixa /api/tts/reply gracioso
+      # (urls null + tts_off=true) sem quebrar o chat. Ver docs/tts-decision.md.
+      TTS_ENABLED: "${TTS_ENABLED:-1}"
+      TTS_MODEL_DIR: "${TTS_MODEL_DIR:-/models/voice/hf}"
+      TTS_CACHE_DIR: "${TTS_CACHE_DIR:-/models/voice/tts-cache}"
+      TTS_CACHE_MAX_MB: "${TTS_CACHE_MAX_MB:-500}"
+      TTS_VOICE_EN: "${TTS_VOICE_EN:-af_heart}"
+      TTS_VOICE_PT: "${TTS_VOICE_PT:-pf_dora}"
+      HF_HOME: "${HF_HOME:-/models/voice/hf}"
     volumes:
       - dados_db:/data/db
       - modelos_voz:/models/voice

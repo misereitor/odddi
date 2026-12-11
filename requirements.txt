@@ -15,3 +15,8 @@ av==18.1.1
 python-multipart==0.0.21
 nvidia-cublas-cu12==12.8.4.1
 nvidia-cudnn-cu12==9.10.2.21
+# TTS dual nativo (Todo 8): kokoro pinado na mesma versao provada em
+# /opt/tts/kokoro (docs/tts-decision.md). O torch NAO entra aqui: o
+# Dockerfile instala antes, da index CPU (torch==2.13.0+cpu), p/ o pip
+# nao puxar o torch PyPI com wheels CUDA (GBs + VRAM); TTS e CPU-only.
+kokoro==0.9.4
