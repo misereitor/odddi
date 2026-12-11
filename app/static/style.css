@@ -182,8 +182,68 @@ dl.progresso-lista dd { margin: 0; text-align: right; }
 form.autenticacao { display: flex; flex-direction: column; gap: 10px; }
 form.autenticacao label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 
+/* R2: inicio, onboarding e navegacao inferior (mobile-first) */
+body { padding-bottom: 84px; }
+body:has(> main.pagina-chat) { padding-bottom: 0; }
+.nav-inferior {
+  position: fixed;
+  left: 0; right: 0; bottom: 0;
+  z-index: 10;
+  display: flex;
+  background: #fff;
+  border-top: 1px solid #d5dde8;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+body:has(> main.pagina-chat) .nav-inferior { position: static; flex: 0 0 auto; }
+.nav-inferior a {
+  flex: 1 1 0;
+  min-height: 52px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #1f3a5f;
+  text-decoration: none;
+  font-weight: 600;
+  padding: 6px 2px;
+  text-align: center;
+}
+.nav-inferior a[aria-current="page"] { background: #e8eefc; }
+.cta-principal {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 56px;
+  width: 100%;
+  border-radius: 12px;
+  background: #2b5aa6;
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.1rem;
+  text-decoration: none;
+  padding: 12px 16px;
+}
+.botao-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 10px 18px;
+  border-radius: 10px;
+  border: 1px solid #1f3a5f;
+  background: #2b5aa6;
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.secundario-link { background: #fff; color: #1f3a5f; }
+.campo-incompleto, .incompleto {
+  border: 2px solid #9b1c1c !important;
+  background: #fff5f5;
+}
+label.campo-incompleto { background: transparent; }
+
 @media (max-width: 560px) {
   main { padding: 10px; }
   .balao { max-width: 95%; }
   .linha-acoes button { flex: 1 1 auto; }
+  .nav-inferior a { font-size: .92rem; }
 }

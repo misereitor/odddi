@@ -62,6 +62,7 @@ def db_file(tmp_path, monkeypatch):
     path = tmp_path / "test.db"
     monkeypatch.setenv("DB_PATH", str(path))
     monkeypatch.setenv("ALLOW_REGISTRATION", "1")
+    monkeypatch.setenv("LLM_WARMUP", "0")  # contagem do mock nao pode sofrer com warmup
     monkeypatch.setenv("TTS_CACHE_DIR", str(tmp_path / "tts-cache"))
     monkeypatch.delenv("TTS_ENABLED", raising=False)
     db.init_db()
@@ -134,7 +135,7 @@ def test_login_page_serves_200_ptbr_without_login(client):
     assert "/static/app.js" in html
 
 
-@pytest.mark.parametrize("path", ["/", "/plano", "/progresso"])
+@pytest.mark.parametrize("path", ["/", "/conversa", "/onboarding", "/plano", "/progresso"])
 def test_protected_pages_redirect_to_login_without_session(client, path):
     resp = client.get(path, follow_redirects=False)
     assert resp.status_code in (301, 302, 303, 307, 308), resp.text
@@ -144,9 +145,14 @@ def test_protected_pages_redirect_to_login_without_session(client, path):
 @pytest.mark.parametrize(
     "path,markers",
     [
-        ("/", ["Conversa", "Gravar", "transcript-box", "Confirmo o texto acima",
+        ("/", ["Olá", "Conversar com a tutora", "home-saudacao", "nav-inferior",
+               "O que faço agora"]),
+        ("/conversa", ["Conversa com a Mia", "Gravar", "transcript-box", "Confirmo o texto acima",
                "Ouvir tutor automaticamente", "autoplay-toggle"]),
-        ("/plano", ["Meu plano", "Refazer teste de nível", "Trilha de unidades",
+        ("/onboarding", ["Eu sou a Mia", "Permitir microfone", "Começar a conversar",
+               "Fazer teste rápido", "Escolher nível provisório"]),
+        ("/plano", ["Meu plano", "Fazer teste de nível", "Trilha de unidades",
+                    "Unidade atual", "Começar unidade",
                     "Estudar vocabulário de hoje", "progresso-lista"]),
         ("/progresso", ["Progresso", "Sequência de dias", "Correções recebidas"]),
     ],
@@ -203,7 +209,7 @@ def test_frontend_css_mobile_rules():
     css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
     assert "min-height: 44px" in css
     assert "needs-confirmation" in css  # destaque amarelo da baixa confianca
-    for nome in ("index.html", "login.html", "plano.html", "progresso.html"):
+    for nome in ("index.html", "conversa.html", "onboarding.html", "login.html", "plano.html", "progresso.html"):
         html = (STATIC_DIR / nome).read_text(encoding="utf-8")
         assert 'name="viewport"' in html, nome
 
@@ -326,7 +332,7 @@ console.log("NODE_R1_OK");
 
 def test_r1_no_jargon_and_plain_autoplay_copy():
     js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
-    for nome in ("index.html", "plano.html", "progresso.html"):
+    for nome in ("conversa.html", "plano.html", "progresso.html"):
         html = (STATIC_DIR / nome).read_text(encoding="utf-8")
         for jargao in ("decisão registrada", "turno de voz", "desligado após texto",
                        "desligado pelo botão"):
@@ -335,14 +341,14 @@ def test_r1_no_jargon_and_plain_autoplay_copy():
     assert "A tutora vai falar as respostas em voz alta." in js
     assert "A tutora responde só por texto. Toque no áudio para ouvir." in js
     assert "A tutora vai falar as respostas em voz alta." in (
-        STATIC_DIR / "index.html").read_text(encoding="utf-8")
+        STATIC_DIR / "conversa.html").read_text(encoding="utf-8")
     assert "autoplay-toggle" in js and ".addEventListener" in js
 
 
 def test_r1_transcript_panel_hidden_and_chat_layout():
     import re
 
-    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    html = (STATIC_DIR / "conversa.html").read_text(encoding="utf-8")
     painel = re.search(r'<section[^>]*id="painel-transcricao"[^>]*>', html)
     assert painel and "oculto" in painel.group(0), "painel deve nascer oculto"
     for marcador in ("chat-pendente", "chat-cancelar-btn", "chat-retry-btn",
@@ -377,6 +383,104 @@ def test_r1_plano_progresso_loading_empty_error_states():
                      "renderProgressoIndisponivel", "renderPlanoIndisponivel",
                      "Nenhuma unidade disponível neste nível ainda."):
         assert marcador in js, marcador
+
+
+def test_r2_home_onboarding_placement_static_contracts():
+    home = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    conversa = (STATIC_DIR / "conversa.html").read_text(encoding="utf-8")
+    onboarding = (STATIC_DIR / "onboarding.html").read_text(encoding="utf-8")
+    plano = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
+
+    # Home: saudacao, CTA principal, recomendado, nav inferior.
+    for marcador in ("home-saudacao", "Conversar com a tutora", "Revisar frases de hoje",
+                     "Fazer uma conversa curta", "Continue de onde parou", "nav-inferior"):
+        assert marcador in home or marcador in js, marcador
+    # Chat saiu da home p/ /conversa com o nome da tutora.
+    assert "Conversa com a Mia" in conversa
+    assert "chat-messages" in conversa and "chat-messages" not in home
+    # Onboarding: campos saneados, microfone, nivel provisorio/teste/skip.
+    for marcador in ("Eu sou a Mia, sua tutora", "praticar falando inglês",
+                     'value="viagem"', 'value="morar-fora"', 'value="nunca_estudei"',
+                     'value="consigo_conversar"', "Muito apoio em português",
+                     "Pouco apoio em português", "Fazer teste rápido",
+                     "estimativa, você pode mudar depois", "Permitir microfone",
+                     "Começar a conversar", "Pular por enquanto"):
+        assert marcador in onboarding, marcador
+    # Placement: placeholder vazio+disabled (nada pre-marcado), contador,
+    # resultado com estimativa e ajuste manual.
+    for marcador in ("Escolha uma alternativa", 'placeholder.value = ""',
+                     "placeholder.disabled = true", "placeholder.selected = true",
+                     "Faltam ", "placement-contador", "Sua estimativa de nível: ",
+                     "pontuação ", " de ", "Ajustar manualmente",
+                     "Você pode refazer quando quiser", "campo-incompleto"):
+        assert marcador in js or marcador in plano, marcador
+    assert ".campo-incompleto" in css or ".incompleto" in css
+    # Nivel por origem e unidade pendente (chave literal da spec R2).
+    for marcador in ("Nível atual: ", "Nível estimado: ", "(teste)",
+                     "(escolhido por você)", "Nível ainda não definido",
+                     "inglesia.pendingUnit", "lesson_unit_id",
+                     "Começar unidade", "Continuar unidade"):
+        assert marcador in js or marcador in plano, marcador
+    # Redirects R2 no cliente.
+    assert 'window.location.href = "/onboarding"' in js
+    assert "/api/learning/profile" in js and "/api/learning/onboarding" in js
+
+
+def test_node_r2_pure_helpers():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// Nivel nunca inventado: null fica null; rotulo segue a origem.
+assert.strictEqual(m.pickProgress({}).nivel, null);
+assert.strictEqual(m.pickProgress({nivel: "B1", vocab_due: 3}).due, 3);
+assert.strictEqual(m.rotuloNivelPerfil(null), "Nível ainda não definido");
+assert.strictEqual(m.rotuloNivelPerfil({nivel: null}), "Nível ainda não definido");
+assert.strictEqual(
+  m.rotuloNivelPerfil({nivel: "B1", level_source: "placement", placement_taken: true}),
+  "Nível atual: B1 (teste)");
+assert.strictEqual(
+  m.rotuloNivelPerfil({nivel: "A2", level_source: "manual"}),
+  "Nível estimado: A2 (escolhido por você)");
+assert.strictEqual(
+  m.rotuloNivelPerfil({nivel: "A1", level_source: "onboarding"}),
+  "Nível estimado: A1 (escolhido por você)");
+// Saudacao: display_name primeiro; senao prefixo do e-mail.
+assert.strictEqual(m.primeiroNome("Ana Maria", "bia@exemplo.local"), "Ana");
+assert.strictEqual(m.primeiroNome("", "bia.silva@exemplo.local"), "bia.silva");
+assert.strictEqual(m.primeiroNome(null, null), "");
+// Completeza do placement: choice vazia e written em branco faltam.
+assert.deepStrictEqual(m.placementFaltantes(["is", "", "  ", "went"]), [1, 2]);
+assert.strictEqual(m.placementCompleto(["is", "went"]), true);
+assert.strictEqual(m.placementCompleto(["is", " "]), false);
+assert.deepStrictEqual(
+  m.placementFaltantes([{value: "is"}, {value: " "}]), [1]);
+// Unidade pendente: roundtrip JSON {unit_id} + leitura tolerante.
+function fakeStorage() {
+  const d = {};
+  return {
+    getItem: (k) => (k in d ? d[k] : null),
+    setItem: (k, v) => { d[k] = String(v); },
+    removeItem: (k) => { delete d[k]; },
+  };
+}
+const s = fakeStorage();
+assert.strictEqual(m.salvarUnidadePendenteEm(s, "A1-U1"), true);
+assert.deepStrictEqual(m.lerUnidadePendenteEm(s), {unit_id: "A1-U1"});
+m.limparUnidadePendenteEm(s);
+assert.strictEqual(m.lerUnidadePendenteEm(s), null);
+console.log("NODE_R2_OK");
+"""
+    run = subprocess.run(
+        [node, "-e", script, app_js], capture_output=True, text=True, timeout=60
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_R2_OK" in run.stdout
 
 
 # -------------------------------------------------------------- E2E HTTP
@@ -433,5 +537,5 @@ def test_e2e_register_placement_chat_tts_review_vocab(client):
 def test_pages_still_200_after_e2e_flow(client):
     _register(client)
     client.post("/api/learning/placement", json={"answers": _perfect_answers()})
-    for path in ("/", "/login", "/plano"):
+    for path in ("/", "/login", "/conversa", "/onboarding", "/plano"):
         assert client.get(path).status_code == 200, path

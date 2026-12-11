@@ -144,6 +144,74 @@ function lerSessaoSelecionadaEm(armazenamento) {
   return Number.isFinite(valor) && valor > 0 ? Math.floor(valor) : null;
 }
 
+/* R2: unidade pendente escolhida no Plano (especificacao R2 pede esta
+ * chave literal) e rotulos de nivel conforme a ORIGEM (sem A1 fake). */
+var UNIDADE_PENDENTE_CHAVE = "inglesia.pendingUnit";
+
+function salvarUnidadePendenteEm(armazenamento, unitId) {
+  if (!armazenamento || !unitId) return false;
+  try {
+    armazenamento.setItem(UNIDADE_PENDENTE_CHAVE, JSON.stringify({ unit_id: String(unitId) }));
+    return true;
+  } catch (e) { return false; }
+}
+
+function lerUnidadePendenteEm(armazenamento) {
+  var bruto = lerTextoArmazenado(armazenamento, UNIDADE_PENDENTE_CHAVE);
+  if (!bruto || !bruto.trim()) return null;
+  try {
+    var dados = JSON.parse(bruto);
+    if (dados && dados.unit_id) return { unit_id: String(dados.unit_id) };
+  } catch (e) { /* legado: valor puro vira unit_id */ }
+  return bruto.trim() ? { unit_id: bruto.trim() } : null;
+}
+
+function limparUnidadePendenteEm(armazenamento) {
+  if (!armazenamento) return false;
+  try { armazenamento.removeItem(UNIDADE_PENDENTE_CHAVE); return true; }
+  catch (e) { return false; }
+}
+
+/* Sem teste e sem escolha, o nivel e null — nunca "A1" inventado (R2 #6). */
+function rotuloNivelPerfil(perfil) {
+  if (!perfil || !perfil.nivel) return "Nível ainda não definido";
+  if (perfil.level_source === "manual" || perfil.level_source === "onboarding") {
+    return "Nível estimado: " + perfil.nivel + " (escolhido por você)";
+  }
+  if (perfil.level_source === "placement" || perfil.placement_taken === true) {
+    return "Nível atual: " + perfil.nivel + " (teste)";
+  }
+  return "Nível atual: " + perfil.nivel;
+}
+
+function primeiroNome(displayName, email) {
+  if (displayName && String(displayName).trim()) {
+    return String(displayName).trim().split(/\s+/)[0];
+  }
+  if (email && String(email).indexOf("@") > 0) {
+    return String(email).split("@")[0];
+  }
+  return "";
+}
+
+/* Completeza do placement no cliente (o servidor tambem barra, 400):
+ * valores = array alinhado a PLACEMENT_TASKS (strings ou {id,value}). */
+function placementFaltantes(valores) {
+  var faltantes = [];
+  var lista = Array.isArray(valores) ? valores : [];
+  lista.forEach(function (item, indice) {
+    var valor = item && typeof item === "object" ? item.value : item;
+    if (valor === undefined || valor === null || !String(valor).trim()) {
+      faltantes.push(indice);
+    }
+  });
+  return faltantes;
+}
+
+function placementCompleto(valores) {
+  return placementFaltantes(valores).length === 0;
+}
+
 /* Campos reais de /api/progress (Todo 5) com aliases tolerados. */
 function pickProgress(dados) {
   var d = dados || {};
@@ -154,11 +222,13 @@ function pickProgress(dados) {
     return padrao;
   }
   return {
-    nivel: campo(["nivel"], "A1"),
+    /* R2 #6: null continua null — quem chama decide o texto exibido. */
+    nivel: campo(["nivel"], null),
     streak: campo(["streak_dias", "streak"], 0),
     correcoes: campo(["total_correcoes", "correcoes"], 0),
     dominio: campo(["vocab_dominio", "dominio"], 0),
     unidades: campo(["unidades_concluidas", "unidades"], 0),
+    due: campo(["vocab_due", "due"], 0),
   };
 }
 
@@ -247,12 +317,40 @@ async function sair() {
   window.location.href = "/login";
 }
 
+/* R2: destino pos-login — onboarding pendente vai p/ /onboarding;
+ * qualquer falha ao ler o perfil cai para "/" (nunca trava na tela). */
+async function destinoAposEntrar() {
+  try {
+    var perfil = await apiFetch("/api/learning/profile");
+    if (perfil && perfil.prefs && perfil.prefs.onboarding_done === false) {
+      return "/onboarding";
+    }
+  } catch (e) { /* segue p/ inicio */ }
+  return "/";
+}
+
+async function redirecionarAposEntrar() {
+  window.location.href = await destinoAposEntrar();
+}
+
+/* Guarda R2: logado com onboarding pendente so fica no onboarding. */
+async function exigirOnboardingConcluido() {
+  try {
+    var perfil = await apiFetch("/api/learning/profile");
+    if (perfil && perfil.prefs && perfil.prefs.onboarding_done === false) {
+      window.location.href = "/onboarding";
+      return false;
+    }
+    return true;
+  } catch (e) { return true; /* falha nao prende o aluno fora do app */ }
+}
+
 /* ---------------- login / registro ---------------- */
 
 async function initLogin() {
   try {
     await apiFetch("/api/auth/me");
-    window.location.href = "/";
+    await redirecionarAposEntrar();
     return;
   } catch (e) { /* sem sessao: mostra o formulario */ }
 
@@ -266,7 +364,7 @@ async function initLogin() {
           email: $("login-email").value.trim(),
           senha: $("login-senha").value,
         });
-        window.location.href = "/";
+        await redirecionarAposEntrar();
       } catch (e) {
         mostrarErro("login-erro", "Não foi possível entrar: " + e.message);
       }
@@ -283,7 +381,8 @@ async function initLogin() {
           email: $("registro-email").value.trim(),
           senha: $("registro-senha").value,
         });
-        window.location.href = "/";
+        /* R2: conta nova sempre passa pelo onboarding primeiro. */
+        window.location.href = "/onboarding";
       } catch (e) {
         mostrarErro("registro-erro", "Não foi possível criar a conta: " + e.message);
       }
@@ -475,7 +574,12 @@ async function enviarParaChat(texto, origem, signal) {
   mostrarErro("chat-erro", "");
   var corpo = { message_en: limpo };
   if (currentSessionId) corpo.session_id = currentSessionId;
+  /* R2 #7: unidade escolhida no Plano entra no 1o envio e sai depois
+   * do sucesso (cancelar/erro mantem o contexto p/ a nova tentativa). */
+  var pendente = lerUnidadePendenteEm(armazenamentoLocal());
+  if (pendente && pendente.unit_id) corpo.lesson_unit_id = pendente.unit_id;
   var dados = await apiJson("/api/chat", "POST", corpo, signal ? { signal: signal } : undefined);
+  if (pendente && pendente.unit_id) limparUnidadePendenteEm(armazenamentoLocal());
   currentSessionId = dados.session_id;
   persistirSessaoSelecionada(currentSessionId);
   renderizarTurno(limpo, dados);
@@ -1004,20 +1108,50 @@ async function initChat() {
 
 /* ---------------- progresso (compartilhado) ---------------- */
 
+var perfilAtual = null;
+
+function renderNivelPlano(perfil) {
+  var nivelEl = $("nivel-atual");
+  if (nivelEl) nivelEl.textContent = rotuloNivelPerfil(perfil);
+  var btn = $("btn-refazer-placement");
+  if (btn) {
+    btn.textContent = perfil && perfil.placement_taken
+      ? "Refazer teste de nível" : "Fazer teste de nível";
+  }
+  var sel = $("select-nivel");
+  if (sel && perfil && perfil.nivel) sel.value = perfil.nivel;
+}
+
+async function carregarPerfil() {
+  try {
+    perfilAtual = await apiFetch("/api/learning/profile");
+    renderNivelPlano(perfilAtual);
+    return perfilAtual;
+  } catch (e) {
+    return perfilAtual;
+  }
+}
+
 function renderProgresso(dados) {
   var p = pickProgress(dados);
   var lista = $("progresso-lista");
   if (!lista) return;
-  var valores = { nivel: p.nivel, streak: p.streak, correcoes: p.correcoes, dominio: p.dominio, unidades: p.unidades };
+  var valores = {
+    nivel: p.nivel === null || p.nivel === undefined ? "Não definido ainda" : p.nivel,
+    streak: p.streak, correcoes: p.correcoes, dominio: p.dominio, unidades: p.unidades,
+  };
   lista.querySelectorAll("[data-campo]").forEach(function (dd) {
     var campo = dd.getAttribute("data-campo");
     if (Object.prototype.hasOwnProperty.call(valores, campo)) dd.textContent = String(valores[campo]);
   });
+  /* No Plano o #nivel-atual usa a origem (perfil); sem perfil lido,
+   * mostra "nao definido" em vez do antigo A1 mascarado. */
   var nivelEl = $("nivel-atual");
-  if (nivelEl) nivelEl.textContent = String(p.nivel);
+  if (nivelEl && !perfilAtual) {
+    nivelEl.textContent = p.nivel ? ("Nível atual: " + p.nivel) : "Nível ainda não definido";
+  }
   var sel = $("select-nivel");
-  if (sel && Array.prototype.indexOf.call(sel.options, p.nivel) >= 0) sel.value = p.nivel;
-  else if (sel && ["A1", "A2", "B1", "B2", "C1"].indexOf(p.nivel) >= 0) sel.value = p.nivel;
+  if (sel && p.nivel && ["A1", "A2", "B1", "B2", "C1"].indexOf(p.nivel) >= 0) sel.value = p.nivel;
 }
 
 var retryProgressoLigado = false;
@@ -1090,10 +1224,41 @@ function renderTrilha(dados) {
     li.appendChild(status);
     ul.appendChild(li);
   });
-  if (dados && dados.nivel) {
-    var nivelEl = $("nivel-atual");
-    if (nivelEl) nivelEl.textContent = dados.nivel;
+  renderUnidadeAtual(unidades);
+}
+
+/* R2 #7: cartao da unidade atual com objetivo + botao grande. */
+var unidadeAtualId = null;
+
+function renderUnidadeAtual(unidades) {
+  var objetivo = $("unidade-atual-objetivo");
+  var btn = $("btn-unidade-atual");
+  if (!objetivo || !btn) return;
+  var lista = unidades || [];
+  var indice = -1;
+  for (var i = 0; i < lista.length; i++) {
+    if (lista[i].status === "em_andamento") { indice = i; break; }
   }
+  if (indice < 0) {
+    unidadeAtualId = null;
+    objetivo.textContent = lista.length
+      ? "Todas as unidades deste nível foram concluídas. Parabéns — você pode refazer o teste ou conversar livremente."
+      : "Nenhuma unidade disponível neste nível ainda.";
+    btn.classList.add("oculto");
+    return;
+  }
+  var atual = lista[indice];
+  unidadeAtualId = atual.id || null;
+  objetivo.textContent = (atual.titulo || atual.id) + " — " + (atual.can_do || "");
+  var jaTemConcluida = lista.some(function (u) { return u.status === "concluida"; });
+  btn.textContent = (indice > 0 || jaTemConcluida) ? "Continuar unidade" : "Começar unidade";
+  btn.classList.remove("oculto");
+}
+
+function comecarUnidadeAtual() {
+  if (!unidadeAtualId) return;
+  salvarUnidadePendenteEm(armazenamentoLocal(), unidadeAtualId);
+  window.location.href = "/conversa";
 }
 
 var retryPlanoLigado = false;
@@ -1144,6 +1309,37 @@ async function carregarPlano() {
   }
 }
 
+function valoresPlacement() {
+  return PLACEMENT_TASKS.map(function (task) {
+    var campo = $("placement-" + task.id);
+    return campo ? campo.value : "";
+  });
+}
+
+var placementEnvioTentado = false;
+
+function atualizarContadorPlacement() {
+  var faltantes = placementFaltantes(valoresPlacement());
+  var contador = $("placement-contador");
+  if (contador) {
+    contador.textContent = faltantes.length === 0
+      ? "Todas as perguntas respondidas. Pronto para enviar!"
+      : "Faltam " + faltantes.length + (faltantes.length === 1 ? " pergunta" : " perguntas");
+  }
+  PLACEMENT_TASKS.forEach(function (task, indice) {
+    var campo = $("placement-" + task.id);
+    if (!campo) return;
+    var falta = faltantes.indexOf(indice) >= 0;
+    /* Destaque so depois da 1a tentativa de envio incompleto. */
+    var destacar = falta && placementEnvioTentado;
+    campo.classList.toggle("campo-incompleto", destacar);
+    campo.classList.toggle("incompleto", destacar);
+    if (falta) campo.setAttribute("aria-invalid", "true");
+    else campo.removeAttribute("aria-invalid");
+  });
+  return faltantes;
+}
+
 function montarPlacement() {
   var form = $("form-placement");
   if (!form || form.childNodes.length > 0) return;
@@ -1155,6 +1351,13 @@ function montarPlacement() {
     var campo;
     if (task.kind === "choice") {
       campo = document.createElement("select");
+      /* R2 #2: placeholder vazio selecionado — nada vem pre-marcado. */
+      var placeholder = document.createElement("option");
+      placeholder.value = "";
+      placeholder.textContent = "Escolha uma alternativa";
+      placeholder.selected = true;
+      placeholder.disabled = true;
+      campo.appendChild(placeholder);
       task.options.forEach(function (op) {
         var opt = document.createElement("option");
         opt.value = op;
@@ -1164,25 +1367,56 @@ function montarPlacement() {
     } else {
       campo = document.createElement("input");
       campo.type = "text";
+      campo.value = "";
     }
     campo.id = "placement-" + task.id;
+    campo.required = true;
     campo.setAttribute("data-task-id", task.id);
+    campo.addEventListener("input", atualizarContadorPlacement);
+    campo.addEventListener("change", atualizarContadorPlacement);
     form.appendChild(campo);
   });
+  atualizarContadorPlacement();
 }
 
 async function enviarPlacement() {
-  var respostas = [];
-  PLACEMENT_TASKS.forEach(function (task) {
+  montarPlacement();
+  placementEnvioTentado = true;
+  var faltantes = atualizarContadorPlacement();
+  var respostas = PLACEMENT_TASKS.map(function (task) {
     var campo = $("placement-" + task.id);
-    if (campo) respostas.push({ id: task.id, value: campo.value });
+    return { id: task.id, value: campo ? campo.value : "" };
   });
+  if (faltantes.length > 0) {
+    /* Nunca chama a API incompleto: destaca o que falta e resume. */
+    mostrarErro(
+      "placement-resumo",
+      "Faltam " + faltantes.length + (faltantes.length === 1 ? " pergunta" : " perguntas")
+        + ": responda todas antes de enviar."
+    );
+    var primeiro = $("placement-" + PLACEMENT_TASKS[faltantes[0]].id);
+    if (primeiro && primeiro.focus) primeiro.focus();
+    return;
+  }
+  mostrarErro("placement-resumo", "");
   try {
     var dados = await apiJson("/api/learning/placement", "POST", { answers: respostas });
+    var painel = $("placement-resultado-painel");
+    if (painel) painel.classList.remove("oculto");
     var el = $("placement-resultado");
-    if (el) el.textContent = "Novo nível: " + dados.nivel + " (pontuação " + dados.score + ").";
+    if (el) {
+      el.textContent = "Sua estimativa de nível: " + dados.nivel
+        + " (pontuação " + dados.score + " de " + PLACEMENT_TASKS.length + ")";
+    }
+    var explicacao = $("placement-explicacao");
+    if (explicacao) {
+      explicacao.textContent = "É só uma estimativa para começar: se não combinar com você, ajuste manualmente abaixo.";
+    }
+    var ajuste = $("placement-ajuste-nivel");
+    if (ajuste) ajuste.value = dados.nivel;
     await carregarPlano();
     await carregarProgresso();
+    await carregarPerfil();
   } catch (e) {
     mostrarErro("plano-erro", "Não foi possível salvar o teste de nível: " + e.message);
   }
@@ -1255,6 +1489,7 @@ async function initPlano() {
   ligarRetryProgresso();
   await carregarPlano();
   await carregarProgresso();
+  await carregarPerfil();
 
   var btnPlacement = $("btn-refazer-placement");
   if (btnPlacement) {
@@ -1264,8 +1499,33 @@ async function initPlano() {
       if (secao) secao.classList.remove("oculto");
     });
   }
+  /* R2: vindo do onboarding (/plano#placement), abre o teste direto. */
+  if (typeof window !== "undefined" && window.location.hash.indexOf("placement") >= 0) {
+    montarPlacement();
+    var secaoHash = $("secao-placement");
+    if (secaoHash) secaoHash.classList.remove("oculto");
+  }
   var btnEnviarPlacement = $("btn-enviar-placement");
   if (btnEnviarPlacement) btnEnviarPlacement.addEventListener("click", enviarPlacement);
+
+  var btnUnidade = $("btn-unidade-atual");
+  if (btnUnidade) btnUnidade.addEventListener("click", comecarUnidadeAtual);
+
+  var btnAjustarPlacement = $("btn-ajustar-placement");
+  if (btnAjustarPlacement) {
+    btnAjustarPlacement.addEventListener("click", async function () {
+      var selAjuste = $("placement-ajuste-nivel");
+      if (!selAjuste || !selAjuste.value) return;
+      try {
+        await apiJson("/api/learning/level", "PATCH", { nivel: selAjuste.value });
+        await carregarPlano();
+        await carregarProgresso();
+        await carregarPerfil();
+      } catch (e) {
+        mostrarErro("plano-erro", "Não foi possível ajustar o nível: " + e.message);
+      }
+    });
+  }
 
   var btnSalvarNivel = $("btn-salvar-nivel");
   if (btnSalvarNivel) {
@@ -1276,6 +1536,7 @@ async function initPlano() {
         await apiJson("/api/learning/level", "PATCH", { nivel: sel.value });
         await carregarPlano();
         await carregarProgresso();
+        await carregarPerfil();
       } catch (e) {
         mostrarErro("plano-erro", "Não foi possível mudar o nível: " + e.message);
       }
@@ -1300,6 +1561,200 @@ async function initPlano() {
   });
 }
 
+/* ---------------- inicio (home, R2) ---------------- */
+
+async function initHome() {
+  var btnRetry = $("home-retry-btn");
+  if (btnRetry) {
+    btnRetry.addEventListener("click", function () { window.location.reload(); });
+  }
+  async function buscar(caminho) {
+    try { return await apiFetch(caminho); } catch (e) { return null; }
+  }
+  var resultados = await Promise.all([
+    buscar("/api/auth/me"),
+    buscar("/api/learning/profile"),
+    buscar("/api/progress"),
+    buscar("/api/sessions"),
+  ]);
+  var me = resultados[0];
+  var perfil = resultados[1];
+  var progresso = resultados[2];
+  var sessoes = resultados[3];
+
+  var nome = "";
+  if (perfil && perfil.prefs) {
+    nome = primeiroNome(perfil.prefs.display_name, me && me.email);
+  }
+  if (!nome && me) nome = primeiroNome(me.nome, me.email);
+  var saudacao = $("home-saudacao");
+  if (saudacao) saudacao.textContent = nome ? ("Olá, " + nome + "!") : "Olá!";
+
+  var nivelEl = $("home-nivel");
+  if (nivelEl) {
+    if (perfil) nivelEl.textContent = rotuloNivelPerfil(perfil);
+    else if (progresso && progresso.nivel) nivelEl.textContent = "Nível atual: " + progresso.nivel;
+    else nivelEl.textContent = "Nível ainda não definido";
+  }
+  var p = pickProgress(progresso || {});
+  var streakEl = $("home-streak");
+  if (streakEl) {
+    streakEl.textContent = progresso
+      ? (p.streak + (p.streak === 1 ? " dia" : " dias"))
+      : "Não carregado";
+  }
+
+  var recTexto = $("home-recomendado-texto");
+  var recLink = $("home-recomendado-link");
+  var due = progresso ? Number(pickProgress(progresso).due) || 0 : 0;
+  if (recTexto && recLink) {
+    if (due > 0) {
+      recTexto.textContent = "Você tem " + due + (due === 1 ? " frase" : " frases")
+        + " para revisar hoje. Um pouquinho por dia fixa mais que maratonas.";
+      recLink.href = "/plano";
+      recLink.textContent = "Revisar frases de hoje";
+    } else {
+      recTexto.textContent = "Que tal uma conversa curta com a Mia para aquecer? Poucos minutos já contam.";
+      recLink.href = "/conversa";
+      recLink.textContent = "Fazer uma conversa curta";
+    }
+  }
+
+  if (Array.isArray(sessoes) && sessoes.length > 0) {
+    var ultima = sessoes[0];
+    var cartao = $("home-ultima-sessao-cartao");
+    var texto = $("home-ultima-sessao-texto");
+    var link = $("home-ultima-sessao-link");
+    if (cartao && texto && link) {
+      var quando = "";
+      var dataBruta = ultima.atualizado_em || ultima.criado_em;
+      if (dataBruta) {
+        var data = new Date(dataBruta);
+        if (!isNaN(data.getTime())) quando = " — " + data.toLocaleDateString("pt-BR");
+      }
+      texto.textContent = (ultima.titulo || ("Conversa " + ultima.id)) + quando;
+      link.href = "/conversa";
+      link.addEventListener("click", function () {
+        persistirSessaoSelecionada(Number(ultima.id));
+      });
+      cartao.classList.remove("oculto");
+    }
+  }
+
+  if (!perfil && !progresso) {
+    mostrarErro("home-erro", "Não foi possível carregar o início. Tente de novo.");
+    mostrarOculto("home-retry-btn", false);
+  } else {
+    mostrarErro("home-erro", "");
+    mostrarOculto("home-retry-btn", true);
+  }
+}
+
+/* ---------------- onboarding (R2) ---------------- */
+
+function coletarOnboarding() {
+  var corpo = {};
+  var nomeEl = $("onboarding-nome");
+  if (nomeEl && nomeEl.value.trim()) corpo.display_name = nomeEl.value.trim();
+  var objetivoEl = $("onboarding-objetivo");
+  if (objetivoEl && objetivoEl.value) corpo.goal = objetivoEl.value;
+  var famEl = $("onboarding-familiaridade");
+  if (famEl && famEl.value) corpo.familiarity = famEl.value;
+  var apoioEl = $("onboarding-apoio");
+  if (apoioEl && apoioEl.value !== "") corpo.pt_support = apoioEl.value === "1";
+  var nivelEl = $("onboarding-nivel");
+  if (nivelEl && nivelEl.value) corpo.provisional_level = nivelEl.value;
+  return corpo;
+}
+
+async function salvarOnboarding(corpo) {
+  return apiJson("/api/learning/onboarding", "POST", corpo || {});
+}
+
+async function testarMicrofoneOnboarding() {
+  var status = $("microfone-status");
+  function dizer(texto) { if (status) status.textContent = texto; }
+  if (typeof navigator === "undefined" || !navigator.mediaDevices
+    || !navigator.mediaDevices.getUserMedia) {
+    dizer(mensagemSemMicrofone());
+    return;
+  }
+  dizer("Pedindo permissão do microfone…");
+  try {
+    var stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach(function (trilha) { trilha.stop(); });
+    dizer("Microfone liberado. Quando for conversar, é só gravar — sua fala aparece em texto para você conferir antes de enviar.");
+  } catch (e) {
+    dizer("Não consegui acessar o microfone: " + e.message
+      + ". Libere a permissão do microfone para este site e tente de novo — ou use o teclado para escrever nas conversas.");
+  }
+}
+
+async function initOnboarding() {
+  /* Preenche o que ja existir (voltar ao onboarding nao apaga nada). */
+  try {
+    var perfil = await apiFetch("/api/learning/profile");
+    if (perfil && perfil.prefs) {
+      var prefs = perfil.prefs;
+      var nomeEl = $("onboarding-nome");
+      if (nomeEl && prefs.display_name) nomeEl.value = prefs.display_name;
+      var objEl = $("onboarding-objetivo");
+      if (objEl && prefs.goal) objEl.value = prefs.goal;
+      var famEl = $("onboarding-familiaridade");
+      if (famEl && prefs.familiarity) famEl.value = prefs.familiarity;
+      var apoioEl = $("onboarding-apoio");
+      if (apoioEl && prefs.pt_support !== undefined) {
+        apoioEl.value = prefs.pt_support ? "1" : "0";
+      }
+    }
+  } catch (e) { /* sem perfil: formulario em branco, tudo opcional */ }
+
+  var btnMic = $("btn-permitir-microfone");
+  if (btnMic) btnMic.addEventListener("click", testarMicrofoneOnboarding);
+
+  var btnTeste = $("btn-onboarding-teste");
+  if (btnTeste) {
+    btnTeste.addEventListener("click", async function () {
+      mostrarErro("onboarding-erro", "");
+      try {
+        /* Salva o que foi preenchido e marca o onboarding como feito
+         * p/ o guarda nao devolver o aluno do Plano p/ ca. */
+        await salvarOnboarding(coletarOnboarding());
+        window.location.href = "/plano#placement";
+      } catch (e) {
+        mostrarErro("onboarding-erro", "Não foi possível salvar suas respostas: " + e.message);
+      }
+    });
+  }
+
+  var btnPular = $("btn-pular-onboarding");
+  if (btnPular) {
+    btnPular.addEventListener("click", async function () {
+      mostrarErro("onboarding-erro", "");
+      try {
+        await salvarOnboarding({});
+        window.location.href = "/";
+      } catch (e) {
+        mostrarErro("onboarding-erro", "Não foi possível concluir agora: " + e.message);
+      }
+    });
+  }
+
+  var form = $("form-onboarding");
+  if (form) {
+    form.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      mostrarErro("onboarding-erro", "");
+      try {
+        await salvarOnboarding(coletarOnboarding());
+        window.location.href = "/";
+      } catch (e) {
+        mostrarErro("onboarding-erro", "Não foi possível começar agora: " + e.message);
+      }
+    });
+  }
+}
+
 /* ---------------- inicializacao por pagina ---------------- */
 
 async function init() {
@@ -1312,6 +1767,14 @@ async function init() {
   }
   if (!(await requireLogin())) return;
 
+  /* R2: onboarding pendente redireciona (exceto na propria pagina). */
+  if ($("form-onboarding")) {
+    await initOnboarding();
+    return;
+  }
+  if (!(await exigirOnboardingConcluido())) return;
+
+  if ($("home-saudacao")) await initHome();
   if ($("chat-messages")) await initChat();
   if ($("trilha-unidades")) await initPlano();
   else if ($("progresso-lista")) { ligarRetryProgresso(); await carregarProgresso(); }
@@ -1347,5 +1810,13 @@ if (typeof module !== "undefined" && module.exports) {
     lerAutoplayEm: lerAutoplayEm,
     salvarAutoplayEm: salvarAutoplayEm,
     lerSessaoSelecionadaEm: lerSessaoSelecionadaEm,
+    UNIDADE_PENDENTE_CHAVE: UNIDADE_PENDENTE_CHAVE,
+    salvarUnidadePendenteEm: salvarUnidadePendenteEm,
+    lerUnidadePendenteEm: lerUnidadePendenteEm,
+    limparUnidadePendenteEm: limparUnidadePendenteEm,
+    rotuloNivelPerfil: rotuloNivelPerfil,
+    primeiroNome: primeiroNome,
+    placementFaltantes: placementFaltantes,
+    placementCompleto: placementCompleto,
   };
 }

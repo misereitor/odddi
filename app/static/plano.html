@@ -10,7 +10,8 @@
 <header class="topo">
   <span class="marca">Tutora de inglês</span>
   <nav aria-label="Navegação principal">
-    <a href="/">Conversar</a>
+    <a href="/">Início</a>
+    <a href="/conversa">Conversar</a>
     <a href="/plano" aria-current="page">Plano</a>
     <a href="/progresso">Progresso</a>
     <button type="button" id="btn-sair">Sair</button>
@@ -25,7 +26,7 @@
     <p id="plano-erro" class="erro" role="alert"></p>
     <button type="button" id="plano-retry-btn" class="secundario oculto">Tentar de novo</button>
     <div class="linha-acoes">
-      <button type="button" id="btn-refazer-placement">Refazer teste de nível</button>
+      <button type="button" id="btn-refazer-placement">Fazer teste de nível</button>
       <label for="select-nivel">Mudar nível manualmente:
         <select id="select-nivel">
           <option value="A1">A1</option>
@@ -40,11 +41,35 @@
   </section>
 
   <section class="cartao oculto" id="secao-placement" aria-labelledby="titulo-placement">
-    <h2 id="titulo-placement">Teste de nível</h2>
-    <p>Responda às perguntas. Você pode refazer quando quiser.</p>
+    <h2 id="placement">Teste de nível</h2>
+    <p>Responda a todas as perguntas. Você pode refazer quando quiser.</p>
     <form id="form-placement" class="autenticacao"></form>
+    <p id="placement-contador" class="aviso" aria-live="polite">Faltam 8 perguntas</p>
+    <p id="placement-resumo" class="erro" role="alert"></p>
     <button type="button" id="btn-enviar-placement">Enviar respostas</button>
-    <p id="placement-resultado" aria-live="polite"></p>
+    <div id="placement-resultado-painel" class="oculto">
+      <p id="placement-resultado" aria-live="polite"></p>
+      <p id="placement-explicacao" class="aviso"></p>
+      <div class="linha-acoes">
+        <label for="placement-ajuste-nivel">Ajustar manualmente:
+          <select id="placement-ajuste-nivel">
+            <option value="A1">A1</option>
+            <option value="A2">A2</option>
+            <option value="B1">B1</option>
+            <option value="B2">B2</option>
+            <option value="C1">C1</option>
+          </select>
+        </label>
+        <button type="button" id="btn-ajustar-placement" class="secundario">Ajustar manualmente</button>
+      </div>
+      <p class="aviso">Você pode refazer quando quiser.</p>
+    </div>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-unidade-atual">
+    <h2 id="titulo-unidade-atual">Unidade atual</h2>
+    <p id="unidade-atual-objetivo">Carregando...</p>
+    <button type="button" id="btn-unidade-atual">Começar unidade</button>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-trilha">
@@ -86,6 +111,12 @@
     <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
   </section>
 </main>
+<nav class="nav-inferior" aria-label="Navegação principal">
+  <a href="/">Início</a>
+  <a href="/conversa">Conversar</a>
+  <a href="/plano" aria-current="page">Plano</a>
+  <a href="/progresso">Progresso</a>
+</nav>
 <script src="/static/app.js"></script>
 </body>
 </html>

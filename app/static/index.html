@@ -3,82 +3,52 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Conversar — Tutora de inglês</title>
+<title>Início — Tutora de inglês</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="topo">
   <span class="marca">Tutora de inglês</span>
   <nav aria-label="Navegação principal">
-    <a href="/" aria-current="page">Conversar</a>
+    <a href="/" aria-current="page">Início</a>
+    <a href="/conversa">Conversar</a>
     <a href="/plano">Plano</a>
     <a href="/progresso">Progresso</a>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
-<main class="pagina-chat">
-  <h1>Conversa em inglês</h1>
-  <p>Escreva ou grave sua fala. A tutora responde em inglês e explica os erros em português.</p>
+<main>
+  <h1 id="home-saudacao">Olá!</h1>
+  <p id="home-erro" class="erro" role="alert"></p>
+  <button type="button" id="home-retry-btn" class="secundario oculto">Tentar de novo</button>
 
-  <div class="linha-acoes">
-    <label for="lista-sessoes">Conversa:</label>
-    <select id="lista-sessoes" style="flex:1 1 200px"></select>
-    <button type="button" id="btn-nova-conversa" class="secundario">Nova conversa</button>
-  </div>
-  <p id="rascunho-aviso" class="aviso oculto" role="status"></p>
+  <p><a class="cta-principal" id="home-cta-conversar" href="/conversa">Conversar com a tutora</a></p>
 
-  <div id="chat-messages" aria-live="polite"></div>
-
-  <section class="cartao oculto" id="painel-transcricao" aria-labelledby="titulo-transcricao">
-    <h2 id="titulo-transcricao">Sua fala transcrita</h2>
-    <p>
-      <span id="confidence-badge" class="selo-confianca oculto"></span>
-      <span id="transcript-lang" class="aviso"></span>
-    </p>
-    <p id="transcript-aviso-confirmacao" class="aviso oculto">
-      Confiança baixa: confira o texto antes de enviar. Ele nunca é enviado sozinho.
-    </p>
-    <label for="transcript-box">Transcrição (você pode editar antes de enviar)</label>
-    <textarea id="transcript-box" rows="3" placeholder="A transcrição da sua fala aparece aqui para você conferir e editar."></textarea>
-    <div class="linha-acoes">
-      <button type="button" id="transcript-confirm-btn" class="oculto">Confirmo o texto acima</button>
-      <button type="button" id="transcript-send-btn">Enviar transcrição</button>
-      <button type="button" id="transcript-cancel-btn" class="perigo">Cancelar e regravar</button>
-    </div>
+  <section class="cartao" aria-labelledby="titulo-recomendado">
+    <h2 id="titulo-recomendado">O que faço agora</h2>
+    <p id="home-recomendado-texto">Carregando...</p>
+    <p><a class="botao-link" id="home-recomendado-link" href="/conversa">Fazer uma conversa curta</a></p>
   </section>
 
-  <section class="cartao composer" aria-label="Enviar mensagem">
-    <div id="chat-pendente" class="chat-pendente oculto" aria-live="polite">
-      <span id="chat-pendente-texto">Enviando… 0s</span>
-      <button type="button" id="chat-cancelar-btn" class="perigo">Cancelar envio</button>
-    </div>
-    <p id="chat-erro" class="erro" role="alert"></p>
-    <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
-    <label for="message-input">Sua mensagem em inglês</label>
-    <div class="linha-acoes">
-      <textarea id="message-input" rows="2" placeholder="Escreva em inglês…"></textarea>
-    </div>
-    <div class="linha-acoes">
-      <button type="button" id="mic-btn" aria-label="Gravar áudio">🎤 Gravar</button>
-      <button type="button" id="mic-cancel-btn" class="perigo oculto">Cancelar gravação</button>
-      <span id="gravacao-status" class="aviso" role="status" aria-live="polite"></span>
-      <label for="stt-provider-select" id="stt-provider-label" class="oculto">Transcrição:
-        <select id="stt-provider-select">
-          <option value="local">Local</option>
-          <option value="api">API (teste)</option>
-        </select>
-      </label>
-      <button type="button" id="send-btn">Enviar</button>
-    </div>
-    <div class="linha-acoes">
-      <label class="rotulo-autoplay" for="autoplay-toggle">
-        <input type="checkbox" id="autoplay-toggle" checked> Ouvir tutor automaticamente
-      </label>
-      <span id="autoplay-decision" aria-live="polite">A tutora vai falar as respostas em voz alta.</span>
-    </div>
-    <p id="stt-erro" class="erro" role="alert"></p>
+  <section class="cartao oculto" id="home-ultima-sessao-cartao" aria-labelledby="titulo-ultima-sessao">
+    <h2 id="titulo-ultima-sessao">Continue de onde parou</h2>
+    <p id="home-ultima-sessao-texto"></p>
+    <p><a class="botao-link secundario-link" id="home-ultima-sessao-link" href="/conversa">Continuar conversa</a></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-mini-progresso">
+    <h2 id="titulo-mini-progresso">Seu progresso</h2>
+    <p id="home-nivel">Carregando...</p>
+    <p>Sequência de dias: <strong id="home-streak">Carregando...</strong></p>
+    <p><a href="/progresso">Ver progresso completo</a></p>
   </section>
 </main>
+<nav class="nav-inferior" aria-label="Navegação principal">
+  <a href="/" aria-current="page">Início</a>
+  <a href="/conversa">Conversar</a>
+  <a href="/plano">Plano</a>
+  <a href="/progresso">Progresso</a>
+</nav>
 <script src="/static/app.js"></script>
 </body>
 </html>

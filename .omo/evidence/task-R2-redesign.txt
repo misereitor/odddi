@@ -1,0 +1,29 @@
+Redesign Wave R2 — executor evidence (worktree ingles-ia-local-redesign2, branch redesign2-ingles-ia-local, base 5dec07d)
+
+IMPLEMENTADO
+- Backend schema v6 (db.py): user_learning.level_source ('placement'|'manual'|'onboarding'|NULL) + placement_taken_at via ALTER so-se-faltar; user_prefs (display_name/goal/familiarity/pt_support DEFAULT 1/tutor_style DEFAULT 'acolhedora'/onboarding_done DEFAULT 0). Linhas v5: level_source NULL (sem placement fake). Idempotente.
+- GET /api/learning/profile {nivel nullable, level_source, placement_taken, prefs{...}}; POST /api/learning/onboarding (tudo opcional, saneado por validador: goal/familiarity/provisional_level fora do conjunto = 422; provisional_level grava origem 'onboarding'); PATCH manual grava origem 'manual'.
+- Placement: incompleto = HTTP 400 {detail, missing:[indices 0-based]} e nada salva; completo mantem bandas/score e grava level_source='placement' + placement_taken_at.
+- Warmup (main.py lifespan): thread daemon POST /api/generate {model: LLM_MODEL|TUTOR_MODEL|gemma4:12b, prompt:'hi', keep_alive:'30m'}, timeout 180s, nunca bloqueia/derruba; LLM_WARMUP=0 desliga (testes). Log via logger uvicorn.error (logger do modulo ficava em WARNING e sumia do docker logs).
+- Rotas: / = home, /conversa = chat (ex-index, R1 intacto), /onboarding; todas com guarda de sessao no servidor.
+
+FRONTEND
+- Home (/): saudacao por display_name (fallback prefixo do e-mail), CTA "Conversar com a tutora" -> /conversa, recomendado (vocab_due>0 -> "Revisar frases de hoje" -> /plano; senao "Fazer uma conversa curta"), continuar ultima sessao (persiste selecao R1), mini progresso (rotulo por origem, streak) com loading/erro+retry.
+- Onboarding: intro Mia, nome, objetivo (viagem/trabalho/estudos/morar-fora/hobby/outro), familiaridade, apoio PT, [Fazer teste rapido]->POST+ /plano#placement, nivel provisorio A1-C1 ("estimativa, voce pode mudar depois"), microfone (getUserMedia+stop tracks+status PT), CTA "Comecar a conversar" e "Pular por enquanto". Tudo opcional.
+- Redirects: register -> /onboarding; login/me -> profile.onboarding_done? / : /onboarding (falha -> /); guarda em app.js nas paginas do app (pula a propria /onboarding).
+- Placement (plano): placeholder value="" selected disabled "Escolha uma alternativa", written vazio, contador "Faltam X perguntas", submit incompleto bloqueado no cliente (destaque por campo apos 1a tentativa + resumo, sem chamar API), resultado "Sua estimativa de nivel: B1 (pontuacao 4 de 8)" + explicacao + [Ajustar manualmente] (PATCH) + "Voce pode refazer quando quiser". Servidor 400 e a guarda real.
+- Nivel (plano): placement -> "Nivel atual: X (teste)"; manual/onboarding -> "Nivel estimado: X (escolhido por voce)"; null -> "Nivel ainda nao definido". Botao: nunca -> "Fazer teste de nivel"; apos -> "Refazer teste de nivel". pickProgress nao mascara mais null->A1.
+- Unidade atual: objetivo + "Comecar/Continuar unidade" -> localStorage inglesia.pendingUnit {unit_id} -> /conversa; 1o envio manda lesson_unit_id e limpa apos sucesso (erro/cancel mantem).
+- Nav inferior (Inicio/Conversar/Plano/Progresso) em home/conversa/plano/progresso/onboarding; no chat e flex estatica (nao cobre o composer 100dvh R1).
+
+TESTES (host, worktree)
+- python3 -m pytest tests/ -q -> 142 passed (R1 eram 129; +13: placement incompleto 400, fonte placement, warmup payload/falha, perfil null, onboarding skip+provisorio+invalido 422, migracao v5->v6 em fixture manual, contratos estaticos R2, helpers puros node). Asserts user_version 5->6 atualizados (test_learning/test_stt_api).
+- node --check app/static/app.js OK.
+
+QA LIVE (compose do worktree, so 127.0.0.1:3100; down FECHADO sem -v ao final)
+- Cold start: docker compose down + up -d --build (build ok). Log: "warmup LLM iniciado" -> "warmup LLM ok: modelo=gemma4:12b status=200" apos ~71s (load frio do bind ro). PRIMEIRO chat (usuario novo, apos register+onboarding skip via curl): HTTP 200 em 8.7s (<60s; antes do warmup estourava 60s/502).
+- Curl: perfil fresco nivel=null/source=null/placement_taken=false/onboarding_done=false; onboarding {} -> done=true nivel=null; placement so p1 -> 400 missing [1..7]; completo 8/8 -> C1, perfil level_source=placement placement_taken=true.
+- Playwright (script /tmp/opencode/qa_r2.py, prints): register -> /onboarding; microfone sem device -> status PT de orientacao; completar -> / com "Ola, Beatriz!", CTA e nivel "Nao definido"; 390px nav-inferior w=390 y=791 h=53 visivel; conversa em /conversa bolha em 3.8s; plano nivel null + "Fazer teste de nivel"; unidade A1-U1 pendingUnit={"unit_id":"A1-U1"} consumida no 1o envio (None depois); placement p1 value='' (sem pre-selecao), contador "Faltam 8 perguntas", envio vazio bloqueado com resumo; completo -> "Sua estimativa de nivel: C1 (pontuacao 8 de 8)", plano "Nivel atual: C1 (teste)" e botao "Refazer teste de nivel". Screenshots /tmp/opencode/r2-*.png (onboarding/home1280/home390/conversa/plano-vazio/plano-ok). Logs app sem Traceback.
+
+NAO FEITO (fora do escopo R2): atividades/topicos/frases/summary (R3), persona rewrite alem do nome no header, PWA/docs Android (R4), schema v7, merge.
+RISCOS: usuarios existentes v5 caem no onboarding na 1a visita (onboarding_done=0 por desenho; level_source NULL -> plano mostra "Nivel atual: X" sem sufixo p/ legado); warmup adiciona ~1-2min de carga de GPU no boot (keep_alive 30m); teste de contagem do mock LLM protegido com LLM_WARMUP=0 nos fixtures de tutor/frontend.

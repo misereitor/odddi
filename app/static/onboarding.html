@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Boas-vindas — Tutora de inglês</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topo">
+  <span class="marca">Tutora de inglês</span>
+  <nav aria-label="Navegação principal">
+    <a href="/">Início</a>
+    <a href="/conversa">Conversar</a>
+    <a href="/plano">Plano</a>
+    <a href="/progresso">Progresso</a>
+    <button type="button" id="btn-sair">Sair</button>
+  </nav>
+</header>
+<main>
+  <h1>Boas-vindas!</h1>
+  <p>Eu sou a Mia, sua tutora. Você vai praticar falando inglês comigo, no seu ritmo — sem prova e sem pressa.</p>
+  <p>Leva menos de um minuto: conta um pouquinho de você, ou pula tudo e começa a conversar. Você pode mudar qualquer coisa depois.</p>
+  <p id="onboarding-erro" class="erro" role="alert"></p>
+
+  <form id="form-onboarding" class="autenticacao">
+    <section class="cartao" aria-labelledby="titulo-nome">
+      <h2 id="titulo-nome">Como posso te chamar?</h2>
+      <label for="onboarding-nome">Seu nome (opcional)
+        <input id="onboarding-nome" name="display_name" type="text" autocomplete="name" placeholder="Seu nome">
+      </label>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-objetivo">
+      <h2 id="titulo-objetivo">Por que você quer aprender inglês?</h2>
+      <label for="onboarding-objetivo">Seu objetivo (opcional)
+        <select id="onboarding-objetivo" name="goal">
+          <option value="">Sem preferência</option>
+          <option value="viagem">Viajar</option>
+          <option value="trabalho">Trabalho</option>
+          <option value="estudos">Estudos</option>
+          <option value="morar-fora">Morar fora</option>
+          <option value="hobby">Por hobby</option>
+          <option value="outro">Outro motivo</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-familiaridade">
+      <h2 id="titulo-familiaridade">Você já estudou inglês antes?</h2>
+      <label for="onboarding-familiaridade">Sua familiaridade (opcional)
+        <select id="onboarding-familiaridade" name="familiarity">
+          <option value="">Prefiro não dizer</option>
+          <option value="nunca_estudei">Nunca estudei</option>
+          <option value="um_pouco">Um pouco</option>
+          <option value="consigo_conversar">Consigo conversar</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-apoio">
+      <h2 id="titulo-apoio">Quanto português você quer nas explicações?</h2>
+      <label for="onboarding-apoio">Apoio em português (opcional)
+        <select id="onboarding-apoio" name="pt_support">
+          <option value="">Tanto faz</option>
+          <option value="1">Muito apoio em português</option>
+          <option value="0">Pouco apoio em português</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-nivel-ob">
+      <h2 id="titulo-nivel-ob">Qual é o seu nível agora?</h2>
+      <p>Se não sabe, sem problema: faça o teste rápido ou escolha um nível provisório e mude depois.</p>
+      <div class="linha-acoes">
+        <button type="button" id="btn-onboarding-teste" class="secundario">Fazer teste rápido</button>
+      </div>
+      <label for="onboarding-nivel">Escolher nível provisório — estimativa, você pode mudar depois
+        <select id="onboarding-nivel" name="provisional_level">
+          <option value="">Ainda não sei</option>
+          <option value="A1">A1 — começo do zero</option>
+          <option value="A2">A2 — sei o básico</option>
+          <option value="B1">B1 — converso com alguma dificuldade</option>
+          <option value="B2">B2 — converso com confiança</option>
+          <option value="C1">C1 — quase fluente</option>
+        </select>
+      </label>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-microfone">
+      <h2 id="titulo-microfone">Falar com a Mia</h2>
+      <p>Você pode conversar pelo microfone: sua fala vira texto, você confere e só então envia. Nada é enviado sozinho. Se preferir, dá para escrever também.</p>
+      <button type="button" id="btn-permitir-microfone" class="secundario">Permitir microfone</button>
+      <p id="microfone-status" class="aviso" role="status" aria-live="polite"></p>
+    </section>
+
+    <button type="submit" id="btn-comecar-conversar">Começar a conversar</button>
+    <button type="button" id="btn-pular-onboarding" class="secundario">Pular por enquanto</button>
+  </form>
+</main>
+<nav class="nav-inferior" aria-label="Navegação principal">
+  <a href="/">Início</a>
+  <a href="/conversa">Conversar</a>
+  <a href="/plano">Plano</a>
+  <a href="/progresso">Progresso</a>
+</nav>
+<script src="/static/app.js"></script>
+</body>
+</html>

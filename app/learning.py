@@ -19,16 +19,109 @@ anti-enumeracao). Paths usam `sessions` mesmo com a tabela chamando-se
 import json
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import db
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["learning"])
 
+LEVELS = ("A1", "A2", "B1", "B2", "C1")
+GOALS = ("viagem", "trabalho", "estudos", "morar-fora", "hobby", "outro")
+FAMILIARITIES = ("nunca_estudei", "um_pouco", "consigo_conversar")
+
 
 class ReviewRequest(BaseModel):
     grade: int = Field(ge=0, le=5)
+
+
+class OnboardingRequest(BaseModel):
+    """Tudo opcional (R2): pular a etapa inteira e valido — so grava
+    onboarding_done=1. Valores fora dos conjuntos saneados = 422."""
+
+    display_name: str | None = None
+    goal: str | None = None
+    familiarity: str | None = None
+    pt_support: bool | None = None
+    tutor_style: str | None = None
+    provisional_level: str | None = None
+
+    @field_validator("display_name", "tutor_style", mode="before")
+    @classmethod
+    def _trim_texto(cls, v):
+        if v is None:
+            return None
+        texto = str(v).strip()
+        return texto[:160] if texto else None
+
+    @field_validator("goal", mode="before")
+    @classmethod
+    def _check_goal(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if v not in GOALS:
+            raise ValueError(f"goal deve ser um de {GOALS}")
+        return v
+
+    @field_validator("familiarity", mode="before")
+    @classmethod
+    def _check_familiarity(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if v not in FAMILIARITIES:
+            raise ValueError(f"familiarity deve ser um de {FAMILIARITIES}")
+        return v
+
+    @field_validator("provisional_level", mode="before")
+    @classmethod
+    def _check_provisional(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if v not in LEVELS:
+            raise ValueError(f"provisional_level deve ser um de {LEVELS}")
+        return v
+
+
+def _prefs_dict(row) -> dict:
+    if row is None:
+        return {
+            "display_name": None,
+            "goal": None,
+            "familiarity": None,
+            "pt_support": True,
+            "tutor_style": "acolhedora",
+            "onboarding_done": False,
+        }
+    d = dict(row)
+    return {
+        "display_name": d.get("display_name"),
+        "goal": d.get("goal"),
+        "familiarity": d.get("familiarity"),
+        "pt_support": bool(d["pt_support"]) if d.get("pt_support") is not None else True,
+        "tutor_style": d.get("tutor_style") or "acolhedora",
+        "onboarding_done": bool(d.get("onboarding_done")),
+    }
+
+
+def _profile_dict(user_id: int) -> dict:
+    """Perfil R2: nivel NULL de verdade (sem mascara A1) + origem."""
+    learning_row = db.get_user_learning(user_id)
+    nivel = None
+    level_source = None
+    placement_taken = False
+    if learning_row is not None:
+        d = dict(learning_row)
+        nivel = d.get("nivel")
+        level_source = d.get("level_source")
+        placement_taken = bool(d.get("placement_taken_at")) or (
+            level_source == "placement"
+        )
+    return {
+        "nivel": nivel,
+        "level_source": level_source,
+        "placement_taken": placement_taken,
+        "prefs": _prefs_dict(db.get_user_prefs(user_id)),
+    }
 
 
 def _message_dict(row) -> dict:
@@ -85,3 +178,31 @@ def vocab_review(
 @router.get("/progress")
 def progress(current_user: dict = Depends(get_current_user)):
     return db.get_progress(current_user["id"])
+
+
+@router.get("/learning/profile")
+def learning_profile(current_user: dict = Depends(get_current_user)):
+    return _profile_dict(current_user["id"])
+
+
+@router.post("/learning/onboarding")
+def learning_onboarding(
+    payload: OnboardingRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    db.upsert_user_prefs(
+        current_user["id"],
+        display_name=payload.display_name,
+        goal=payload.goal,
+        familiarity=payload.familiarity,
+        pt_support=payload.pt_support,
+        tutor_style=payload.tutor_style,
+        onboarding_done=1,
+    )
+    if payload.provisional_level:
+        db.set_user_learning(
+            current_user["id"],
+            payload.provisional_level,
+            level_source="onboarding",
+        )
+    return _profile_dict(current_user["id"])
