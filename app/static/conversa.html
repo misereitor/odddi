@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Conversar com a Mia — Tutora de inglês</title>
 <link rel="stylesheet" href="/static/style.css">
+<meta name="theme-color" content="#1f3a5f">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="icon" href="/static/icons/icon-192.png" type="image/png">
 </head>
 <body>
 <header class="topo">
@@ -14,6 +18,7 @@
     <a href="/conversa" aria-current="page">Conversar</a>
     <a href="/plano">Plano</a>
     <a href="/progresso">Progresso</a>
+    <a href="/privacidade">Privacidade</a>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
@@ -28,6 +33,10 @@
     <button type="button" id="btn-encerrar-conversa" class="secundario oculto">Encerrar conversa</button>
   </div>
   <p id="rascunho-aviso" class="aviso oculto" role="status"></p>
+  <p id="aviso-contexto-inseguro" class="aviso oculto" role="status">
+    O microfone do navegador exige conexão segura — nesta página ele não vai funcionar.
+    Veja o <a href="/privacidade#android-access">guia de acesso Android</a> para usar a voz no celular.
+  </p>
 
   <section class="cartao" id="pre-chat" aria-labelledby="titulo-pre-chat">
     <div class="linha-acoes">

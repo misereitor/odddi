@@ -133,6 +133,10 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
   z-index: 5;
   padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
   box-shadow: 0 -4px 16px rgba(31, 58, 95, .12);
+  /* R4: teclado virtual encolhe o dvh — o composer rola por dentro em
+   * vez de estourar a tela e esconder o botao Enviar. */
+  max-height: 60dvh;
+  overflow-y: auto;
 }
 .linha-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .linha-acoes textarea { flex: 1 1 220px; }

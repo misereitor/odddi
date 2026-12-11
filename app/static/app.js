@@ -44,6 +44,40 @@ function confidencePercent(confianca) {
   return Math.round(Math.min(1, Math.max(0, valor)) * 100);
 }
 
+/* R4 (PWA): o SW so registra em contexto seguro e com suporte; qualquer
+ * falha e silenciosa — o app segue funcionando sem o SW. */
+function registrarServiceWorker(nav, janela) {
+  if (!nav || !("serviceWorker" in nav) || !janela || janela.isSecureContext !== true) return false;
+  try {
+    var promessa = nav.serviceWorker.register("/sw.js");
+    if (promessa && promessa.catch) promessa.catch(function () { /* segue sem SW */ });
+    return true;
+  } catch (e) { return false; }
+}
+
+/* R4: em HTTP comum (IP da LAN), o navegador bloqueia o microfone.
+ * Aviso explicito em vez de erro generico de permissao. */
+function deveMostrarAvisoContextoInseguro(janela) {
+  return !!janela && janela.isSecureContext === false;
+}
+
+/* R4: linha viva da pagina de privacidade — reflete a config REAL
+ * (/api/stt/config + /health), nunca um texto fixo mentindo. */
+function textoProviderPrivacidade(cfg, health) {
+  var efetivo = cfg && cfg.effective_provider ? String(cfg.effective_provider)
+    : health && health.stt_provider ? String(health.stt_provider) : "";
+  if (!efetivo && !health) {
+    return "Não consegui consultar a configuração atual deste servidor. Pelos padrões do projeto, a transcrição é local; confirme com o operador se precisar saber o estado exato.";
+  }
+  var parteStt = efetivo === "api"
+    ? "Agora: a transcrição das suas falas está configurada para um serviço externo de API (todas as flags ativas). Se isso não for o esperado, avise o operador deste servidor."
+    : "Agora: a transcrição das suas falas é local, neste computador — nenhum serviço externo de transcrição está ativo.";
+  var parteTts = health && health.tts_enabled === false
+    ? " A voz da tutora está desligada nesta configuração (respostas só por texto)."
+    : "";
+  return parteStt + parteTts;
+}
+
 /* Um estado so (R1 #8): ligado toca voz E texto; desligado nao toca nada. */
 function shouldAutoplayTutor(origemOuOpcoes, toggleOn) {
   var ligado = toggleOn;
@@ -1146,6 +1180,16 @@ async function carregarConfigStt() {
   } catch (e) { /* sem config: segue com o provider local padrao */ }
 }
 
+/* R4: pagina de privacidade — linha viva a partir da config real. */
+async function initPrivacidade() {
+  var el = $("privacidade-provedor-atual");
+  if (!el) return;
+  var cfg = null, health = null;
+  try { cfg = await apiFetch("/api/stt/config"); } catch (e) { cfg = null; }
+  try { health = await apiFetch("/health"); } catch (e) { health = null; }
+  el.textContent = textoProviderPrivacidade(cfg, health);
+}
+
 /* ----- R3: pre-chat (modo/tema/cenario), abertura e resumo ----- */
 
 var modoChatAtual = "free";
@@ -1350,6 +1394,12 @@ function resetarTelaNovaConversa() {
 }
 
 async function initChat() {
+  /* R4: contexto nao seguro (HTTP na LAN) bloqueia o microfone — avisar
+   * com o caminho certo em vez de deixar o erro generico falar. */
+  if (deveMostrarAvisoContextoInseguro(typeof window !== "undefined" ? window : null)) {
+    var avisoCtx = $("aviso-contexto-inseguro");
+    if (avisoCtx) avisoCtx.classList.remove("oculto");
+  }
   await carregarSessoes();
   await carregarConfigStt();
   carregarVozesPrefs();
@@ -2498,6 +2548,12 @@ async function initOnboarding() {
 /* ---------------- inicializacao por pagina ---------------- */
 
 async function init() {
+  /* R4: PWA — registra o SW em toda pagina (feature-detect, so contexto
+   * seguro); falha nunca quebra o app. */
+  registrarServiceWorker(
+    typeof navigator !== "undefined" ? navigator : null,
+    typeof window !== "undefined" ? window : null
+  );
   var btnSair = $("btn-sair");
   if (btnSair) btnSair.addEventListener("click", sair);
 
@@ -2515,6 +2571,7 @@ async function init() {
   if (!(await exigirOnboardingConcluido())) return;
 
   if ($("home-saudacao")) await initHome();
+  if ($("privacidade-provedor-atual")) await initPrivacidade();
   if ($("chat-messages")) await initChat();
   if ($("trilha-unidades")) await initPlano();
   else if ($("progresso-lista")) { ligarRetryProgresso(); await carregarProgresso(); await initConfiguracoes(); }
@@ -2563,5 +2620,8 @@ if (typeof module !== "undefined" && module.exports) {
     textoEstadoPill: textoEstadoPill,
     compararFrase: compararFrase,
     normalizarPalavras: normalizarPalavras,
+    registrarServiceWorker: registrarServiceWorker,
+    deveMostrarAvisoContextoInseguro: deveMostrarAvisoContextoInseguro,
+    textoProviderPrivacidade: textoProviderPrivacidade,
   };
 }

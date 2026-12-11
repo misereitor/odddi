@@ -142,6 +142,38 @@ def pagina_progresso(request: Request):
     return _pagina_protegida(request, "progresso.html")
 
 
+@app.get("/privacidade")
+def pagina_privacidade(request: Request):
+    return _pagina_protegida(request, "privacidade.html")
+
+
+# --- PWA (R4): manifesto e service worker na RAIZ (escopo "/"). O mount
+# /static nao serve p/ o SW: um SW em /static/sw.js so controlaria
+# /static/. Nada de /api/ passa pelo SW (ver app/static/sw.js).
+
+@app.get("/manifest.webmanifest")
+def manifesto_pwa():
+    return FileResponse(
+        STATIC_DIR / "manifest.webmanifest",
+        media_type="application/manifest+json",
+    )
+
+
+@app.get("/sw.js")
+def service_worker():
+    return FileResponse(
+        STATIC_DIR / "sw.js",
+        media_type="application/javascript",
+        headers={"Service-Worker-Allowed": "/"},
+    )
+
+
+@app.get("/offline.html")
+def pagina_offline():
+    # Pagina simples do fallback offline do SW (sem dados, sem sessao).
+    return FileResponse(STATIC_DIR / "offline.html", media_type="text/html")
+
+
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 

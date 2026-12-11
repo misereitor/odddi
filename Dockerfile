@@ -31,6 +31,8 @@ COPY app ./app
 COPY tests ./tests
 COPY scripts ./scripts
 COPY docs ./docs
+# R4: testes leem .env.example/compose.yaml (bind padrao + LLM_WARMUP).
+COPY .env.example compose.yaml ./
 
 EXPOSE 3100
 

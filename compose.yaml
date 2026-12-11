@@ -27,6 +27,8 @@ services:
     environment:
       LLM_BASE_URL: "${LLM_BASE_URL:-http://llm:11434}"
       TUTOR_MODEL: "${TUTOR_MODEL:-gemma4:12b}"
+      # Warmup do LLM no startup (R2): 1 carrega em background; 0 = testes.
+      LLM_WARMUP: "${LLM_WARMUP:-1}"
       ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-1}"
       DB_PATH: "${DB_PATH:-/data/db/app.db}"
       # STT local (Todo 6): modelo large-v3-turbo cacheado SOMENTE no
