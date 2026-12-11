@@ -24,3 +24,4 @@
 {"event":"redesign-R2-confirmed","verdict":"confirmed","confidence":"high","commit":"7a66877","evidence":"142 passed; placement 400 incomplete; v5->v6 idempotent; warmup cold first chat 2.4-8.7s; playwright onboarding/home/conversa"}
 {"event":"redesign-R3-confirmed","verdict":"confirmed","confidence":0.93,"commit":"5f9d6d8","evidence":"169 passed; guided opening/summary/attempts/voices/phrases live; honesty disclaimer; pill states"}
 {"event":"redesign-R4-confirmed","verdict":"confirmed","confidence":"high","commit":"992806b","evidence":"183 host/178 container; PWA manifest/sw/icons live; privacy live provider=local; bind 127.0.0.1; 12 checks spot-reproduced"}
+{"event":"final-review","A":"APPROVE ses_d994a16b5ffeUYvsA9y9LKFHct","B":"APPROVE ses_d994a16b4ffeOTNouzOMxsdvAD","minor":"send silently dropped during opening TTS (app.js:805 guard) -> R5 fix"}
