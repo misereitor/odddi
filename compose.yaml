@@ -27,6 +27,8 @@ services:
     environment:
       LLM_BASE_URL: "${LLM_BASE_URL:-http://llm:11434}"
       TUTOR_MODEL: "${TUTOR_MODEL:-gemma4:12b}"
+      ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-1}"
+      DB_PATH: "${DB_PATH:-/data/db/app.db}"
     volumes:
       - dados_db:/data/db
       - modelos_voz:/models/voice

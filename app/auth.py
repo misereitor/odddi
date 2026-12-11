@@ -37,6 +37,13 @@ COOKIE_NAME = "session"
 SESSION_DAYS = 30
 PBKDF2_ITERATIONS = 600_000
 
+# Hash dummy bem-formado (mesmo algoritmo/iteracoes) p/ o caminho de
+# email inexistente rodar o mesmo pbkdf2 do caminho de senha errada:
+# trabalho constante, sem vazar por timing qual dos dois falhou.
+_DUMMY_PASSWORD_HASH = (
+    f"pbkdf2_sha256${PBKDF2_ITERATIONS}${'00' * 16}${'0' * 64}"
+)
+
 # Rate-limit de login em memoria: 10 falhas/15min/IP -> 429.
 RATE_LIMIT_MAX_FAILURES = 10
 RATE_LIMIT_WINDOW_SECONDS = 15 * 60
@@ -203,7 +210,12 @@ def login(payload: LoginRequest, request: Request, response: Response):
         raise HTTPException(status_code=429, detail="Muitas tentativas. Tente mais tarde.")
     user = db.get_user_by_email(payload.email)
     # 401 generico: nunca revelar se falhou o email ou a senha.
-    if user is None or not verify_password(payload.senha, user["senha_hash"]):
+    # Trabalho constante: verify roda sempre (dummy se email nao existe).
+    password_ok = verify_password(
+        payload.senha,
+        user["senha_hash"] if user is not None else _DUMMY_PASSWORD_HASH,
+    )
+    if user is None or not password_ok:
         _record_failure(ip)
         raise HTTPException(status_code=401, detail="Credenciais invalidas")
     _start_session(response, user["id"])

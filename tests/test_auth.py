@@ -102,6 +102,27 @@ def test_login_wrong_email_401_same_message(client):
     assert r1.json()["detail"] == r2.json()["detail"]
 
 
+def test_login_unknown_email_still_verifies_password_once(client, monkeypatch):
+    # Regressao timing: email inexistente roda 1 verify (dummy) = senha errada.
+    _register(client)
+    client.post("/api/auth/logout")
+    calls = []
+    original = auth.verify_password
+
+    def spy(senha, stored):
+        calls.append(stored)
+        return original(senha, stored)
+
+    monkeypatch.setattr(auth, "verify_password", spy)
+    resp = client.post(
+        "/api/auth/login",
+        json={"email": "fantasma@example.com", "senha": "qualquer-senha"},
+    )
+    assert resp.status_code == 401
+    assert len(calls) == 1
+    assert calls[0] == auth._DUMMY_PASSWORD_HASH
+
+
 def test_login_success(client):
     _register(client)
     client.post("/api/auth/logout")
