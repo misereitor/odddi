@@ -6,6 +6,7 @@ na LAN. Migrations versionadas via PRAGMA user_version:
   v1 (Todo 3): users + sessions (auth, token opaco)
   v2 (Todo 5 inicial, SUBSTITUIDA): conversations/corrections/vocab_items
   v3 (Todo 5 plano-exato): learning_sessions/messages/vocab/attempts
+  v4 (Todo 4): user_learning (nivel CEFR + meta diaria do aluno)
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -36,7 +37,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 3
+SCHEMA_USER_VERSION = 4
 
 
 def db_path() -> str:
@@ -145,17 +146,37 @@ _V3_INDEXES_DDL = [
 
 # Ordem filho->pai p/ FK ON: corrections referencia messages (v2),
 # messages referencia conversations (v2).
+# Todo 4: perfil de aprendizado por usuario (1 linha por user). Nivel e o
+# resultado do placement (POST /api/learning/placement) ou ajuste manual
+# (PATCH /api/learning/level); sem linha, o tutor usa A1 como default
+# documentado em app/tutor.py (nunca inventa outro nivel).
+_V4_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS user_learning (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        nivel TEXT NOT NULL,
+        meta_dia_min INTEGER NOT NULL DEFAULT 15,
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    )
+    """
+]
+
+_LEARNING_PROFILE_COLS = "user_id, nivel, meta_dia_min, criado_em, atualizado_em"
+
 _V2_TABLES_TO_DROP = ["corrections", "messages", "vocab_items", "conversations"]
 
 
 def init_db() -> None:
-    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (3).
+    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (4).
 
-    - v0/v1: cria users/sessions (auth) + tabelas v3.
+    - v0/v1: cria users/sessions (auth) + tabelas v3 + v4.
     - v2 (schema inicial do Todo 5, divergente do plano): DROPa as
       tabelas v2 (conversations/corrections/vocab_items/messages v2)
-      e cria as v3. Fase dev, sem dados de producao.
-    - v3: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
+      e cria as v3 + v4. Fase dev, sem dados de producao.
+    - v3: cria user_learning (v4) via CREATE IF NOT EXISTS (no-op p/
+      dados v3 existentes; nao apaga nada).
+    - v4: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
     users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
@@ -187,6 +208,8 @@ def init_db() -> None:
         for ddl in _V3_TABLES_DDL:
             conn.execute(ddl)
         for ddl in _V3_INDEXES_DDL:
+            conn.execute(ddl)
+        for ddl in _V4_TABLES_DDL:
             conn.execute(ddl)
         if current <= SCHEMA_USER_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
@@ -493,6 +516,70 @@ def record_attempt(user_id: int, unit_id, acertos: int, total: int):
             f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
+
+
+def get_user_learning(user_id: int):
+    """Linha de user_learning do user (v4) ou None se nunca fez placement
+    nem ajustou o nivel. Leitura tolerante: sem a tabela (banco pre-v4
+    nao migrado) retorna None, como _progress_nivel."""
+    with get_connection() as conn:
+        exists = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'user_learning'"
+        ).fetchone()
+        if exists is None:
+            return None
+        return conn.execute(
+            f"SELECT {_LEARNING_PROFILE_COLS} FROM user_learning WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def set_user_learning(user_id: int, nivel: str, meta_dia_min=None):
+    """Grava (upsert) nivel/meta do user e devolve a linha atualizada.
+
+    meta_dia_min None: preserva a meta existente (ou o DEFAULT 15 na
+    primeira gravacao). criado_em so na primeira gravacao;
+    atualizado_em sempre toca. Requer init_db() ja rodado (a rota de
+    auth/lifespan garante a tabela v4).
+    """
+    now = utcnow_iso()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT meta_dia_min FROM user_learning WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        meta = meta_dia_min
+        if meta is None:
+            meta = int(existing["meta_dia_min"]) if existing is not None else 15
+        conn.execute(
+            "INSERT INTO user_learning (user_id, nivel, meta_dia_min,"
+            " criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (user_id) DO UPDATE SET"
+            " nivel = excluded.nivel, meta_dia_min = excluded.meta_dia_min,"
+            " atualizado_em = excluded.atualizado_em",
+            (user_id, nivel, int(meta), now, now),
+        )
+        return conn.execute(
+            f"SELECT {_LEARNING_PROFILE_COLS} FROM user_learning WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def get_latest_attempts_by_unit(user_id: int):
+    """Ultima attempt (maior id) por unit_id do user: {unit_id: row}.
+
+    Usado pelo Todo 4 (GET /api/learning/path) p/ derivar o status
+    sequencial concluida/em_andamento/bloqueada sem expor as tentativas
+    de outro usuario.
+    """
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"SELECT {_ATTEMPT_COLS} FROM attempts"
+            " WHERE user_id = ? AND id IN"
+            " (SELECT MAX(id) FROM attempts WHERE user_id = ? GROUP BY unit_id)",
+            (user_id, user_id),
+        ).fetchall()
+    return {r["unit_id"]: r for r in rows}
 
 
 def _progress_nivel(conn, user_id: int):
