@@ -61,12 +61,14 @@ def valid_payload(messages):
                     "'go' no presente."
                 ),
             },
+            "repeat_en": "I went yesterday to school.",
             "new_vocab": new_vocab,
             "level_suggestion": "A1",
         }
     return {
         "reply_en": "Great! Tell me more about your day.",
         "correction": None,
+        "repeat_en": None,
         "new_vocab": new_vocab,
         "level_suggestion": "A1",
     }

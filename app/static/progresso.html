@@ -28,9 +28,63 @@
       <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
       <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
       <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
+      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+      <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
     </dl>
     <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
+    <h3>Como calculamos</h3>
+    <ul class="explicacoes-metricas">
+      <li>Nível: do teste de nível ou do ajuste manual; sem teste, aparece como não definido.</li>
+      <li>Sequência de dias: dias seguidos com pelo menos uma mensagem enviada.</li>
+      <li>Correções recebidas: mensagens da tutora com correção registrada.</li>
+      <li>Domínio de vocabulário: palavras revisadas com pelo menos 3 repetições.</li>
+      <li>Unidades concluídas: unidades cuja última tentativa foi marcada como concluída.</li>
+      <li>Sessões realizadas: quantidade de conversas salvas.</li>
+      <li>Frases revisadas: quantidade de tentativas de atividades registradas.</li>
+      <li>Última atividade: data da mensagem, conversa ou tentativa mais recente.</li>
+    </ul>
     <p><a href="/plano">Ver meu plano e estudar vocabulário de hoje</a></p>
+  </section>
+
+  <section class="cartao" id="configuracoes" aria-labelledby="titulo-configuracoes">
+    <h2 id="titulo-configuracoes">Configurações</h2>
+    <form id="form-configuracoes" class="autenticacao">
+      <label for="config-nome">Nome</label>
+      <input type="text" id="config-nome" placeholder="Como a Mia deve te chamar">
+      <label for="config-objetivo">Objetivo</label>
+      <select id="config-objetivo">
+        <option value="">Escolha um objetivo</option>
+        <option value="viagem">Viagem</option>
+        <option value="trabalho">Trabalho</option>
+        <option value="estudos">Estudos</option>
+        <option value="morar-fora">Morar fora</option>
+        <option value="hobby">Hobby</option>
+        <option value="outro">Outro</option>
+      </select>
+      <label for="config-apoio-pt">Apoio em português</label>
+      <select id="config-apoio-pt">
+        <option value="1">Muito apoio em português</option>
+        <option value="0">Pouco apoio em português</option>
+      </select>
+      <label for="config-estilo">Estilo da tutora</label>
+      <select id="config-estilo">
+        <option value="acolhedora">Acolhedora</option>
+        <option value="direta">Direta (objetiva, com respeito)</option>
+      </select>
+      <p class="aviso">Sem opção agressiva: a tutora direta é objetiva, mas continua respeitosa.</p>
+      <label for="config-voz-en">Voz em inglês</label>
+      <select id="config-voz-en">
+        <option value="">Padrão da Mia</option>
+      </select>
+      <label for="config-voz-pt">Voz em português</label>
+      <select id="config-voz-pt">
+        <option value="">Padrão da Mia</option>
+      </select>
+      <button type="submit" id="btn-salvar-config">Salvar</button>
+      <p id="config-retorno" class="aviso" role="status"></p>
+      <p id="config-erro" class="erro" role="alert"></p>
+    </form>
   </section>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">

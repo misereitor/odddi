@@ -25,10 +25,59 @@
     <label for="lista-sessoes">Conversa:</label>
     <select id="lista-sessoes" style="flex:1 1 200px"></select>
     <button type="button" id="btn-nova-conversa" class="secundario">Nova conversa</button>
+    <button type="button" id="btn-encerrar-conversa" class="secundario oculto">Encerrar conversa</button>
   </div>
   <p id="rascunho-aviso" class="aviso oculto" role="status"></p>
 
+  <section class="cartao" id="pre-chat" aria-labelledby="titulo-pre-chat">
+    <div class="linha-acoes">
+      <h2 id="titulo-pre-chat">Como começar?</h2>
+      <button type="button" id="pre-chat-toggle" class="secundario" aria-expanded="true" aria-controls="pre-chat-corpo">Recolher</button>
+    </div>
+    <div id="pre-chat-corpo">
+      <div class="linha-acoes" role="group" aria-label="Modo da conversa">
+        <button type="button" id="modo-livre-btn" class="secundario" aria-pressed="true">Livre</button>
+        <button type="button" id="modo-guiada-btn" class="secundario" aria-pressed="false">Guiada</button>
+      </div>
+      <p>Tema:</p>
+      <div class="linha-acoes" id="topico-chips">
+        <button type="button" class="secundario topico-chip" data-topic="Viagem">Viagem</button>
+        <button type="button" class="secundario topico-chip" data-topic="Trabalho">Trabalho</button>
+        <button type="button" class="secundario topico-chip" data-topic="Dia a dia">Dia a dia</button>
+        <button type="button" class="secundario topico-chip" data-topic="Comida">Comida</button>
+        <button type="button" class="secundario topico-chip" data-topic="Hobbies">Hobbies</button>
+      </div>
+      <label for="topico-personalizado">Tema personalizado</label>
+      <input type="text" id="topico-personalizado" maxlength="120" placeholder="Ex.: minha viagem para o Japão">
+      <div id="cenario-wrap" class="oculto">
+        <label for="cenario-select">Cenário guiado</label>
+        <select id="cenario-select">
+          <option value="">Escolha um cenário</option>
+          <option value="entrevista">Entrevista de emprego</option>
+          <option value="restaurante">Restaurante</option>
+          <option value="viagem">Viagem</option>
+          <option value="apresentacao">Apresentação pessoal</option>
+          <option value="compras">Compras</option>
+          <option value="hotel">Hotel</option>
+        </select>
+      </div>
+      <p id="pre-chat-erro" class="erro" role="alert"></p>
+      <button type="button" id="btn-comecar-conversa">Começar a conversar</button>
+    </div>
+  </section>
+
   <div id="chat-messages" aria-live="polite"></div>
+
+  <section class="cartao oculto" id="resumo-sessao" aria-labelledby="titulo-resumo">
+    <h2 id="titulo-resumo">Resumo da conversa</h2>
+    <div id="resumo-conteudo"></div>
+    <div class="linha-acoes">
+      <a class="botao-link secundario-link" href="/plano#revisao">Revisar frases corrigidas</a>
+      <button type="button" id="btn-concluir-unidade" class="oculto">Marcar unidade como concluída</button>
+      <button type="button" id="btn-nova-conversa-resumo" class="secundario">Nova conversa</button>
+    </div>
+    <p id="resumo-feedback" class="aviso" role="status"></p>
+  </section>
 
   <section class="cartao oculto" id="painel-transcricao" aria-labelledby="titulo-transcricao">
     <h2 id="titulo-transcricao">Sua fala transcrita</h2>
@@ -54,6 +103,10 @@
       <button type="button" id="chat-cancelar-btn" class="perigo">Cancelar envio</button>
     </div>
     <p id="chat-erro" class="erro" role="alert"></p>
+    <div class="linha-acoes">
+      <span id="estado-pill" class="selo-confianca" role="status" aria-live="polite">Pronta para ouvir</span>
+      <button type="button" id="btn-interromper-fala" class="secundario oculto">Interromper</button>
+    </div>
     <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
     <label for="message-input">Sua mensagem em inglês</label>
     <div class="linha-acoes">

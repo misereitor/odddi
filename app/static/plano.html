@@ -77,7 +77,29 @@
     <ul id="trilha-unidades" class="trilha"><li class="vazio">Carregando...</li></ul>
   </section>
 
-  <section class="cartao" aria-labelledby="titulo-vocab-hoje">
+  <section class="cartao" id="pratica" aria-labelledby="titulo-pratica">
+    <h2 id="titulo-pratica">Prática de frases</h2>
+    <p>Ouça a frase em inglês, grave sua resposta e compare o texto que o reconhecimento entendeu com o esperado.</p>
+    <p id="pratica-aviso">Comparação da transcrição de voz — não é uma nota de pronúncia.</p>
+    <p id="pratica-erro" class="erro" role="alert"></p>
+    <div id="pratica-painel" class="oculto">
+      <p id="pratica-contador"></p>
+      <p id="pratica-pt"></p>
+      <div class="linha-acoes">
+        <button type="button" id="pratica-ouvir" class="secundario">▶ Ouvir em inglês</button>
+        <button type="button" id="pratica-gravar">🎤 Gravar resposta</button>
+      </div>
+      <p id="pratica-status" class="aviso" role="status"></p>
+      <div id="pratica-diff" aria-live="polite"></div>
+      <div class="linha-acoes">
+        <button type="button" id="pratica-repetir" class="secundario oculto">Tentar de novo</button>
+        <button type="button" id="pratica-concluir" class="oculto">Concluir frase</button>
+      </div>
+    </div>
+    <p id="pratica-vazio" class="oculto">Nenhuma frase para praticar agora. Volte depois de conversar — frases corrigidas entram aqui.</p>
+  </section>
+
+  <section class="cartao" id="revisao" aria-labelledby="titulo-vocab-hoje">
     <h2 id="titulo-vocab-hoje">Vocabulário de hoje</h2>
     <button type="button" id="btn-estudar-vocab">Estudar vocabulário de hoje</button>
     <div id="srs-painel" class="oculto">
@@ -107,6 +129,9 @@
       <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
       <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
       <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
+      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+      <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
     </dl>
     <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
   </section>

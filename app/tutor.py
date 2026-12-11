@@ -94,6 +94,71 @@ _ALL_UNITS = {
     for unit in units
 }
 
+# R3: catalogo fixo de cenarios da conversa guiada (ids ASCII).
+# titulo_pt vai p/ a UI; goal_en entra no prompt como objetivo do
+# cenario. Cenário fora do catalogo = 422 (nunca prompt livre de id).
+SCENARIOS = {
+    "entrevista": {
+        "titulo_pt": "entrevista de emprego",
+        "goal_en": (
+            "practise a job interview in English: introduce yourself, "
+            "talk about your experience and answer interview questions"
+        ),
+    },
+    "restaurante": {
+        "titulo_pt": "restaurante",
+        "goal_en": (
+            "practise being at a restaurant in English: read the menu, "
+            "order food and ask the waiter questions"
+        ),
+    },
+    "viagem": {
+        "titulo_pt": "viagem",
+        "goal_en": (
+            "practise travelling in English: transport, places to visit "
+            "and asking for directions"
+        ),
+    },
+    "apresentacao": {
+        "titulo_pt": "apresentação pessoal",
+        "goal_en": (
+            "practise introducing yourself in English: who you are, "
+            "where you live and what you like"
+        ),
+    },
+    "compras": {
+        "titulo_pt": "compras",
+        "goal_en": (
+            "practise shopping in English: ask prices, sizes and "
+            "pay at the counter"
+        ),
+    },
+    "hotel": {
+        "titulo_pt": "hotel",
+        "goal_en": (
+            "practise checking in at a hotel in English: reservation, "
+            "room questions and check-out"
+        ),
+    },
+}
+
+# R3: banco de frases p/ pratica (GET /api/learning/phrases).
+# level_tag A1..B2; a rota filtra nivel do aluno <= banda+1.
+PHRASE_BANK = [
+    ("Hello, my name is Ana.", "Olá, meu nome é Ana.", "A1"),
+    ("I would like some water, please.", "Eu gostaria de um pouco de água, por favor.", "A1"),
+    ("Where is the bathroom?", "Onde fica o banheiro?", "A1"),
+    ("Thank you very much.", "Muito obrigado.", "A1"),
+    ("Yesterday I went to the beach.", "Ontem eu fui à praia.", "A2"),
+    ("How much does this cost?", "Quanto custa isto?", "A2"),
+    ("I usually wake up at six.", "Eu geralmente acordo às seis.", "A2"),
+    ("Can I pay by card?", "Posso pagar com cartão?", "A2"),
+    ("I have been learning English for two years.", "Tenho aprendido inglês há dois anos.", "B1"),
+    ("Although I was tired, I finished the work.", "Embora eu estivesse cansado, terminei o trabalho.", "B1"),
+    ("However, the evidence is not convincing.", "No entanto, a evidência não é convincente.", "B2"),
+    ("Therefore, I disagree with his argument.", "Portanto, eu discordo do argumento dele.", "B2"),
+]
+
 # Bandas de score do placement (deterministico; ver docstring do modulo).
 PLACEMENT_BANDS = (
     (0, 1, "A1"),
@@ -234,11 +299,19 @@ def parse_tutor_payload(raw: str):
     level_suggestion = obj.get("level_suggestion")
     if level_suggestion not in LEVELS:
         level_suggestion = None
+    # R3 (aditivo, tolerante): repeat_en so existe quando houve
+    # correcao; ausente/nao-string/vazia ou sem correcao vira None.
+    repeat_en = obj.get("repeat_en")
+    if correction is None or not isinstance(repeat_en, str) or not repeat_en.strip():
+        repeat_en = None
+    else:
+        repeat_en = repeat_en.strip()
     return {
         "reply_en": reply_en.strip(),
         "correction": correction,
         "new_vocab": new_vocab,
         "level_suggestion": level_suggestion,
+        "repeat_en": repeat_en,
     }
 
 
@@ -264,6 +337,7 @@ def call_tutor_llm(messages):
                 "ONLY a single valid JSON object in exactly this shape: "
                 '{"reply_en": string, "correction": {"original": string|null,'
                 ' "corrected": string, "explanation_pt": string} or null,'
+                ' "repeat_en": string|null,'
                 ' "new_vocab": [{"en": string, "pt": string,'
                 ' "example_en": string}], "level_suggestion": "A1"}'
             ),
@@ -281,22 +355,108 @@ def call_tutor_llm(messages):
         "correction": None,
         "new_vocab": [],
         "level_suggestion": None,
+        "repeat_en": None,
     }
 
 
-def build_system_prompt(nivel, unit, due_words) -> str:
+def build_system_prompt(
+    nivel,
+    unit,
+    due_words,
+    topic=None,
+    mode=None,
+    scenario=None,
+    tutor_style=None,
+    pt_support=None,
+    opening=False,
+) -> str:
+    """Prompt do sistema (R3 aditivo, assinatura antiga compativel).
+
+    Pedagogia: resposta curta (1-3 frases), uma pergunta por vez,
+    tema/cenario quando guiado, nivel adaptado (A1 simples com ajuda
+    em PT na explanation_pt; C1 EN-first), estilo acolhedora|direta
+    (direta = objetiva e respeitosa, nunca agressiva) e pt_support=0
+    com PT minimo (explanation_pt continua curta)."""
+    estilo = tutor_style if tutor_style in ("acolhedora", "direta") else "acolhedora"
+    apoio_pt = True if pt_support is None else bool(pt_support)
     linhas = [
         f"You are {tutor_name()}, a friendly English conversation tutor for a Brazilian student.",
         f"The student's level is {nivel}. Speak simple, clear English at exactly this level.",
         "CRITICAL: your reply_en must ALWAYS be in English, NEVER in Portuguese.",
         "Keep the conversation natural and do not interrupt it to lecture.",
+        "Keep every reply short (1-3 sentences) and ask mostly one question at a time.",
+    ]
+    if nivel == "A1":
+        linhas.append(
+            "Level A1: use very short, simple English sentences. "
+            "Put Brazilian Portuguese help only in explanation_pt."
+        )
+    elif nivel == "C1":
+        linhas.append(
+            "Level C1: English first. Keep the conversation in English "
+            "and use Portuguese only in short explanation_pt when needed."
+        )
+    else:
+        linhas.append(
+            f"Level {nivel}: adapt vocabulary and sentence length to "
+            "exactly this CEFR level."
+        )
+    if estilo == "direta":
+        linhas.append(
+            "Tutor style: direta (direta/direct and objective, still "
+            "respectful and kind). Be brief and to the point, never aggressive."
+        )
+    else:
+        linhas.append(
+            "Tutor style: acolhedora (warm and welcoming). Be friendly "
+            "and encouraging."
+        )
+    if not apoio_pt:
+        linhas.append(
+            "PT support is OFF (pt_support=0): use minimal Portuguese. "
+            "explanation_pt stays short and in Portuguese only when a "
+            "correction really needs it; the conversation stays in English."
+        )
+    else:
+        linhas.append(
+            "PT support is ON: explanation_pt may help in Brazilian "
+            "Portuguese, short and clear."
+        )
+    if mode == "guided" or scenario:
+        cenario = SCENARIOS.get(scenario) if scenario else None
+        if cenario:
+            linhas.append(
+                f"Guided scenario ({scenario} — {cenario['titulo_pt']}): "
+                f"the goal is to {cenario['goal_en']}. Stay on this scenario "
+                "and guide the student step by step."
+            )
+        else:
+            linhas.append(
+                "Guided mode: guide the conversation with a clear goal, "
+                "one step and one question at a time."
+            )
+    if topic:
+        linhas.append(
+            f"Conversation topic: {topic}. Stay on this topic when natural "
+            "and guide the student inside it."
+        )
+    if opening:
+        linhas.append(
+            "This is the opening turn: YOU start the conversation now "
+            "with a short greeting and your first question. Do not wait "
+            "for the student to speak first."
+        )
+    linhas += [
         "If the student made a mistake, correct it gently in the \"correction\" field "
         "(original, corrected) and explain the mistake in Brazilian Portuguese in "
         "explanation_pt using only 1-3 short sentences. If there is no mistake, "
         "correction must be null. Never explain grammar at length.",
+        "repeat_en: when (and only when) you corrected something, put a short "
+        "phrase in English for the student to listen and repeat; otherwise null.",
         "Reply with ONLY a single strict JSON object, no markdown, no extra text:",
         '{"reply_en": string, "correction": {"original": string|null, '
         '"corrected": string, "explanation_pt": string} | null, '
+        '"repeat_en": string|null, '
         '"new_vocab": [{"en": string, "pt": string, "example_en": string}], '
         '"level_suggestion": "A1".."C1"}',
         "new_vocab: 0-3 useful words from this conversation (en, pt translation, "
@@ -324,6 +484,20 @@ def _user_nivel(user_id: int) -> str:
         return DEFAULT_LEVEL
     nivel = row["nivel"]
     return nivel if nivel in LEVELS else DEFAULT_LEVEL
+
+
+def _user_prefs_tutor(user_id: int) -> tuple[str, bool]:
+    """(estilo, pt_support) salvos para o prompt; defaults R2 na ausencia."""
+    try:
+        prefs = db.get_user_prefs(user_id)
+    except Exception:
+        prefs = None
+    if prefs is None:
+        return "acolhedora", True
+    d = dict(prefs)
+    estilo = d.get("tutor_style") if d.get("tutor_style") in ("acolhedora", "direta") else "acolhedora"
+    apoio = bool(d.get("pt_support")) if d.get("pt_support") is not None else True
+    return estilo, apoio
 
 
 def score_placement(answers) -> int:
@@ -398,17 +572,51 @@ class LevelPatchRequest(BaseModel):
 
 
 class ChatRequest(BaseModel):
-    message_en: str = Field(min_length=1)
+    # R3 (aditivo): message_en pode vir vazia SOMENTE com opening=true
+    # (a tutora gera a primeira mensagem). Sem opening, vazia = 422 na
+    # rota (validacao abaixo, com detalhe em PT).
+    message_en: str = ""
     session_id: int | None = None
     lesson_unit_id: str | None = None
+    topic: str | None = None
+    mode: str | None = None
+    scenario: str | None = None
+    opening: bool = False
 
-    @field_validator("message_en")
+    @field_validator("message_en", mode="before")
     @classmethod
-    def check_message(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("message_en vazia")
+    def check_message(cls, v) -> str:
+        if v is None:
+            return ""
+        return str(v).strip()
+
+    @field_validator("topic", mode="before")
+    @classmethod
+    def check_topic(cls, v):
+        if v is None:
+            return None
+        texto = str(v).strip()
+        if not texto:
+            return None
+        if len(texto) > 120:
+            raise ValueError("topic deve ter no máximo 120 caracteres")
+        return texto
+
+    @field_validator("mode", mode="before")
+    @classmethod
+    def check_mode(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        if v not in ("free", "guided"):
+            raise ValueError("mode deve ser 'free' ou 'guided'")
         return v
+
+    @field_validator("scenario", mode="before")
+    @classmethod
+    def check_scenario(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return str(v).strip()
 
 
 @router.post("/learning/placement")
@@ -482,16 +690,132 @@ def learning_path(current_user: dict = Depends(get_current_user)):
     return {"nivel": nivel, "units": units}
 
 
+class AttemptRequest(BaseModel):
+    unit_id: str
+    status: str
+
+    @field_validator("status")
+    @classmethod
+    def check_status(cls, v: str) -> str:
+        if v not in ("completed", "started"):
+            raise ValueError("status deve ser 'completed' ou 'started'")
+        return v
+
+
+@router.post("/learning/attempts")
+def record_learning_attempt(
+    payload: AttemptRequest, current_user: dict = Depends(get_current_user)
+):
+    """R3: registra tentativa/conclusao de unidade (db.record_attempt).
+
+    completed grava acertos=total=1 (a derivacao do path le a ultima
+    attempt: concluida se acertos>=total>0, liberando a proxima);
+    started grava 0/1 — mas NUNCA rebaixa uma unidade ja concluida
+    (started sobre concluida devolve a tentativa concluida atual)."""
+    if payload.unit_id not in _ALL_UNITS:
+        raise HTTPException(
+            status_code=422, detail="unit_id nao existe no curriculum"
+        )
+    user_id = current_user["id"]
+    latest = db.get_latest_attempts_by_unit(user_id).get(payload.unit_id)
+    ja_concluida = (
+        latest is not None
+        and int(latest["total"]) > 0
+        and int(latest["acertos"]) >= int(latest["total"])
+    )
+    if payload.status == "started" and ja_concluida:
+        row = latest
+    elif payload.status == "completed":
+        row = db.record_attempt(user_id, payload.unit_id, 1, 1)
+    else:
+        row = db.record_attempt(user_id, payload.unit_id, 0, 1)
+    return {
+        "unit_id": payload.unit_id,
+        "status": payload.status,
+        "acertos": int(row["acertos"]),
+        "total": int(row["total"]),
+    }
+
+
+@router.get("/learning/phrases")
+def learning_phrases(current_user: dict = Depends(get_current_user)):
+    """R3: frases p/ praticar (transcricao comparada, nao pronunciacao).
+
+    Fontes deterministicas: 1) frases corrigidas do aluno
+    (messages.correction_json, mais recentes primeiro) e 2) banco
+    embutido filtrado por nivel <= nivel do aluno + 1 banda. Cap 20,
+    sem duplicar expected_en."""
+    user_id = current_user["id"]
+    nivel = _user_nivel(user_id)
+    teto = LEVELS.index(nivel) + 1  # banda do aluno + 1
+    itens = []
+    vistos = set()
+
+    def _add(expected_en, expected_pt, source, level_tag=None):
+        chave = (expected_en or "").strip().lower()
+        if not chave or chave in vistos:
+            return
+        vistos.add(chave)
+        item = {
+            "expected_en": (expected_en or "").strip(),
+            "expected_pt": (expected_pt or "").strip(),
+            "source": source,
+        }
+        if level_tag is not None:
+            item["level_tag"] = level_tag
+        itens.append(item)
+
+    for row in db.list_correction_messages(user_id, limit=20):
+        bruto = dict(row).get("correction_json")
+        if not bruto:
+            continue
+        try:
+            correcao = json.loads(bruto) if isinstance(bruto, str) else bruto
+        except (TypeError, ValueError):
+            continue
+        if isinstance(correcao, dict) and correcao.get("corrected"):
+            _add(
+                correcao.get("corrected"),
+                correcao.get("explanation_pt") or "",
+                "correcao",
+            )
+    for en, pt, tag in PHRASE_BANK:
+        if LEVELS.index(tag) <= teto:
+            _add(en, pt, "banco", level_tag=tag)
+    return itens[:20]
+
+
 def _not_found():
     raise HTTPException(status_code=404, detail="Nao encontrado")
 
 
-def _build_chat_messages(user_id, session_id, message_en, unit, due_words):
+def _build_chat_messages(
+    user_id,
+    session_id,
+    message_en,
+    unit,
+    due_words,
+    topic=None,
+    mode=None,
+    scenario=None,
+    opening=False,
+):
     nivel = _user_nivel(user_id)
+    estilo, apoio_pt = _user_prefs_tutor(user_id)
     messages = [
         {
             "role": "system",
-            "content": build_system_prompt(nivel, unit, due_words),
+            "content": build_system_prompt(
+                nivel,
+                unit,
+                due_words,
+                topic=topic,
+                mode=mode,
+                scenario=scenario,
+                tutor_style=estilo,
+                pt_support=apoio_pt,
+                opening=opening,
+            ),
         }
     ]
     history = []
@@ -503,7 +827,22 @@ def _build_chat_messages(user_id, session_id, message_en, unit, due_words):
     for row in history[-10:]:
         role = "user" if row["role"] == "user" else "assistant"
         messages.append({"role": role, "content": row["text_en"]})
-    messages.append({"role": "user", "content": message_en})
+    if opening:
+        # Abertura R3: instrucao sintetica no lugar da fala do aluno —
+        # a tutora gera a primeira mensagem (nada do aluno e salvo).
+        partes = ["[Start the conversation now."]
+        if scenario and scenario in SCENARIOS:
+            cenario = SCENARIOS[scenario]
+            partes.append(
+                f"Scenario: {cenario['titulo_pt']} — goal: {cenario['goal_en']}.]"
+            )
+        elif topic:
+            partes.append(f"Topic: {topic}.]")
+        else:
+            partes.append("]")
+        messages.append({"role": "user", "content": " ".join(partes)})
+    else:
+        messages.append({"role": "user", "content": message_en})
     return messages
 
 
@@ -527,6 +866,40 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
                 status_code=422, detail="lesson_unit_id nao existe no curriculum"
             )
 
+    # R3: validacoes da abertura ANTES do LLM (422 com detalhe PT,
+    # nunca sessao orfa): cenario fora do catalogo, opening com texto
+    # do aluno, opening sem contexto e turno normal sem texto.
+    if payload.scenario is not None and payload.scenario not in SCENARIOS:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Cenário não reconhecido. Escolha um cenário da lista: "
+                + ", ".join(SCENARIOS.keys())
+                + "."
+            ),
+        )
+    if payload.opening:
+        if payload.message_en:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Abertura não leva mensagem do aluno: envie "
+                    "message_en vazia com opening=true."
+                ),
+            )
+        if not (payload.topic or payload.scenario or payload.lesson_unit_id):
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "Para começar agora, escolha um tema, um cenário "
+                    "guiado ou uma unidade."
+                ),
+            )
+    elif not payload.message_en:
+        raise HTTPException(
+            status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+        )
+
     # Sessao nova so e criada DEPOIS de uma resposta valida do LLM
     # (abaixo): se o LLM estiver fora do ar (502), nada fica salvo —
     # nem sessao orfa vazia, nem mensagem do aluno sem resposta.
@@ -534,7 +907,15 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         r["en"] for r in db.get_due_vocab(user_id, limit=10) if r["en"]
     ]
     messages = _build_chat_messages(
-        user_id, session_id, payload.message_en, unit, due_words
+        user_id,
+        session_id,
+        payload.message_en,
+        unit,
+        due_words,
+        topic=payload.topic,
+        mode=payload.mode,
+        scenario=payload.scenario,
+        opening=payload.opening,
     )
     try:
         result = call_tutor_llm(messages)
@@ -548,14 +929,34 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         )
 
     if session_id is None:
-        session = db.create_session(user_id, payload.message_en[:40])
+        if payload.opening:
+            # Titulo da abertura: cenario > tema > unidade (curto, PT).
+            if payload.scenario:
+                titulo = SCENARIOS[payload.scenario]["titulo_pt"]
+            elif payload.topic:
+                titulo = payload.topic
+            elif unit is not None:
+                titulo = unit["titulo"]
+            else:
+                titulo = "Nova conversa"
+            session = db.create_session(user_id, titulo[:40])
+        else:
+            session = db.create_session(user_id, payload.message_en[:40])
         session_id = session["id"]
 
     correction = result["correction"]
     explanation_pt = correction["explanation_pt"] if correction else None
-    user_row = db.add_message(
-        session_id, user_id, "user", payload.message_en
-    )
+    # R3: repeat_en tambem EMBUTIDO na correcao salva (historico e
+    # pratica de frases leem correction_json); so quando presente.
+    repeat_en = result.get("repeat_en")
+    if correction is not None and repeat_en:
+        correction = dict(correction)
+        correction["repeat_en"] = repeat_en
+    user_row = None
+    if not payload.opening:
+        user_row = db.add_message(
+            session_id, user_id, "user", payload.message_en
+        )
     assistant_row = db.add_message(
         session_id,
         user_id,
@@ -578,8 +979,9 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         "session_id": session_id,
         "reply_en": result["reply_en"],
         "correction": correction,
+        "repeat_en": repeat_en,
         "new_vocab": result["new_vocab"],
-        "user_message_id": user_row["id"],
+        "user_message_id": user_row["id"] if user_row is not None else None,
         "assistant_message_id": assistant_row["id"],
     }
 

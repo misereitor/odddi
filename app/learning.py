@@ -21,7 +21,7 @@ import json
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from app import db
+from app import db, tts
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["learning"])
@@ -29,6 +29,9 @@ router = APIRouter(prefix="/api", tags=["learning"])
 LEVELS = ("A1", "A2", "B1", "B2", "C1")
 GOALS = ("viagem", "trabalho", "estudos", "morar-fora", "hobby", "outro")
 FAMILIARITIES = ("nunca_estudei", "um_pouco", "consigo_conversar")
+# R3: estilo da tutora — acolhedora ou direta (objetiva, com respeito).
+# Nunca uma opcao agressiva.
+TUTOR_STYLES = ("acolhedora", "direta")
 
 
 class ReviewRequest(BaseModel):
@@ -45,14 +48,47 @@ class OnboardingRequest(BaseModel):
     pt_support: bool | None = None
     tutor_style: str | None = None
     provisional_level: str | None = None
+    # R3 (aditivo): vozes escolhidas; validadas contra a allowlist do TTS.
+    voice_en: str | None = None
+    voice_pt: str | None = None
 
-    @field_validator("display_name", "tutor_style", mode="before")
+    @field_validator("display_name", "tutor_style", "voice_en", "voice_pt", mode="before")
     @classmethod
     def _trim_texto(cls, v):
         if v is None:
             return None
         texto = str(v).strip()
         return texto[:160] if texto else None
+
+    @field_validator("tutor_style")
+    @classmethod
+    def _check_tutor_style(cls, v):
+        if v is None:
+            return None
+        if v not in TUTOR_STYLES:
+            raise ValueError(
+                "tutor_style deve ser 'acolhedora' ou 'direta' "
+                "(não há opção agressiva)"
+            )
+        return v
+
+    @field_validator("voice_en")
+    @classmethod
+    def _check_voice_en(cls, v):
+        if v is None:
+            return None
+        if v not in tts.VOICE_IDS_EN:
+            raise ValueError("voice_en fora da lista de vozes de inglês disponíveis")
+        return v
+
+    @field_validator("voice_pt")
+    @classmethod
+    def _check_voice_pt(cls, v):
+        if v is None:
+            return None
+        if v not in tts.VOICE_IDS_PT:
+            raise ValueError("voice_pt fora da lista de vozes de português disponíveis")
+        return v
 
     @field_validator("goal", mode="before")
     @classmethod
@@ -91,6 +127,8 @@ def _prefs_dict(row) -> dict:
             "pt_support": True,
             "tutor_style": "acolhedora",
             "onboarding_done": False,
+            "voice_en": None,
+            "voice_pt": None,
         }
     d = dict(row)
     return {
@@ -100,6 +138,8 @@ def _prefs_dict(row) -> dict:
         "pt_support": bool(d["pt_support"]) if d.get("pt_support") is not None else True,
         "tutor_style": d.get("tutor_style") or "acolhedora",
         "onboarding_done": bool(d.get("onboarding_done")),
+        "voice_en": d.get("voice_en"),
+        "voice_pt": d.get("voice_pt"),
     }
 
 
@@ -175,6 +215,74 @@ def vocab_review(
     return dict(row)
 
 
+@router.get("/sessions/{session_id}/summary")
+def session_summary(
+    session_id: int,
+    current_user: dict = Depends(get_current_user),
+):
+    """R3: resumo derivado SOMENTE das mensagens da sessao.
+
+    turnos = respostas da tutora (assistant); numa conversa normal e
+    igual ao numero de mensagens do aluno, e a abertura guiada conta
+    como 1 turno. correcoes vem de correction_json (original cai para
+    o texto do aluno anterior quando o LLM nao devolveu). vocab =
+    palavras do vocabulario do aluno que aparecem nos textos da
+    sessao (as mensagens sao a evidencia; a tabela so e o dicionario).
+    nivel = nivel salvo (None sem teste/escolha — nunca inventado).
+    unit_id: a sessao nao guarda unidade, entao e sempre None aqui."""
+    user_id = current_user["id"]
+    session = db.get_session(user_id, session_id)
+    if session is None:
+        _not_found()
+    rows = db.list_messages(user_id, session_id)
+    correcoes = []
+    textos = []
+    ultimo_texto_aluno = None
+    n_aluno = 0
+    n_tutora = 0
+    for row in rows:
+        msg = dict(row)
+        texto = msg.get("text_en") or ""
+        if texto:
+            textos.append(texto.lower())
+        if msg.get("role") == "user":
+            n_aluno += 1
+            ultimo_texto_aluno = texto
+        elif msg.get("role") == "assistant":
+            n_tutora += 1
+            bruto = msg.get("correction_json")
+            if bruto:
+                try:
+                    correcao = json.loads(bruto) if isinstance(bruto, str) else bruto
+                except (TypeError, ValueError):
+                    correcao = None
+                if isinstance(correcao, dict) and correcao.get("corrected"):
+                    correcoes.append(
+                        {
+                            "original": correcao.get("original") or ultimo_texto_aluno,
+                            "corrected": correcao.get("corrected"),
+                            "explanation_pt": correcao.get("explanation_pt") or "",
+                        }
+                    )
+                    # A frase corrigida tambem e evidencia de vocabulario
+                    # (faz parte da mensagem, via correction_json).
+                    textos.append(str(correcao["corrected"]).lower())
+    vocab = []
+    for item in db.list_vocab(user_id):
+        en = str(dict(item).get("en") or "").strip()
+        if en and any(en.lower() in t for t in textos):
+            vocab.append(en)
+    learning_row = db.get_user_learning(user_id)
+    nivel = dict(learning_row).get("nivel") if learning_row is not None else None
+    return {
+        "turnos": n_tutora if n_tutora else n_aluno,
+        "correcoes": correcoes,
+        "vocab": vocab,
+        "nivel": nivel,
+        "unit_id": None,
+    }
+
+
 @router.get("/progress")
 def progress(current_user: dict = Depends(get_current_user)):
     return db.get_progress(current_user["id"])
@@ -190,6 +298,14 @@ def learning_onboarding(
     payload: OnboardingRequest,
     current_user: dict = Depends(get_current_user),
 ):
+    # R3: voz SO e tocada quando vem no payload (settings pode limpar
+    # com null explicito; onboarding antigo que omite preserva a salva).
+    voz_kwargs = {}
+    definidos = payload.model_fields_set
+    if "voice_en" in definidos:
+        voz_kwargs["voice_en"] = payload.voice_en
+    if "voice_pt" in definidos:
+        voz_kwargs["voice_pt"] = payload.voice_pt
     db.upsert_user_prefs(
         current_user["id"],
         display_name=payload.display_name,
@@ -198,6 +314,7 @@ def learning_onboarding(
         pt_support=payload.pt_support,
         tutor_style=payload.tutor_style,
         onboarding_done=1,
+        **voz_kwargs,
     )
     if payload.provisional_level:
         db.set_user_learning(
