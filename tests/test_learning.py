@@ -285,7 +285,7 @@ def test_relogin_persists_sessions_and_messages(client):
     assert [m["text_en"] for m in msgs] == ["Hello."]
 
 
-def test_init_db_idempotent_preserves_data_version4(client, db_file):
+def test_init_db_idempotent_preserves_data_version5(client, db_file):
     ana = _register(client)
     sess = _seed_session(ana["id"])
     _seed_vocab(ana["id"])
@@ -296,7 +296,7 @@ def test_init_db_idempotent_preserves_data_version4(client, db_file):
     assert len(client.get("/api/vocab/due").json()) == 1
     conn = sqlite3.connect(str(db_file))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
     finally:
         conn.close()
 
@@ -337,9 +337,9 @@ def test_migration_v2_to_v3_drops_old_tables_keeps_users(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     try:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
-        assert {"learning_sessions", "messages", "vocab", "attempts", "users", "sessions", "user_learning"} <= tables
+        assert {"learning_sessions", "messages", "vocab", "attempts", "users", "sessions", "user_learning", "api_usage"} <= tables
         assert not ({"conversations", "corrections", "vocab_items"} & tables)
         # messages v3 tem o schema do plano (sem conversation_id/content_en).
         msg_cols = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}

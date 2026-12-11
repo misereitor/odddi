@@ -7,6 +7,7 @@ na LAN. Migrations versionadas via PRAGMA user_version:
   v2 (Todo 5 inicial, SUBSTITUIDA): conversations/corrections/vocab_items
   v3 (Todo 5 plano-exato): learning_sessions/messages/vocab/attempts
   v4 (Todo 4): user_learning (nivel CEFR + meta diaria do aluno)
+  v5 (Todo 7): api_usage (log local de chamadas STT via API, sem conteudo)
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -37,7 +38,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 4
+SCHEMA_USER_VERSION = 5
 
 
 def db_path() -> str:
@@ -162,21 +163,39 @@ _V4_TABLES_DDL = [
     """
 ]
 
+# Todo 7: log local de TODA chamada STT via API (auditoria de gasto pelo
+# dono). SEM conteudo: nunca grava audio/transcript/texto — so data,
+# duracao do audio, provider, desfecho (ok|fallback) e status HTTP da API.
+_V5_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS api_usage (
+        id INTEGER PRIMARY KEY,
+        date TEXT NOT NULL,
+        duration_sec REAL,
+        provider TEXT NOT NULL,
+        outcome TEXT NOT NULL CHECK (outcome IN ('ok', 'fallback')),
+        status INTEGER
+    )
+    """
+]
+
 _LEARNING_PROFILE_COLS = "user_id, nivel, meta_dia_min, criado_em, atualizado_em"
 
 _V2_TABLES_TO_DROP = ["corrections", "messages", "vocab_items", "conversations"]
 
 
 def init_db() -> None:
-    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (4).
+    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (5).
 
-    - v0/v1: cria users/sessions (auth) + tabelas v3 + v4.
+    - v0/v1: cria users/sessions (auth) + tabelas v3 + v4 + v5.
     - v2 (schema inicial do Todo 5, divergente do plano): DROPa as
       tabelas v2 (conversations/corrections/vocab_items/messages v2)
-      e cria as v3 + v4. Fase dev, sem dados de producao.
+      e cria as v3 + v4 + v5. Fase dev, sem dados de producao.
     - v3: cria user_learning (v4) via CREATE IF NOT EXISTS (no-op p/
       dados v3 existentes; nao apaga nada).
-    - v4: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
+    - v4: cria api_usage (v5) via CREATE IF NOT EXISTS (no-op; nao
+      apaga nada).
+    - v5: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
     users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
@@ -210,6 +229,8 @@ def init_db() -> None:
         for ddl in _V3_INDEXES_DDL:
             conn.execute(ddl)
         for ddl in _V4_TABLES_DDL:
+            conn.execute(ddl)
+        for ddl in _V5_TABLES_DDL:
             conn.execute(ddl)
         if current <= SCHEMA_USER_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
@@ -670,3 +691,37 @@ def get_progress(user_id: int, now=None) -> dict:
                 "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ?", (user_id,)
             ),
         }
+
+
+# ---------------------------------------------------------------------------
+# Todo 7: log de uso da API de STT (sem conteudo — nunca transcript/audio).
+# ---------------------------------------------------------------------------
+
+_API_USAGE_COLS = "id, date, duration_sec, provider, outcome, status"
+
+
+def record_api_usage(duration_sec=None, provider="api", outcome="ok", status=None):
+    """Grava 1 linha em api_usage (v5). outcome: 'ok' | 'fallback'.
+
+    `date` = instante UTC ISO da chamada. `status` = HTTP da API (None
+    se a falha foi de rede/parse antes de um status). Nenhum texto de
+    audio/transcript entra aqui por construcao da assinatura.
+    """
+    if outcome not in ("ok", "fallback"):
+        raise ValueError("outcome deve ser 'ok' ou 'fallback'")
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO api_usage (date, duration_sec, provider, outcome, status)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (
+                utcnow_iso(),
+                float(duration_sec) if duration_sec is not None else None,
+                str(provider),
+                outcome,
+                int(status) if status is not None else None,
+            ),
+        )
+        return conn.execute(
+            f"SELECT {_API_USAGE_COLS} FROM api_usage WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
