@@ -66,9 +66,13 @@ Contratos (governados pelo plano):
     salvas ANTES de streamar — os dois caminhos persistem igual.
 """
 
+import contextlib
 import json
 import os
 import re
+import sqlite3
+import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -773,6 +777,10 @@ class ChatRequest(BaseModel):
     # R6 (aditivo): modo de conversa deste turno. Se vier e diferir do
     # salvo, persiste em user_prefs (troca no meio da conversa pela UI).
     conversation_mode: str | None = None
+    # R7 (aditivo): id do turno no cliente (conversa continua). Reenvio
+    # do MESMO turno (retry apos resposta perdida) devolve o desfecho
+    # salvo SEM chamar o LLM de novo — ver _payload_deduplicado.
+    client_turn_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("message_en", mode="before")
     @classmethod
@@ -812,6 +820,18 @@ class ChatRequest(BaseModel):
             raise ValueError(
                 "conversation_mode deve ser 'aprender', 'praticar' ou 'imersao'"
             )
+        return texto
+
+    @field_validator("client_turn_id", mode="before")
+    @classmethod
+    def check_client_turn_id(cls, v):
+        if v is None:
+            return None
+        texto = str(v).strip()
+        if not texto:
+            return None
+        if len(texto) > 64:
+            raise ValueError("client_turn_id deve ter no máximo 64 caracteres")
         return texto
 
     @field_validator("scenario", mode="before")
@@ -1064,11 +1084,145 @@ def _build_chat_messages(
     return messages
 
 
+def _payload_deduplicado(user_id, session_id, par) -> dict:
+    """R7: reconstroi o payload do turno a partir das linhas salvas
+    (aluno + tutora seguinte), sem nova chamada ao LLM. reply_pt/
+    phrase_en/main_lang/repeat_en voltam dos metadados embutidos
+    (correction_json com correcao; JSON em text_pt_explicacao sem),
+    espelhando _texto_historico_tutora. new_vocab nao e persistido
+    por mensagem: o reenvio devolve [] (o turno original ja o gravou).
+    """
+    user_row, assistant_row = par
+    d = dict(assistant_row)
+    meta = {}
+    bruto_corr = d.get("correction_json")
+    corr = None
+    if bruto_corr:
+        try:
+            corr = json.loads(bruto_corr) if isinstance(bruto_corr, str) else bruto_corr
+        except (TypeError, ValueError):
+            corr = None
+    if isinstance(corr, dict):
+        meta = corr
+    if not meta.get("main_lang"):
+        bruto_pt = d.get("text_pt_explicacao")
+        if bruto_pt:
+            try:
+                parsed_pt = json.loads(bruto_pt)
+            except (TypeError, ValueError):
+                parsed_pt = None
+            if isinstance(parsed_pt, dict):
+                meta = parsed_pt
+    correction = None
+    if isinstance(corr, dict) and (corr.get("corrected") or corr.get("explanation_pt")):
+        correction = {
+            "original": corr.get("original"),
+            "corrected": corr.get("corrected"),
+            "explanation_pt": corr.get("explanation_pt"),
+        }
+    reply_pt = meta.get("reply_pt") if isinstance(meta.get("reply_pt"), str) else None
+    phrase_en = meta.get("phrase_en") if isinstance(meta.get("phrase_en"), dict) else None
+    repeat_en = meta.get("repeat_en") if isinstance(meta.get("repeat_en"), str) else None
+    if correction is None:
+        # Texto legado em text_pt_explicacao (sem metadados): vira
+        # correcao so-historico como renderizarHistorico fazia; aqui
+        # o desfecho devolvido no reenvio mantem correction limpo.
+        repeat_en = None
+    main_lang = meta.get("main_lang") if meta.get("main_lang") in ("pt", "en") else None
+    texto_en = d.get("text_en") or ""
+    if main_lang == "pt" and reply_pt:
+        main_text = reply_pt
+        reply_en = None if texto_en == reply_pt else texto_en
+    elif main_lang == "en":
+        main_text = texto_en
+        reply_en = texto_en
+    elif reply_pt:
+        main_lang, main_text = "pt", reply_pt
+        reply_en = None if texto_en == reply_pt else texto_en
+    else:
+        main_lang = "en"
+        main_text = texto_en
+        reply_en = texto_en
+    _, _, modo_salvo = _user_prefs_tutor(user_id)
+    return {
+        "session_id": session_id,
+        "reply_en": reply_en,
+        "reply_pt": reply_pt,
+        "phrase_en": phrase_en,
+        "correction": correction,
+        "repeat_en": repeat_en,
+        "new_vocab": [],
+        "conversation_mode": modo_salvo,
+        "main_lang": main_lang,
+        "main_text": main_text,
+        "user_message_id": user_row["id"],
+        "assistant_message_id": assistant_row["id"],
+        "deduplicated": True,
+    }
+
+
+# R7-fix: serializa SOMENTE o mesmo (user, sessao, client_turn_id) do
+# lookup de dedupe ate o save. Dois POSTs concorrentes do mesmo turno
+# (burlando o lock da UI): o segundo espera, re-checa o banco e sai
+# deduplicado SEM chamar o LLM de novo. Turnos diferentes (outra
+# chave) seguem em paralelo. Refcount + remocao evitam vazamento de
+# locks por turno uuid.
+_R7_TURN_LOCKS = {}
+_R7_TURN_LOCKS_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def _client_turn_lock(chave):
+    with _R7_TURN_LOCKS_GUARD:
+        entrada = _R7_TURN_LOCKS.get(chave)
+        if entrada is None:
+            entrada = [threading.Lock(), 0]
+            _R7_TURN_LOCKS[chave] = entrada
+        entrada[1] += 1
+    try:
+        with entrada[0]:
+            yield
+    finally:
+        with _R7_TURN_LOCKS_GUARD:
+            entrada[1] -= 1
+            if entrada[1] <= 0:
+                _R7_TURN_LOCKS.pop(chave, None)
+
+
+def _dedupe_hit(user_id, session_id, client_turn_id):
+    """Payload deduplicado se o par aluno+tutora ja esta salvo."""
+    par = db.find_turn_by_client_id(user_id, session_id, client_turn_id)
+    if par is not None and par[1] is not None:
+        return _payload_deduplicado(user_id, session_id, par)
+    return None
+
+
+def _dedupe_hit_wait(user_id, session_id, client_turn_id, tentativas=50):
+    """Espera breve pelo par do vencedor apos um IntegrityError de
+    corrida (outro processo/worker salvou entre o lookup e o save).
+    Sem linha do aluno = nao era a nossa corrida -> None (o erro
+    original propaga); aluno sem tutora ainda = segue esperando."""
+    for _ in range(tentativas):
+        hit = _dedupe_hit(user_id, session_id, client_turn_id)
+        if hit is not None:
+            return hit
+        par = db.find_turn_by_client_id(user_id, session_id, client_turn_id)
+        if par is None:
+            return None
+        time.sleep(0.1)
+    return _dedupe_hit(user_id, session_id, client_turn_id)
+
+
 def _process_chat(user_id: int, payload: ChatRequest) -> dict:
     """Chat completo (vale p/ JSON e SSE): valida, chama o LLM, salva
-    aluno+tutora, grava new_vocab e devolve o payload final unico."""
-    # Ordem: sessao existente (404) -> unidade (422) -> criar sessao.
-    # Assim um 422 nunca deixa sessao orfa recem-criada para tras.
+    aluno+tutora, grava new_vocab e devolve o payload final unico.
+
+    R7-fix (corrida): com session_id + client_turn_id, o trecho
+    lookup->LLM->save roda sob lock por (user, sessao, turno) e o save
+    e atomico (db.add_message_pair); quem perde a corrida devolve o
+    payload deduplicado (200), nunca 500 por UNIQUE."""
+    # Ordem: sessao existente (404) -> dedupe -> unidade (422) ->
+    # criar sessao. Assim um 422 nunca deixa sessao orfa p/ tras.
     session_id = None
     if payload.session_id is not None:
         session = db.get_session(user_id, payload.session_id)
@@ -1076,6 +1230,30 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
             _not_found()
         session_id = session["id"]
 
+    # R7 dedupe: mesmo client_turn_id ja salvo NESTA sessao devolve o
+    # desfecho armazenado, sem LLM e sem mensagens novas. So com
+    # session_id (a chave e (session_id, client_turn_id)); sem ele o
+    # fluxo segue o normal (1o turno: o cliente guarda o session_id
+    # da 1a resposta e so entao retries deduplicam no servidor).
+    if session_id is not None and payload.client_turn_id and not payload.opening:
+        hit = _dedupe_hit(user_id, session_id, payload.client_turn_id)
+        if hit is not None:
+            return hit
+        with _client_turn_lock((user_id, session_id, payload.client_turn_id)):
+            hit = _dedupe_hit(user_id, session_id, payload.client_turn_id)
+            if hit is not None:
+                return hit
+            return _process_chat_fresh(user_id, payload, session_id)
+    return _process_chat_fresh(user_id, payload, session_id)
+
+
+def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
+    """Corpo pos-dedupe do chat (validacoes, LLM, save do par).
+
+    session_id ja resolvido pelo wrapper (None = criar apos o LLM).
+    Direto daqui (sem o lock) um IntegrityError unico no save vira
+    dedupe via _dedupe_hit_wait — comportamento testado a parte.
+    """
     unit = None
     if payload.lesson_unit_id is not None:
         unit = _ALL_UNITS.get(payload.lesson_unit_id)
@@ -1216,22 +1394,29 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
             },
             ensure_ascii=False,
         )
-    user_row = None
-    if not payload.opening:
-        user_row = db.add_message(
-            session_id, user_id, "user", payload.message_en
+    # R7/R7-fix: par aluno+tutora numa transacao so (db.add_message_pair);
+    # text_en da tutora e NOT NULL (legado): reply_en quando existe;
+    # senao o texto principal (PT em aprender/override). Abertura nao
+    # tem fala do aluno salva, portanto nao carrega turno.
+    try:
+        user_row, assistant_row = db.add_message_pair(
+            session_id,
+            user_id,
+            None if payload.opening else payload.message_en,
+            reply_en if reply_en is not None else main_text,
+            correction=correction,
+            text_pt_explicacao=texto_pt_salvo,
+            client_turn_id=None if payload.opening else payload.client_turn_id,
         )
-    assistant_row = db.add_message(
-        session_id,
-        user_id,
-        "assistant",
-        # text_en e NOT NULL (legado): reply_en quando existe; senao o
-        # texto principal (PT em aprender/override). Fala antiga e o
-        # resumo seguem lendo esta coluna como antes.
-        reply_en if reply_en is not None else main_text,
-        correction=correction,
-        text_pt_explicacao=texto_pt_salvo,
-    )
+    except sqlite3.IntegrityError:
+        # Corrida (lock burlado por outro processo/worker): o par
+        # vencedor ja existe e o nosso rollback nao gravou nada —
+        # devolve o desfecho dele deduplicado, nunca 500.
+        if payload.client_turn_id and not payload.opening:
+            hit = _dedupe_hit_wait(user_id, session_id, payload.client_turn_id)
+            if hit is not None:
+                return hit
+        raise
     for item in result["new_vocab"]:
         try:
             db.upsert_vocab(

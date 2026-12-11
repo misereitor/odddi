@@ -325,6 +325,170 @@ function modeMainText(payload, mode) {
   return payload.reply_en || payload.reply_pt || "";
 }
 
+/* R7: conversa por voz continua — helpers PUROS de deteccao de fim
+ * de fala (VAD), testaveis com node sem DOM/microfone. O pipeline e
+ * POR TURNOS no cliente (sem streaming): VAD detecta o fim da fala,
+ * grava o turno, envia ao STT e ao chat. */
+var VOZ_CONFIG_CHAVE = "inglesia.voiceConfig.v1";
+var VOZ_SILENCIOS_MS = [900, 1400, 2000];
+var VOZ_SILENCIO_PADRAO_MS = 1400;
+var VOZ_FALA_MINIMA_MS = 400;
+/* Sensibilidade: Baixa exige voz mais alta (limiar maior); Alta aceita
+ * voz mais baixa. thresholdStart abre a escuta; thresholdHigh e o pico
+ * minimo p/ a fala valer (ruido baixo/barulho curto nao vira turno). */
+var VOZ_LIMIARES = {
+  baixa: { thresholdStart: 0.06, thresholdHigh: 0.1 },
+  normal: { thresholdStart: 0.02, thresholdHigh: 0.035 },
+  alta: { thresholdStart: 0.008, thresholdHigh: 0.015 },
+};
+
+function limiaresSensibilidade(sensibilidade) {
+  var limiar = VOZ_LIMIARES[sensibilidade] || VOZ_LIMIARES.normal;
+  return { thresholdStart: limiar.thresholdStart, thresholdHigh: limiar.thresholdHigh };
+}
+
+function normalizarConfigVoz(config) {
+  var c = config || {};
+  var silencio = Number(c.silenceMs !== undefined ? c.silenceMs : c.silencioMs);
+  if (VOZ_SILENCIOS_MS.indexOf(silencio) < 0) silencio = VOZ_SILENCIO_PADRAO_MS;
+  var sensibilidade = VOZ_LIMIARES[c.sensitivity] ? c.sensitivity : "normal";
+  var limiar = limiaresSensibilidade(sensibilidade);
+  return {
+    silenceMs: silencio,
+    sensitivity: sensibilidade,
+    thresholdStart: limiar.thresholdStart,
+    thresholdHigh: limiar.thresholdHigh,
+  };
+}
+
+function lerConfigVozEm(armazenamento) {
+  if (!armazenamento) return normalizarConfigVoz(null);
+  var bruto = null;
+  try { bruto = armazenamento.getItem(VOZ_CONFIG_CHAVE); } catch (e) { bruto = null; }
+  if (!bruto) return normalizarConfigVoz(null);
+  try { return normalizarConfigVoz(JSON.parse(bruto)); }
+  catch (e) { return normalizarConfigVoz(null); }
+}
+
+function salvarConfigVozEm(armazenamento, config) {
+  if (!armazenamento) return false;
+  var normalizada = normalizarConfigVoz(config);
+  try {
+    armazenamento.setItem(VOZ_CONFIG_CHAVE, JSON.stringify({
+      silenceMs: normalizada.silenceMs, sensitivity: normalizada.sensitivity,
+    }));
+    return true;
+  } catch (e) { return false; }
+}
+
+function computeRMS(amostras) {
+  if (!amostras || !amostras.length) return 0;
+  var soma = 0;
+  for (var i = 0; i < amostras.length; i++) {
+    var valor = Number(amostras[i]) || 0;
+    soma += valor * valor;
+  }
+  return Math.sqrt(soma / amostras.length);
+}
+
+/* Maquina de estados pura do endpointing. Entrada:
+ * {rms, speechActive, speechStartedAt, lastSpeechAt, peakRms, now, config}
+ * Saida: {event/type, speechActive, speechStartedAt, lastSpeechAt,
+ * peakRms, durationMs, valid} — evento e speech-start, speech-end
+ * (fala valida: >=400ms E pico >= limiar alto) ou silence-reject
+ * (blip curto/ruido: NAO vira turno, nenhum STT/chat acontece). */
+function decideEndpoint(entrada) {
+  var e = entrada || {};
+  var config = normalizarConfigVoz(e.config || e);
+  var rms = Number(e.rms) || 0;
+  var agora = Number(e.now) || 0;
+  var ativo = e.speechActive === true;
+  var iniciadoEm = e.speechStartedAt !== undefined && e.speechStartedAt !== null
+    ? Number(e.speechStartedAt) : null;
+  var ultimaFalaEm = e.lastSpeechAt !== undefined && e.lastSpeechAt !== null
+    ? Number(e.lastSpeechAt) : iniciadoEm;
+  var pico = Number(e.peakRms) || 0;
+  if (!ativo) {
+    if (rms >= config.thresholdStart) {
+      return {
+        event: "speech-start", type: "speech-start", speechActive: true,
+        speechStartedAt: agora, lastSpeechAt: agora, peakRms: rms,
+        durationMs: 0, valid: false,
+      };
+    }
+    return {
+      event: null, type: null, speechActive: false, speechStartedAt: null,
+      lastSpeechAt: null, peakRms: 0, durationMs: 0, valid: false,
+    };
+  }
+  pico = Math.max(pico, rms);
+  if (rms >= config.thresholdStart) {
+    return {
+      event: null, type: null, speechActive: true,
+      speechStartedAt: iniciadoEm, lastSpeechAt: agora, peakRms: pico,
+      durationMs: (iniciadoEm === null ? 0 : agora - iniciadoEm), valid: false,
+    };
+  }
+  var referencia = ultimaFalaEm === null ? agora : ultimaFalaEm;
+  if (agora - referencia >= config.silenceMs) {
+    var duracao = iniciadoEm === null ? 0 : referencia - iniciadoEm;
+    var valido = duracao >= VOZ_FALA_MINIMA_MS && pico >= config.thresholdHigh;
+    var tipo = valido ? "speech-end" : "silence-reject";
+    return {
+      event: tipo, type: tipo, speechActive: false, speechStartedAt: null,
+      lastSpeechAt: null, peakRms: pico, durationMs: duracao, valid: valido,
+    };
+  }
+  return {
+    event: null, type: null, speechActive: true, speechStartedAt: iniciadoEm,
+    lastSpeechAt: ultimaFalaEm, peakRms: pico,
+    durationMs: (iniciadoEm === null ? 0 : referencia - iniciadoEm), valid: false,
+  };
+}
+
+function VadEndpointing(config) {
+  this.config = normalizarConfigVoz(config);
+  this.speechActive = false;
+  this.speechStartedAt = null;
+  this.lastSpeechAt = null;
+  this.peakRms = 0;
+}
+VadEndpointing.prototype.reset = function () {
+  this.speechActive = false;
+  this.speechStartedAt = null;
+  this.lastSpeechAt = null;
+  this.peakRms = 0;
+};
+VadEndpointing.prototype.setConfig = function (config) {
+  this.config = normalizarConfigVoz(config);
+};
+/* feed(rms, now) — aceita tambem feed({rms, now}). Devolve eventos:
+ * [{type: "speech-start"|"speech-end"|"silence-reject", ...}] (0 ou 1). */
+VadEndpointing.prototype.feed = function (rmsOuEntrada, agora) {
+  var rms = rmsOuEntrada;
+  var instante = agora;
+  if (rmsOuEntrada && typeof rmsOuEntrada === "object") {
+    rms = rmsOuEntrada.rms;
+    instante = rmsOuEntrada.now !== undefined ? rmsOuEntrada.now : agora;
+  }
+  instante = Number(instante) || 0;
+  var decisao = decideEndpoint({
+    rms: rms, speechActive: this.speechActive,
+    speechStartedAt: this.speechStartedAt, lastSpeechAt: this.lastSpeechAt,
+    peakRms: this.peakRms, now: instante, config: this.config,
+  });
+  this.speechActive = decisao.speechActive;
+  this.speechStartedAt = decisao.speechStartedAt;
+  this.lastSpeechAt = decisao.lastSpeechAt;
+  this.peakRms = decisao.peakRms;
+  if (!decisao.event) return [];
+  return [{
+    type: decisao.event, event: decisao.event, at: instante,
+    rms: Number(rms) || 0, peakRms: decisao.peakRms,
+    durationMs: decisao.durationMs, valid: decisao.valid,
+  }];
+};
+
 /* R3: textos EXPLICITOS do pill de estado da conversa. */
 var PILL_TEXTOS = {
   pronta: "Pronta para ouvir",
@@ -334,6 +498,16 @@ var PILL_TEXTOS = {
   gravacaoParada: "Gravação parada — envie ou apague",
   /* R5: envio tentado com a fala da tutora em andamento (sintese ou audio). */
   bloqueadoFala: "A tutora ainda está falando — toque em Interromper para falar agora.",
+  /* R7: estados EXATOS da conversa por voz continua (um por vez). */
+  vozPodeFalar: "Pode falar",
+  vozOuvindo: "Ouvindo você",
+  vozEntendendo: "Entendendo sua fala",
+  vozPensando: "Mia está pensando",
+  vozFalando: "Mia está falando",
+  vozPausado: "Pausado",
+  vozNaoOuvi: "Não consegui ouvir",
+  vozMicDesligado: "Microfone desligado",
+  vozErro: "Não consegui enviar — tente de novo",
 };
 
 function formatarDuracaoPill(segundos) {
@@ -650,6 +824,7 @@ function agendarRestauracaoPill() {
   pillFeedbackTimer = setTimeout(function () {
     pillFeedbackTimer = null;
     falaFeedbackVisivel = false;
+    if (vozContinuaAtiva()) { definirEstadoVoz(voz.estadoAtual || "vozPodeFalar"); return; }
     if (falaTutoraEmAndamento) {
       definirPillEstado(audioAtual ? "falando" : "bloqueadoFala");
     } else if (!isRecording && !envioEmAndamento) {
@@ -694,6 +869,7 @@ function tocarAudio(url, token) {
     }
     var btn = $("btn-interromper-fala");
     if (btn) btn.classList.add("oculto");
+    if (vozContinuaAtiva()) return; /* R7: quem manda no pill e a escuta continua */
     if (meuToken === falaTutoraToken && !isRecording && !envioEmAndamento) {
       definirPillEstado("pronta");
     }
@@ -723,6 +899,7 @@ function interromperFala() {
   sincronizarBotaoEnviar();
   var btn = $("btn-interromper-fala");
   if (btn) btn.classList.add("oculto");
+  if (resumirEscutaAposInterrupcao()) return; /* R7: volta a escutar ja */
   definirPillEstado(tinhaFala ? "pronta" : "pausada");
 }
 
@@ -1287,15 +1464,19 @@ async function transcreverGravacao(blob) {
   return transcreverBlob(blob, recordingMime);
 }
 
-async function transcreverBlob(blob, mime) {
+async function transcreverBlob(blob, mime, langOverride) {
   var extensao = (mime || "").indexOf("ogg") >= 0 ? "ogg" : "webm";
   var form = new FormData();
   form.append("file", blob, "audio." + extensao);
   /* R6: idioma padrao AUTO (pt/en) — o seletor da conversa pode forcar
-   * pt ou en; sem seletor na pagina (plano), vale o automatico. */
+   * pt ou en; sem seletor na pagina (plano), vale o automatico.
+   * R7: a continua forca lang=auto via langOverride. */
   var langStt = "auto";
   var seletorLang = $("stt-lang-select");
   if (seletorLang && seletorLang.value) langStt = seletorLang.value;
+  if (langOverride === "auto" || langOverride === "pt" || langOverride === "en") {
+    langStt = langOverride;
+  }
   if (["auto", "pt", "en"].indexOf(langStt) < 0) langStt = "auto";
   var caminho = "/api/stt?lang=" + encodeURIComponent(langStt);
   var seletor = $("stt-provider-select");
@@ -1355,6 +1536,10 @@ async function aoPararGravacao() {
 
 async function iniciarGravacao() {
   mostrarErro("stt-erro", "");
+  if (vozContinuaAtiva()) {
+    mostrarErro("stt-erro", "A conversa por voz contínua está usando o microfone. Pause ou encerre a escuta para gravar pelo modo manual.");
+    return false;
+  }
   /* Feedback imediato no clique (R1 #10): o botao muda antes da permissao. */
   aguardandoPermissaoMicrofone = true;
   var btnInicio = $("mic-btn");
@@ -1433,6 +1618,671 @@ function cancelarGravacao() {
   } else {
     pararTrilhas();
   }
+}
+
+/* ----- R7: conversa por voz continua (pipeline POR TURNOS) -----
+ * MediaRecorder + AnalyserNode/VAD detectam o fim da fala no cliente,
+ * o audio do turno vai p/ /api/stt e a transcricao p/ /api/chat, a
+ * resposta e falada (TTS) e a escuta volta sozinha. NAO e streaming
+ * em tempo real. O microfone fica SUSPENSO durante a fala da tutora
+ * (+500ms de guarda anti-eco) e as trilhas param em pausar/encerrar/
+ * aba oculta. EXCECAO explicita documentada: no modo continuo o turno
+ * de voz e enviado automaticamente (sem a confirmacao manual) — o
+ * modo manual continua exigindo conferir/confirmar a transcricao
+ * (canSendTranscript intacto). Cada captura ganha um client_turn_id:
+ * retry reusa o MESMO id e o servidor deduplica sem repetir o LLM. */
+var voz = {
+  active: false, paused: false, starting: false,
+  estadoAtual: "vozMicDesligado",
+  stream: null, audioCtx: null, analyser: null, fonteAnalyser: null,
+  vad: null, loopTimer: null,
+  recorder: null, chunks: [], mime: "", recording: false,
+  gravacaoValida: false, descartarGravacao: false,
+  suspended: true, guardUntil: 0,
+  turnLock: false, processandoChat: false, controller: null,
+  thinkingTimer: null, naoOuviTimer: null,
+  pendingRetry: null, ultimoTurnId: null, renderizados: {},
+};
+
+function vozContinuaAtiva() { return voz.active === true; }
+
+function dormirVoz(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
+}
+
+function novoClientTurnId() {
+  try {
+    if (typeof crypto !== "undefined" && crypto.randomUUID) return crypto.randomUUID();
+  } catch (e) { /* cai no fallback abaixo */ }
+  return "turno-" + Date.now() + "-" + Math.random().toString(36).slice(2, 10);
+}
+
+function definirEstadoVoz(estado, dica, inicial) {
+  voz.estadoAtual = estado;
+  if (estado === "vozPodeFalar") voz.podeFalarDesde = Date.now();
+  var el = $("voz-estado");
+  if (el) el.textContent = textoEstadoPill(estado);
+  var avatar = $("voz-avatar");
+  if (avatar) {
+    var mapa = {
+      vozPodeFalar: "estado-pode-falar", vozOuvindo: "estado-ouvindo",
+      vozEntendendo: "estado-entendendo", vozPensando: "estado-pensando",
+      vozFalando: "estado-falando", vozPausado: "estado-pausado",
+      vozNaoOuvi: "estado-nao-ouvi", vozMicDesligado: "estado-desligado",
+      vozErro: "estado-erro",
+    };
+    avatar.className = "voz-avatar " + (mapa[estado] || "estado-desligado");
+  }
+  if (!inicial) definirPillEstado(estado);
+  if (dica !== undefined) {
+    var dicaEl = $("voz-dica");
+    if (dicaEl) dicaEl.textContent = dica || "";
+  }
+  sincronizarBotoesVoz();
+}
+
+function sincronizarBotoesVoz() {
+  function alternar(id, visivel) {
+    var el = $(id);
+    if (el) el.classList.toggle("oculto", !visivel);
+  }
+  var ativa = voz.active && !voz.paused;
+  alternar("btn-voz-iniciar", !voz.active);
+  alternar("btn-voz-pausar", ativa);
+  alternar("btn-voz-retomar", voz.active && voz.paused);
+  alternar("btn-voz-encerrar", voz.active);
+  alternar("btn-voz-cancelar", !!(ativa && voz.processandoChat));
+  alternar("btn-voz-retry", !!(ativa && voz.pendingRetry));
+  alternar("btn-voz-falar-de-novo", !!(ativa && voz.pendingRetry));
+  alternar("voz-erro-acoes", !!(ativa && voz.pendingRetry));
+  alternar("btn-interromper-fala",
+    !!(ativa && (voz.estadoAtual === "vozFalando" || falaTutoraEmAndamento)));
+}
+
+function mostrarErroVoz(mensagem) {
+  var el = $("voz-erro");
+  if (el) el.textContent = mensagem || "";
+}
+
+function mostrarTranscricaoAtual(texto) {
+  var el = $("voz-transcricao-atual");
+  if (!el) return;
+  el.textContent = texto ? ("Você disse: " + texto) : "";
+  el.classList.toggle("oculto", !texto);
+}
+
+function adicionarCompactoVoz(quem, texto) {
+  var lista = $("voz-historico-compacto");
+  if (!lista || !texto) return;
+  lista.classList.remove("oculto");
+  lista.appendChild(elemento("li", null, quem + ": " + texto));
+}
+
+function aplicarConfigVozNosSeletores() {
+  var cfg = lerConfigVozEm(armazenamentoLocal());
+  var selSilencio = $("voz-silencio-select");
+  if (selSilencio) selSilencio.value = String(cfg.silenceMs);
+  var selSens = $("voz-sensibilidade-select");
+  if (selSens) selSens.value = cfg.sensitivity;
+  if (voz.vad) voz.vad.setConfig(cfg);
+  return cfg;
+}
+
+function salvarConfigVozDosSeletores() {
+  var selSilencio = $("voz-silencio-select");
+  var selSens = $("voz-sensibilidade-select");
+  var cfg = {
+    silenceMs: selSilencio ? Number(selSilencio.value) : VOZ_SILENCIO_PADRAO_MS,
+    sensitivity: selSens ? selSens.value : "normal",
+  };
+  salvarConfigVozEm(armazenamentoLocal(), cfg);
+  if (voz.vad) voz.vad.setConfig(cfg);
+}
+
+function resumirEscutaAposInterrupcao() {
+  if (!voz.active || voz.paused || voz.estadoAtual !== "vozFalando") return false;
+  voz.guardUntil = Date.now() + 500;
+  if (voz.vad) voz.vad.reset();
+  voz.suspended = false;
+  definirEstadoVoz("vozPodeFalar", "Interrompido — pode falar.");
+  return true;
+}
+
+async function adquirirMicrofoneVoz() {
+  var semMicrofone = !window.isSecureContext
+    || typeof navigator === "undefined" || !navigator.mediaDevices
+    || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined";
+  if (semMicrofone) {
+    mostrarErroVoz("Não consegui acessar o microfone neste navegador ou nesta página (conexão segura exige HTTPS ou 127.0.0.1). Use o modo manual abaixo: ou digite, ou grave pelo botão Gravar.");
+    return false;
+  }
+  var stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+  } catch (e) {
+    mostrarErroVoz("Não consegui acessar o microfone: " + e.message
+      + ". Libere a permissão do microfone para este site e tente de novo — ou use o modo manual abaixo (ou digite).");
+    return false;
+  }
+  try {
+    if (!voz.audioCtx) {
+      var Ctx = window.AudioContext || window.webkitAudioContext;
+      voz.audioCtx = new Ctx();
+    }
+    if (voz.audioCtx.state === "suspended") await voz.audioCtx.resume();
+    voz.fonteAnalyser = voz.audioCtx.createMediaStreamSource(stream);
+    voz.analyser = voz.audioCtx.createAnalyser();
+    voz.analyser.fftSize = 1024;
+    voz.fonteAnalyser.connect(voz.analyser);
+  } catch (e) {
+    stream.getTracks().forEach(function (t) { t.stop(); });
+    mostrarErroVoz("Não consegui preparar a escuta do microfone: " + e.message
+      + ". Use o modo manual abaixo (ou digite).");
+    return false;
+  }
+  voz.stream = stream;
+  var cfg = lerConfigVozEm(armazenamentoLocal());
+  if (voz.vad) voz.vad.setConfig(cfg);
+  else voz.vad = new VadEndpointing(cfg);
+  voz.vad.reset();
+  return true;
+}
+
+function pararLoopVoz() {
+  if (voz.loopTimer) clearInterval(voz.loopTimer);
+  voz.loopTimer = null;
+}
+
+function iniciarLoopVoz() {
+  if (voz.loopTimer) return;
+  voz.loopTimer = setInterval(tickVoz, 80);
+}
+
+/* Microfone SUSPENSO durante processamento/fala da tutora: o tick nem
+ * alimenta o VAD nesses estados (suspended) nem na guarda anti-eco. */
+function tickVoz() {
+  if (!voz.active || voz.paused || voz.suspended || !voz.analyser || !voz.vad) return;
+  var agora = Date.now();
+  if (agora < voz.guardUntil) return;
+  if (voz.turnLock && !voz.recording) return;
+  var amostras = null;
+  try {
+    amostras = new Float32Array(voz.analyser.fftSize);
+    voz.analyser.getFloatTimeDomainData(amostras);
+  } catch (e) { return; }
+  var eventos = voz.vad.feed(computeRMS(amostras), agora);
+  eventos.forEach(function (ev) {
+    if (ev.type === "speech-start" && !voz.recording) {
+      if (iniciarGravacaoVoz()) definirEstadoVoz("vozOuvindo", "Ouvindo você…");
+    } else if (ev.type === "speech-end" && voz.recording) {
+      pararGravacaoVoz(true);
+    } else if (ev.type === "silence-reject" && voz.recording) {
+      pararGravacaoVoz(false);
+    }
+  });
+  /* Teto de seguranca: fala longa demais vira turno valido sozinha. */
+  if (voz.recording && voz.vad.speechStartedAt !== null
+    && agora - voz.vad.speechStartedAt > 55000) {
+    pararGravacaoVoz(true);
+    return;
+  }
+  /* Escuta parada em "Pode falar" por muito tempo sem nenhuma fala:
+   * avisa "Não consegui ouvir" e volta a escutar (sem STT/chat). */
+  if (!voz.recording && voz.estadoAtual === "vozPodeFalar"
+    && voz.podeFalarDesde && agora - voz.podeFalarDesde > 15000) {
+    agendarNaoOuviVoz();
+  }
+}
+
+function iniciarGravacaoVoz() {
+  if (!voz.stream || voz.recording) return false;
+  var candidatos = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
+  voz.mime = "";
+  for (var i = 0; i < candidatos.length; i++) {
+    if (typeof MediaRecorder.isTypeSupported === "function"
+      && MediaRecorder.isTypeSupported(candidatos[i])) { voz.mime = candidatos[i]; break; }
+  }
+  var recorder = null;
+  try {
+    recorder = voz.mime ? new MediaRecorder(voz.stream, { mimeType: voz.mime })
+      : new MediaRecorder(voz.stream);
+  } catch (e) { return false; }
+  if (!voz.mime && recorder.mimeType) voz.mime = recorder.mimeType;
+  voz.chunks = [];
+  voz.descartarGravacao = false;
+  voz.recorder = recorder;
+  recorder.ondataavailable = function (ev) {
+    if (ev.data && ev.data.size > 0) voz.chunks.push(ev.data);
+  };
+  recorder.onstop = function () { aoPararGravacaoVoz(recorder); };
+  recorder.start(250); /* timeslice de 250ms, sem streaming p/ servidor */
+  voz.recording = true;
+  return true;
+}
+
+function pararGravacaoVoz(valida) {
+  if (!voz.recorder || !voz.recording) return;
+  voz.gravacaoValida = valida === true;
+  voz.recording = false;
+  voz.suspended = true; /* saindo da escuta: STT/chat/fala a seguir */
+  try { voz.recorder.stop(); } catch (e) { aoPararGravacaoVoz(voz.recorder); }
+}
+
+function aoPararGravacaoVoz(recorder) {
+  if (voz.recorder === recorder) voz.recorder = null;
+  var partes = voz.chunks;
+  voz.chunks = [];
+  var valida = voz.gravacaoValida;
+  voz.gravacaoValida = false;
+  var descartar = voz.descartarGravacao;
+  voz.descartarGravacao = false;
+  if (descartar || !voz.active || voz.paused) return;
+  if (!valida || !partes.length) { agendarNaoOuviVoz(); return; }
+  var blob = new Blob(partes, { type: voz.mime || "audio/webm" });
+  processarFalaVoz(blob, voz.mime, null);
+}
+
+function agendarNaoOuviVoz() {
+  if (voz.vad) voz.vad.reset();
+  voz.suspended = false;
+  definirEstadoVoz("vozNaoOuvi",
+    "Não consegui ouvir — fale por um instante mais longo, perto do microfone.");
+  if (voz.naoOuviTimer) clearTimeout(voz.naoOuviTimer);
+  voz.naoOuviTimer = setTimeout(function () {
+    voz.naoOuviTimer = null;
+    if (voz.active && !voz.paused && voz.estadoAtual === "vozNaoOuvi" && !voz.recording) {
+      if (voz.vad) voz.vad.reset();
+      definirEstadoVoz("vozPodeFalar", "Pode falar.");
+    }
+  }, 2500);
+}
+
+async function processarFalaVoz(blob, mime, turnIdExistente) {
+  if (voz.turnLock || !voz.active || voz.paused) return;
+  if (!blob || !blob.size) { agendarNaoOuviVoz(); return; }
+  voz.turnLock = true;
+  var turnId = turnIdExistente || novoClientTurnId();
+  voz.ultimoTurnId = turnId;
+  voz.pendingRetry = { kind: "stt", blob: blob, mime: mime, turnId: turnId };
+  mostrarErroVoz("");
+  definirEstadoVoz("vozEntendendo", "Entendendo sua fala…");
+  var dados = null;
+  try {
+    dados = await transcreverBlob(blob, mime, "auto");
+  } catch (e) {
+    voz.turnLock = false;
+    if (voz.active && !voz.paused) {
+      definirEstadoVoz("vozErro",
+        "Não consegui transcrever sua fala. A gravação ficou guardada — toque em Tentar novamente ou Falar de novo.");
+      mostrarErroVoz("Não consegui transcrever sua fala: " + e.message);
+    }
+    sincronizarBotoesVoz();
+    return;
+  }
+  if (!voz.active || voz.paused) { voz.turnLock = false; return; }
+  var transcricao = (dados && dados.transcript ? String(dados.transcript) : "").trim();
+  if (!transcricao) {
+    voz.pendingRetry = null;
+    voz.turnLock = false;
+    mostrarTranscricaoAtual("");
+    agendarNaoOuviVoz(); /* sem STT util, nenhum chat e chamado */
+    return;
+  }
+  mostrarTranscricaoAtual(transcricao);
+  adicionarCompactoVoz("Você", transcricao);
+  voz.pendingRetry = { kind: "chat", transcript: transcricao, turnId: turnId };
+  await enviarFalaAoChat(transcricao, turnId);
+}
+
+async function enviarFalaAoChat(transcricao, turnId) {
+  /* Novo turno da conversa continua envia SEM a confirmacao manual:
+   * e a excecao explicita do modo continuo (o manual segue com gate). */
+  voz.turnLock = true;
+  voz.processandoChat = true;
+  voz.suspended = true;
+  mostrarErroVoz("");
+  definirEstadoVoz("vozPensando", "Mia está pensando…");
+  var inicio = Date.now();
+  if (voz.thinkingTimer) clearInterval(voz.thinkingTimer);
+  voz.thinkingTimer = setInterval(function () {
+    var dicaEl = $("voz-dica");
+    if (dicaEl && voz.estadoAtual === "vozPensando") {
+      dicaEl.textContent = "Mia está pensando… "
+        + Math.floor((Date.now() - inicio) / 1000) + "s";
+    }
+  }, 250);
+  voz.controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  try {
+    var corpo = {
+      message_en: transcricao, client_turn_id: turnId,
+      conversation_mode: modoConversaAtual,
+    };
+    if (currentSessionId) corpo.session_id = currentSessionId;
+    var dados = await apiJson("/api/chat", "POST", corpo,
+      voz.controller ? { signal: voz.controller.signal } : undefined);
+    currentSessionId = dados.session_id;
+    persistirSessaoSelecionada(currentSessionId);
+    if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
+    var chaveRender = turnId + "|" + dados.assistant_message_id;
+    if (!(dados.deduplicated && voz.renderizados[chaveRender])) {
+      renderizarTurno(transcricao, dados);
+      voz.renderizados[chaveRender] = true;
+    }
+    recolherPreChat();
+    atualizarBotaoEncerrar();
+    await carregarSessoes(true);
+    adicionarCompactoVoz("Mia",
+      modeMainText(dados, dados.conversation_mode || modoConversaAtual));
+    voz.pendingRetry = null;
+    if (!voz.active || voz.paused) return; /* desfecho guardado, sem falar agora */
+    await falarPayloadVoz(dados);
+  } catch (e) {
+    if (voz.active && !voz.paused) {
+      if (ehAbortError(e)) {
+        definirEstadoVoz("vozErro",
+          "Envio cancelado. Sua fala ficou guardada — toque em Tentar novamente ou Falar de novo.");
+        mostrarErroVoz("Envio cancelado. Sua fala foi mantida.");
+      } else {
+        definirEstadoVoz("vozErro",
+          "Não consegui enviar sua fala. Ela ficou guardada — toque em Tentar novamente ou Falar de novo.");
+        mostrarErroVoz("Não consegui enviar sua fala: " + e.message);
+      }
+    }
+    /* pendingRetry (chat) preserva transcricao + mesmo client_turn_id. */
+  } finally {
+    if (voz.thinkingTimer) clearInterval(voz.thinkingTimer);
+    voz.thinkingTimer = null;
+    voz.processandoChat = false;
+    voz.controller = null;
+    voz.turnLock = false;
+    sincronizarBotoesVoz();
+  }
+}
+
+async function esperarFimDaFala() {
+  while (voz.active && !voz.paused && (falaTutoraEmAndamento || audioAtual)) {
+    await dormirVoz(100);
+  }
+}
+
+/* Fala da tutora na continua: microfone/VAD suspensos o tempo todo,
+ * guarda de ~500ms anti-eco ao final e volta a escuta. Reusa o token
+ * e o Interromper do R5 (sem simulacao de interrupcao por voz). */
+async function falarPayloadVoz(payload) {
+  voz.suspended = true;
+  definirEstadoVoz("vozFalando", "A Mia está falando…");
+  try {
+    await tocarTutor(payload);
+    await esperarFimDaFala();
+  } catch (e) {
+    await esperarFimDaFala();
+  }
+  if (!voz.active || voz.paused) return;
+  voz.guardUntil = Date.now() + 500;
+  if (voz.vad) voz.vad.reset();
+  voz.suspended = false;
+  definirEstadoVoz("vozPodeFalar", "Pode falar.");
+}
+
+async function falarTextoVoz(texto, lang) {
+  var payload = lang === "pt"
+    ? { reply_pt: texto, main_lang: "pt", conversation_mode: modoConversaAtual }
+    : { reply_en: texto, main_lang: "en", conversation_mode: modoConversaAtual };
+  await falarPayloadVoz(payload);
+}
+
+async function abrirTurnoVoz() {
+  voz.turnLock = true;
+  try {
+    var corpo = {
+      message_en: "", opening: true, mode: modoChatAtual,
+      conversation_mode: modoConversaAtual,
+    };
+    var temaEl = $("topico-personalizado");
+    var tema = temaEl ? temaEl.value.trim() : "";
+    var cenarioEl = $("cenario-select");
+    var cenario = modoChatAtual === "guided" && cenarioEl ? cenarioEl.value : "";
+    var pendente = lerUnidadePendenteEm(armazenamentoLocal());
+    var unidadeUsada = null;
+    if (cenario) corpo.scenario = cenario;
+    else if (tema) corpo.topic = tema;
+    else if (pendente && pendente.unit_id) {
+      corpo.lesson_unit_id = pendente.unit_id;
+      unidadeUsada = pendente.unit_id;
+    } else corpo.topic = "Dia a dia";
+    var dados = await apiJson("/api/chat", "POST", corpo);
+    if (unidadeUsada) {
+      limparUnidadePendenteEm(armazenamentoLocal());
+      contextoUnidadeId = unidadeUsada;
+    }
+    currentSessionId = dados.session_id;
+    persistirSessaoSelecionada(currentSessionId);
+    if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
+    renderizarRespostaTutora(dados);
+    recolherPreChat();
+    mostrarOculto("resumo-sessao", true);
+    atualizarBotaoEncerrar();
+    await carregarSessoes(true);
+    adicionarCompactoVoz("Mia",
+      modeMainText(dados, dados.conversation_mode || modoConversaAtual));
+    voz.pendingRetry = null;
+    if (voz.active && !voz.paused) await falarPayloadVoz(dados);
+    return true;
+  } catch (e) {
+    if (voz.active && !voz.paused) {
+      voz.pendingRetry = { kind: "opening" };
+      definirEstadoVoz("vozErro",
+        "Não consegui começar a conversa por voz. Toque em Tentar novamente ou Falar de novo.");
+      mostrarErroVoz("Não foi possível começar a conversa por voz: " + e.message);
+    }
+    return false;
+  } finally {
+    voz.turnLock = false;
+    sincronizarBotoesVoz();
+  }
+}
+
+function iniciarEscutaVoz() {
+  if (!voz.active || voz.paused) return;
+  if (voz.vad) voz.vad.reset();
+  voz.suspended = false;
+  iniciarLoopVoz();
+  definirEstadoVoz("vozPodeFalar", "Pode falar.");
+}
+
+async function iniciarConversaVoz() {
+  if (voz.active || voz.starting) return;
+  voz.starting = true;
+  mostrarErroVoz("");
+  var dicaEl = $("voz-dica");
+  if (dicaEl) dicaEl.textContent = "A Mia vai ouvir você…";
+  var ok = await adquirirMicrofoneVoz();
+  if (!ok) {
+    voz.starting = false;
+    definirEstadoVoz("vozMicDesligado", "");
+    sincronizarBotoesVoz();
+    return; /* continuo abortado limpo; manual segue disponivel */
+  }
+  voz.active = true;
+  voz.paused = false;
+  voz.suspended = true;
+  voz.pendingRetry = null;
+  var digite = $("voz-ou-digite");
+  if (digite) digite.removeAttribute("open");
+  iniciarLoopVoz();
+  sincronizarBotoesVoz();
+  var lista = $("chat-messages");
+  var vazio = !currentSessionId || !lista || !lista.querySelector(".balao-tutor");
+  try {
+    if (vazio) {
+      definirEstadoVoz("vozPensando", "Mia está pensando…");
+      await abrirTurnoVoz();
+    } else {
+      adicionarCompactoVoz("Mia", "Continuando nossa conversa. Pode falar.");
+      await falarTextoVoz("Continuando nossa conversa. Pode falar.", "pt");
+    }
+  } finally {
+    voz.starting = false;
+  }
+  if (voz.active && !voz.paused && voz.estadoAtual !== "vozErro") iniciarEscutaVoz();
+  sincronizarBotoesVoz();
+}
+
+function teardownMicrofoneVoz() {
+  pararLoopVoz();
+  if (voz.recorder && voz.recording) {
+    voz.descartarGravacao = true;
+    try { voz.recorder.stop(); } catch (e) { /* gravador ja parado */ }
+  }
+  voz.recorder = null;
+  voz.recording = false;
+  voz.chunks = [];
+  if (voz.stream) {
+    voz.stream.getTracks().forEach(function (trilha) { trilha.stop(); });
+    voz.stream = null;
+  }
+  if (voz.fonteAnalyser) {
+    try { voz.fonteAnalyser.disconnect(); } catch (e) { /* ja desconectada */ }
+    voz.fonteAnalyser = null;
+  }
+  voz.analyser = null;
+  if (voz.vad) voz.vad.reset();
+}
+
+function pausarVoz(escondido) {
+  if (!voz.active || voz.paused) return;
+  voz.paused = true;
+  voz.suspended = true;
+  interromperFala();
+  if (voz.controller) {
+    try { voz.controller.abort(); } catch (e) { /* controller ja encerrado */ }
+  }
+  teardownMicrofoneVoz();
+  mostrarErroVoz("");
+  definirEstadoVoz("vozPausado", escondido
+    ? "Escuta pausada — toque em Retomar"
+    : "Escuta pausada. Toque em Retomar para continuar quando quiser.");
+}
+
+async function retomarConversaVoz() {
+  if (!voz.active || !voz.paused || voz.starting) return;
+  voz.starting = true;
+  mostrarErroVoz("");
+  var ok = await adquirirMicrofoneVoz();
+  voz.starting = false;
+  if (!ok) {
+    definirEstadoVoz("vozPausado", "Escuta pausada — toque em Retomar");
+    sincronizarBotoesVoz();
+    return;
+  }
+  voz.paused = false;
+  voz.guardUntil = Date.now() + 500;
+  if (voz.vad) voz.vad.reset();
+  iniciarLoopVoz();
+  if (voz.pendingRetry) {
+    voz.suspended = true;
+    definirEstadoVoz("vozErro",
+      "Sua fala anterior ficou guardada — toque em Tentar novamente ou Falar de novo.");
+  } else {
+    voz.suspended = false;
+    definirEstadoVoz("vozPodeFalar", "Pode falar.");
+  }
+  sincronizarBotoesVoz();
+}
+
+function encerrarConversaVoz() {
+  if (!voz.active) return;
+  voz.active = false;
+  voz.paused = false;
+  voz.suspended = true;
+  interromperFala();
+  if (voz.controller) {
+    try { voz.controller.abort(); } catch (e) { /* controller ja encerrado */ }
+  }
+  teardownMicrofoneVoz();
+  voz.pendingRetry = null;
+  voz.turnLock = false;
+  voz.processandoChat = false;
+  if (voz.naoOuviTimer) clearTimeout(voz.naoOuviTimer);
+  voz.naoOuviTimer = null;
+  mostrarErroVoz("");
+  mostrarTranscricaoAtual("");
+  var digite = $("voz-ou-digite");
+  if (digite) digite.setAttribute("open", "");
+  definirEstadoVoz("vozMicDesligado",
+    "Microfone desligado. Toque em Iniciar conversa por voz quando quiser conversar de novo.");
+  sincronizarBotoesVoz();
+}
+
+async function tentarNovamenteVoz() {
+  var pendente = voz.pendingRetry;
+  if (!pendente || voz.turnLock || !voz.active || voz.paused) return;
+  mostrarErroVoz("");
+  if (pendente.kind === "stt") {
+    voz.suspended = true;
+    await processarFalaVoz(pendente.blob, pendente.mime, pendente.turnId);
+  } else if (pendente.kind === "chat") {
+    await enviarFalaAoChat(pendente.transcript, pendente.turnId);
+  } else if (pendente.kind === "opening") {
+    voz.suspended = true;
+    definirEstadoVoz("vozPensando", "Mia está pensando…");
+    var ok = await abrirTurnoVoz();
+    if (ok && voz.active && !voz.paused) iniciarEscutaVoz();
+  }
+}
+
+function falarDeNovoVoz() {
+  voz.pendingRetry = null;
+  mostrarErroVoz("");
+  if (voz.naoOuviTimer) clearTimeout(voz.naoOuviTimer);
+  voz.naoOuviTimer = null;
+  if (!voz.active || voz.paused) { sincronizarBotoesVoz(); return; }
+  if (voz.vad) voz.vad.reset();
+  voz.suspended = false;
+  definirEstadoVoz("vozPodeFalar", "Pode falar.");
+  sincronizarBotoesVoz();
+}
+
+function initVozContinua() {
+  if (!$("voz-painel")) return;
+  aplicarConfigVozNosSeletores();
+  definirEstadoVoz("vozMicDesligado", "", true);
+  var selSilencio = $("voz-silencio-select");
+  if (selSilencio) selSilencio.addEventListener("change", salvarConfigVozDosSeletores);
+  var selSens = $("voz-sensibilidade-select");
+  if (selSens) selSens.addEventListener("change", salvarConfigVozDosSeletores);
+  var btnIniciar = $("btn-voz-iniciar");
+  if (btnIniciar) btnIniciar.addEventListener("click", iniciarConversaVoz);
+  var btnPausar = $("btn-voz-pausar");
+  if (btnPausar) btnPausar.addEventListener("click", function () { pausarVoz(false); });
+  var btnRetomar = $("btn-voz-retomar");
+  if (btnRetomar) btnRetomar.addEventListener("click", retomarConversaVoz);
+  var btnEncerrarVoz = $("btn-voz-encerrar");
+  if (btnEncerrarVoz) btnEncerrarVoz.addEventListener("click", encerrarConversaVoz);
+  var btnCancelarVoz = $("btn-voz-cancelar");
+  if (btnCancelarVoz) btnCancelarVoz.addEventListener(
+    "click", function () {
+      if (voz.controller) {
+        try { voz.controller.abort(); } catch (e) { /* segue sem controller */ }
+      }
+    });
+  var btnRetryVoz = $("btn-voz-retry");
+  if (btnRetryVoz) btnRetryVoz.addEventListener("click", tentarNovamenteVoz);
+  var btnFalarNovo = $("btn-voz-falar-de-novo");
+  if (btnFalarNovo) btnFalarNovo.addEventListener("click", falarDeNovoVoz);
+  var btnVerCompleta = $("btn-voz-ver-completa");
+  if (btnVerCompleta) btnVerCompleta.addEventListener("click", function () {
+    var lista = $("chat-messages");
+    if (!lista) return;
+    var escondida = lista.classList.toggle("oculto");
+    btnVerCompleta.setAttribute("aria-expanded", escondida ? "false" : "true");
+  });
+  document.addEventListener("visibilitychange", function () {
+    /* Aba oculta em escuta continua: pausa e desliga o microfone.
+     * O modo manual nao e afetado. */
+    if (document.hidden && voz.active && !voz.paused) pausarVoz(true);
+  });
+  sincronizarBotoesVoz();
 }
 
 /* somenteLista=true: so atualiza o seletor (apos enviar). Padrao (init):
@@ -1732,6 +2582,7 @@ async function initChat() {
     expandirPreChat();
   }
   atualizarBotaoEncerrar();
+  initVozContinua();
   var listaInit = $("chat-messages");
   if (!veioComParams && listaInit && listaInit.querySelector(".balao-tutor")) {
     recolherPreChat();
@@ -2970,5 +3821,14 @@ if (typeof module !== "undefined" && module.exports) {
     copyModoConversa: copyModoConversa,
     modeMainText: modeMainText,
     modeMainLang: modeMainLang,
+    VOZ_CONFIG_CHAVE: VOZ_CONFIG_CHAVE,
+    VOZ_SILENCIOS_MS: VOZ_SILENCIOS_MS,
+    limiaresSensibilidade: limiaresSensibilidade,
+    normalizarConfigVoz: normalizarConfigVoz,
+    lerConfigVozEm: lerConfigVozEm,
+    salvarConfigVozEm: salvarConfigVozEm,
+    computeRMS: computeRMS,
+    decideEndpoint: decideEndpoint,
+    VadEndpointing: VadEndpointing,
   };
 }

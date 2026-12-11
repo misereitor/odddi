@@ -81,6 +81,54 @@
     </div>
   </section>
 
+  <section class="cartao" id="voz-painel" aria-labelledby="titulo-voz-continua">
+    <h2 id="titulo-voz-continua">Conversa por voz contínua</h2>
+    <p id="voz-preambulo">A Mia vai ouvir você. Toque em iniciar, fale normalmente e espere a resposta dela — sem apertar botões a cada frase. O microfone só fica ligado enquanto a escuta estiver ativa; pausar, encerrar ou trocar de aba desliga.</p>
+    <div class="voz-centro" id="voz-centro-visual">
+      <div id="voz-avatar" class="voz-avatar estado-desligado" role="img" aria-label="Mia, sua tutora">
+        <span aria-hidden="true">M</span>
+        <span class="voz-barras" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+      <p id="voz-estado" class="voz-estado" role="status" aria-live="polite">Microfone desligado</p>
+      <p id="voz-dica" class="aviso" role="status"></p>
+      <p id="voz-erro" class="erro" role="alert"></p>
+      <p id="voz-transcricao-atual" class="cartao-frase oculto" aria-live="polite"></p>
+    </div>
+    <div class="linha-acoes voz-acoes">
+      <button type="button" id="btn-voz-iniciar">Iniciar conversa por voz</button>
+      <button type="button" id="btn-voz-pausar" class="secundario oculto">Pausar</button>
+      <button type="button" id="btn-voz-retomar" class="secundario oculto">Retomar</button>
+      <button type="button" id="btn-voz-encerrar" class="perigo oculto">Encerrar</button>
+      <button type="button" id="btn-interromper-fala" class="secundario oculto">Interromper</button>
+      <button type="button" id="btn-voz-cancelar" class="perigo oculto">Cancelar</button>
+    </div>
+    <div id="voz-erro-acoes" class="linha-acoes oculto">
+      <button type="button" id="btn-voz-retry">Tentar novamente</button>
+      <button type="button" id="btn-voz-falar-de-novo" class="secundario">Falar de novo</button>
+    </div>
+    <details id="voz-ajustes">
+      <summary>Ajustes avançados da escuta</summary>
+      <div class="linha-acoes">
+        <label for="voz-silencio-select">Silêncio para fim de fala:
+          <select id="voz-silencio-select">
+            <option value="900">900 ms</option>
+            <option value="1400" selected>1400 ms</option>
+            <option value="2000">2000 ms</option>
+          </select>
+        </label>
+        <label for="voz-sensibilidade-select">Sensibilidade do microfone:
+          <select id="voz-sensibilidade-select">
+            <option value="baixa">Baixa</option>
+            <option value="normal" selected>Normal</option>
+            <option value="alta">Alta</option>
+          </select>
+        </label>
+      </div>
+    </details>
+    <ol id="voz-historico-compacto" class="voz-historico oculto" aria-label="Resumo dos últimos turnos por voz"></ol>
+    <button type="button" id="btn-voz-ver-completa" class="secundario" aria-expanded="true" aria-controls="chat-messages">ver conversa completa</button>
+  </section>
+
   <div id="chat-messages" aria-live="polite"></div>
 
   <section class="cartao oculto" id="resumo-sessao" aria-labelledby="titulo-resumo">
@@ -112,7 +160,8 @@
     </div>
   </section>
 
-  <section class="cartao composer" aria-label="Enviar mensagem">
+  <details class="cartao composer" id="voz-ou-digite" open aria-label="Enviar mensagem">
+    <summary id="voz-ou-digite-titulo">ou digite</summary>
     <div id="chat-pendente" class="chat-pendente oculto" aria-live="polite">
       <span id="chat-pendente-texto">Enviando… 0s</span>
       <button type="button" id="chat-cancelar-btn" class="perigo">Cancelar envio</button>
@@ -120,7 +169,6 @@
     <p id="chat-erro" class="erro" role="alert"></p>
     <div class="linha-acoes">
       <span id="estado-pill" class="selo-confianca" role="status" aria-live="polite">Pronta para ouvir</span>
-      <button type="button" id="btn-interromper-fala" class="secundario oculto">Interromper</button>
     </div>
     <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
     <label for="message-input" id="message-label">Sua mensagem em português ou inglês</label>
@@ -153,7 +201,7 @@
       <span id="autoplay-decision" aria-live="polite">A tutora vai falar as respostas em voz alta.</span>
     </div>
     <p id="stt-erro" class="erro" role="alert"></p>
-  </section>
+  </details>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">
   <a href="/">Início</a>
