@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Progresso — Tutora de inglês</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -21,13 +21,14 @@
   <section class="cartao" aria-labelledby="titulo-progresso">
     <h2 id="titulo-progresso">Seu progresso</h2>
     <p id="progresso-erro" class="erro" role="alert"></p>
-    <dl class="progresso-lista" id="progresso-lista">
-      <dt>Nível</dt><dd data-campo="nivel">—</dd>
-      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">—</dd>
-      <dt>Correções recebidas</dt><dd data-campo="correcoes">—</dd>
-      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">—</dd>
-      <dt>Unidades concluídas</dt><dd data-campo="unidades">—</dd>
+    <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
+      <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
+      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">Carregando...</dd>
+      <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
+      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
+      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
     </dl>
+    <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
     <p><a href="/plano">Ver meu plano e estudar vocabulário de hoje</a></p>
   </section>
 </main>

@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Conversar — Tutora de inglês</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -16,7 +16,7 @@
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
-<main>
+<main class="pagina-chat">
   <h1>Conversa em inglês</h1>
   <p>Escreva ou grave sua fala. A tutora responde em inglês e explica os erros em português.</p>
 
@@ -25,11 +25,11 @@
     <select id="lista-sessoes" style="flex:1 1 200px"></select>
     <button type="button" id="btn-nova-conversa" class="secundario">Nova conversa</button>
   </div>
+  <p id="rascunho-aviso" class="aviso oculto" role="status"></p>
 
   <div id="chat-messages" aria-live="polite"></div>
-  <p id="chat-erro" class="erro" role="alert"></p>
 
-  <section class="cartao" id="painel-transcricao" aria-labelledby="titulo-transcricao">
+  <section class="cartao oculto" id="painel-transcricao" aria-labelledby="titulo-transcricao">
     <h2 id="titulo-transcricao">Sua fala transcrita</h2>
     <p>
       <span id="confidence-badge" class="selo-confianca oculto"></span>
@@ -48,6 +48,12 @@
   </section>
 
   <section class="cartao composer" aria-label="Enviar mensagem">
+    <div id="chat-pendente" class="chat-pendente oculto" aria-live="polite">
+      <span id="chat-pendente-texto">Enviando… 0s</span>
+      <button type="button" id="chat-cancelar-btn" class="perigo">Cancelar envio</button>
+    </div>
+    <p id="chat-erro" class="erro" role="alert"></p>
+    <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
     <label for="message-input">Sua mensagem em inglês</label>
     <div class="linha-acoes">
       <textarea id="message-input" rows="2" placeholder="Escreva em inglês…"></textarea>
@@ -55,6 +61,7 @@
     <div class="linha-acoes">
       <button type="button" id="mic-btn" aria-label="Gravar áudio">🎤 Gravar</button>
       <button type="button" id="mic-cancel-btn" class="perigo oculto">Cancelar gravação</button>
+      <span id="gravacao-status" class="aviso" role="status" aria-live="polite"></span>
       <label for="stt-provider-select" id="stt-provider-label" class="oculto">Transcrição:
         <select id="stt-provider-select">
           <option value="local">Local</option>
@@ -67,7 +74,7 @@
       <label class="rotulo-autoplay" for="autoplay-toggle">
         <input type="checkbox" id="autoplay-toggle" checked> Ouvir tutor automaticamente
       </label>
-      <span id="autoplay-decision" aria-live="polite">Ouvir tutor: ligado após turno de voz; desligado após texto.</span>
+      <span id="autoplay-decision" aria-live="polite">A tutora vai falar as respostas em voz alta.</span>
     </div>
     <p id="stt-erro" class="erro" role="alert"></p>
   </section>

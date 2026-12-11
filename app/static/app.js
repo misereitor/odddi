@@ -44,11 +44,10 @@ function confidencePercent(confianca) {
   return Math.round(Math.min(1, Math.max(0, valor)) * 100);
 }
 
+/* Um estado so (R1 #8): ligado toca voz E texto; desligado nao toca nada. */
 function shouldAutoplayTutor(origemOuOpcoes, toggleOn) {
-  var origem = origemOuOpcoes;
   var ligado = toggleOn;
   if (origemOuOpcoes && typeof origemOuOpcoes === "object") {
-    origem = origemOuOpcoes.source || origemOuOpcoes.turnSource || origemOuOpcoes.origem;
     if (ligado === undefined) {
       ligado = origemOuOpcoes.toggleOn !== undefined ? origemOuOpcoes.toggleOn
         : origemOuOpcoes.autoplayToggle !== undefined ? origemOuOpcoes.autoplayToggle
@@ -56,22 +55,93 @@ function shouldAutoplayTutor(origemOuOpcoes, toggleOn) {
     }
   }
   if (ligado === undefined) ligado = true;
-  return ligado === true && (origem === "voice" || origem === "voz" || origem === "audio");
+  return ligado === true;
 }
 
 function autoplayDecisionText(origemOuOpcoes, toggleOn) {
-  var origem = origemOuOpcoes;
   var ligado = toggleOn;
-  if (origemOuOpcoes && typeof origemOuOpcoes === "object") {
-    origem = origemOuOpcoes.source || origemOuOpcoes.origem;
-    if (ligado === undefined) ligado = origemOuOpcoes.toggleOn;
+  if (origemOuOpcoes && typeof origemOuOpcoes === "object" && ligado === undefined) {
+    ligado = origemOuOpcoes.toggleOn;
   }
   if (ligado === undefined) ligado = true;
-  if (ligado !== true) return "Ouvir tutor automaticamente: desligado pelo botão.";
-  if (origem === "voice" || origem === "voz" || origem === "audio") {
-    return "Ouvir tutor automaticamente: ligado (turno de voz).";
+  return ligado === true
+    ? "A tutora vai falar as respostas em voz alta."
+    : "A tutora responde só por texto. Toque no áudio para ouvir.";
+}
+
+/* Rascunhos e preferencias (R1 #1/#8): SO texto do aluno e escolhas de
+ * tela. Nunca token ou credencial — a sessao segue no cookie do servidor. */
+var RASCUNHO_MENSAGEM_CHAVE = "tutora.rascunhoMensagem.v1";
+var RASCUNHO_TRANSCRICAO_CHAVE = "tutora.rascunhoTranscricao.v1";
+var AUTOPLAY_CHAVE = "tutora.autoplay.v1";
+var SESSAO_SELECIONADA_CHAVE = "tutora.sessaoSelecionada.v1";
+
+function lerTextoArmazenado(armazenamento, chave) {
+  if (!armazenamento) return "";
+  try {
+    var valor = armazenamento.getItem(chave);
+    return typeof valor === "string" ? valor : "";
+  } catch (e) { return ""; }
+}
+
+function salvarTextoArmazenado(armazenamento, chave, texto) {
+  if (!armazenamento) return false;
+  try {
+    if (texto && String(texto).trim()) armazenamento.setItem(chave, String(texto));
+    else armazenamento.removeItem(chave);
+    return true;
+  } catch (e) { return false; }
+}
+
+function serializarRascunhoTranscricao(estado) {
+  return JSON.stringify({
+    transcript: textoDoEstado(estado),
+    confidence: estado && estado.confidence !== undefined ? estado.confidence : null,
+    needs_confirmation: sttNeedsConfirmation(estado),
+  });
+}
+
+function parseRascunhoTranscricao(texto) {
+  if (!texto || !String(texto).trim()) return null;
+  var bruto = String(texto).trim();
+  if (bruto.charAt(0) !== "{") {
+    return { transcript: bruto, confidence: null, needs_confirmation: false, confirmed: false };
   }
-  return "Ouvir tutor automaticamente: desligado após texto (decisão registrada).";
+  try {
+    var dados = JSON.parse(bruto);
+    if (!dados || !dados.transcript || !String(dados.transcript).trim()) return null;
+    var estado = {
+      transcript: String(dados.transcript),
+      confidence: dados.confidence !== undefined ? dados.confidence : null,
+      needs_confirmation: dados.needs_confirmation === true,
+      confirmed: false,
+    };
+    estado.needs_confirmation = sttNeedsConfirmation(estado);
+    return estado;
+  } catch (e) { return null; }
+}
+
+function salvarRascunhoTranscricaoEm(armazenamento, estado) {
+  if (!textoDoEstado(estado).trim()) {
+    return salvarTextoArmazenado(armazenamento, RASCUNHO_TRANSCRICAO_CHAVE, "");
+  }
+  return salvarTextoArmazenado(
+    armazenamento, RASCUNHO_TRANSCRICAO_CHAVE, serializarRascunhoTranscricao(estado));
+}
+
+function lerAutoplayEm(armazenamento) {
+  var valor = lerTextoArmazenado(armazenamento, AUTOPLAY_CHAVE);
+  if (valor === "0" || valor === "nao" || valor === "false") return false;
+  return true; /* sem escolha salva: mantem o padrao atual (ligado) */
+}
+
+function salvarAutoplayEm(armazenamento, ligado) {
+  return salvarTextoArmazenado(armazenamento, AUTOPLAY_CHAVE, ligado ? "1" : "0");
+}
+
+function lerSessaoSelecionadaEm(armazenamento) {
+  var valor = Number(lerTextoArmazenado(armazenamento, SESSAO_SELECIONADA_CHAVE));
+  return Number.isFinite(valor) && valor > 0 ? Math.floor(valor) : null;
 }
 
 /* Campos reais de /api/progress (Todo 5) com aliases tolerados. */
@@ -129,12 +199,37 @@ async function apiFetch(caminho, opcoes) {
   return dados;
 }
 
-function apiJson(caminho, metodo, corpo) {
-  return apiFetch(caminho, {
+function apiJson(caminho, metodo, corpo, opcoes) {
+  var opts = {
     method: metodo,
     headers: { "Content-Type": "application/json", "Accept": "application/json" },
     body: JSON.stringify(corpo || {}),
-  });
+  };
+  if (opcoes && opcoes.signal) opts.signal = opcoes.signal;
+  return apiFetch(caminho, opts);
+}
+
+function armazenamentoLocal() {
+  try {
+    return typeof window !== "undefined" && window.localStorage ? window.localStorage : null;
+  } catch (e) { return null; }
+}
+
+function mostrarOculto(id, ocultar) {
+  var el = $(id);
+  if (el) el.classList.toggle("oculto", !!ocultar);
+}
+
+function mostrarAvisoRascunho(mensagem) {
+  var el = $("rascunho-aviso");
+  if (!el) return;
+  el.textContent = mensagem || "";
+  el.classList.toggle("oculto", !mensagem);
+}
+
+function persistirSessaoSelecionada(id) {
+  salvarTextoArmazenado(
+    armazenamentoLocal(), SESSAO_SELECIONADA_CHAVE, id ? String(id) : "");
 }
 
 async function requireLogin() {
@@ -206,6 +301,11 @@ var recordedChunks = [];
 var recordingMime = "";
 var recordingCancelled = false;
 var isRecording = false;
+var aguardandoPermissaoMicrofone = false;
+var cronometroGravacao = null;
+var gravacaoInicioMs = 0;
+var envioEmAndamento = null;
+var ultimaFalhaEnvio = null;
 
 function elemento(tag, classe, texto) {
   var el = document.createElement(tag);
@@ -299,12 +399,14 @@ function balaoTutor(replyEn, correction) {
 
 function renderizarTurno(textoAluno, payload) {
   var lista = $("chat-messages");
-  if (!lista) return;
+  if (!lista) return null;
   lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
   var cartao = cartaoCorrecao(payload.correction, payload.new_vocab);
   if (cartao) lista.appendChild(cartao);
-  lista.appendChild(balaoTutor(payload.reply_en, payload.correction));
+  var balao = balaoTutor(payload.reply_en, payload.correction);
+  lista.appendChild(balao);
   lista.scrollTop = lista.scrollHeight;
+  return balao;
 }
 
 function renderizarHistorico(mensagens) {
@@ -334,19 +436,37 @@ function safeParse(texto) {
   try { return JSON.parse(texto); } catch (e) { return null; }
 }
 
-function registrarDecisaoAutoplay(origem) {
+function lerAutoplayAtual() {
   var toggle = $("autoplay-toggle");
-  var ligado = toggle ? toggle.checked === true : true;
+  if (toggle) return toggle.checked === true;
+  return lerAutoplayEm(armazenamentoLocal());
+}
+
+function atualizarTextoAutoplay(ligado) {
   var el = $("autoplay-decision");
-  if (el) {
-    el.textContent = autoplayDecisionText(origem, ligado);
-    el.setAttribute("data-origem", origem);
-    el.setAttribute("data-ligado", ligado ? "sim" : "nao");
-  }
+  if (el) el.textContent = autoplayDecisionText("text", ligado);
+  var toggle = $("autoplay-toggle");
+  if (toggle) toggle.checked = ligado === true;
+}
+
+function registrarDecisaoAutoplay(origem) {
+  var ligado = lerAutoplayAtual();
+  atualizarTextoAutoplay(ligado);
+  var el = $("autoplay-decision");
+  if (el) el.setAttribute("data-ligado", ligado ? "sim" : "nao");
   return shouldAutoplayTutor(origem, ligado);
 }
 
-async function enviarParaChat(texto, origem) {
+function avisarToqueParaOuvir() {
+  var lista = $("chat-messages");
+  if (!lista) return;
+  var bolhas = lista.querySelectorAll(".balao-tutor");
+  var ultima = bolhas[bolhas.length - 1];
+  if (!ultima || ultima.querySelector(".toque-para-ouvir")) return;
+  ultima.appendChild(elemento("p", "aviso toque-para-ouvir", "Toque para ouvir a tutora."));
+}
+
+async function enviarParaChat(texto, origem, signal) {
   var limpo = (texto || "").trim();
   if (!limpo) {
     mostrarErro("chat-erro", "Escreva ou grave uma mensagem antes de enviar.");
@@ -355,19 +475,115 @@ async function enviarParaChat(texto, origem) {
   mostrarErro("chat-erro", "");
   var corpo = { message_en: limpo };
   if (currentSessionId) corpo.session_id = currentSessionId;
-  var dados = await apiJson("/api/chat", "POST", corpo);
+  var dados = await apiJson("/api/chat", "POST", corpo, signal ? { signal: signal } : undefined);
   currentSessionId = dados.session_id;
+  persistirSessaoSelecionada(currentSessionId);
   renderizarTurno(limpo, dados);
-  await carregarSessoes();
+  /* Resposta chegou: libera o campo ja (o audio automatico nao segura o texto). */
+  var entradaAtual = $("message-input");
+  if (entradaAtual && entradaAtual.value.trim() === limpo) {
+    entradaAtual.value = "";
+    salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, "");
+  }
+  await carregarSessoes(true);
   var autoplay = registrarDecisaoAutoplay(origem);
   if (autoplay) {
     try {
       await tocarTutor(dados.reply_en, dados.correction ? dados.correction.explanation_pt : null);
     } catch (e) {
-      mostrarErro("chat-erro", "Não foi possível tocar a voz automática: " + e.message);
+      /* Navegador bloqueou o som automatico: o aluno toca no botao da bolha. */
+      avisarToqueParaOuvir();
     }
   }
   return dados;
+}
+
+function ehAbortError(erro) {
+  return !!erro && (erro.name === "AbortError" || erro.code === 20);
+}
+
+function iniciarEstadoPendente(texto) {
+  mostrarOculto("chat-pendente", false);
+  var rotulo = $("chat-pendente-texto");
+  var bolha = null;
+  var lista = $("chat-messages");
+  if (lista) {
+    bolha = elemento("div", "balao balao-aluno balao-pendente", "Enviando: " + texto);
+    lista.appendChild(bolha);
+    lista.scrollTop = lista.scrollHeight;
+  }
+  var inicio = Date.now();
+  function atualizar() {
+    if (rotulo) {
+      rotulo.textContent = "Enviando… " + Math.floor((Date.now() - inicio) / 1000)
+        + "s — a tutora pode levar alguns segundos.";
+    }
+  }
+  atualizar();
+  return { bolha: bolha, timer: setInterval(atualizar, 250) };
+}
+
+function encerrarEstadoPendente(pendente) {
+  if (!pendente) return;
+  if (pendente.timer) clearInterval(pendente.timer);
+  if (pendente.bolha && pendente.bolha.parentNode) {
+    pendente.bolha.parentNode.removeChild(pendente.bolha);
+  }
+  mostrarOculto("chat-pendente", true);
+}
+
+/* Envio unico texto/voz: mantem o texto ate a resposta chegar; em erro
+ * ou cancelamento o texto fica no campo e no rascunho salvo. */
+async function tentarEnviarMensagem(texto, origem, tipo) {
+  var limpo = (texto || "").trim();
+  if (!limpo) {
+    mostrarErro("chat-erro", "Escreva ou grave uma mensagem antes de enviar.");
+    return null;
+  }
+  if (envioEmAndamento) return null;
+  if (tipo === "voice") {
+    salvarRascunhoTranscricaoEm(armazenamentoLocal(), transcriptState);
+  } else {
+    salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, limpo);
+  }
+  mostrarErro("chat-erro", "");
+  mostrarOculto("chat-retry-btn", true);
+  ultimaFalhaEnvio = null;
+  var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var pendente = iniciarEstadoPendente(limpo);
+  envioEmAndamento = { controller: controller, texto: limpo, origem: origem, tipo: tipo };
+  var btnEnviar = $("send-btn");
+  if (btnEnviar) btnEnviar.disabled = true;
+  var btnEnviarTranscricao = $("transcript-send-btn");
+  if (btnEnviarTranscricao) btnEnviarTranscricao.disabled = true;
+  try {
+    var dados = await enviarParaChat(limpo, origem, controller ? controller.signal : undefined);
+    if (tipo === "voice") {
+      limparTranscricao();
+    } else {
+      var entrada = $("message-input");
+      if (entrada) entrada.value = "";
+      salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, "");
+    }
+    mostrarAvisoRascunho("");
+    return dados;
+  } catch (e) {
+    ultimaFalhaEnvio = { texto: limpo, origem: origem, tipo: tipo };
+    if (ehAbortError(e)) {
+      mostrarErro("chat-erro", "Envio cancelado. Seu texto foi mantido — toque em Enviar para tentar de novo.");
+    } else {
+      mostrarErro("chat-erro", "Não foi possível enviar: " + e.message + " Seu texto foi mantido.");
+    }
+    mostrarOculto("chat-retry-btn", false);
+    var alvo = tipo === "voice" ? $("transcript-box") : $("message-input");
+    if (alvo && alvo.focus) alvo.focus();
+    return null;
+  } finally {
+    encerrarEstadoPendente(pendente);
+    envioEmAndamento = null;
+    if (btnEnviar) btnEnviar.disabled = false;
+    renderTranscriptState();
+  }
 }
 
 /* ----- painel de transcricao: NUNCA envia sozinho ----- */
@@ -375,6 +591,13 @@ async function enviarParaChat(texto, origem) {
 function renderTranscriptState() {
   var caixa = $("transcript-box");
   if (!caixa) return;
+  /* Painel so aparece gravando ou com transcricao (R1 #3). */
+  var painel = $("painel-transcricao");
+  if (painel) {
+    var visivel = isRecording || aguardandoPermissaoMicrofone
+      || !!textoDoEstado(transcriptState).trim();
+    painel.classList.toggle("oculto", !visivel);
+  }
   if (document.activeElement !== caixa) caixa.value = textoDoEstado(transcriptState);
   var precisa = sttNeedsConfirmation(transcriptState);
   caixa.classList.toggle("needs-confirmation", precisa);
@@ -403,11 +626,22 @@ function renderTranscriptState() {
 
 function limparTranscricao() {
   transcriptState = { transcript: "", confidence: null, needs_confirmation: false, confirmed: false };
+  salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_TRANSCRICAO_CHAVE, "");
   var caixa = $("transcript-box");
   if (caixa) caixa.value = "";
   var lang = $("transcript-lang");
   if (lang) lang.textContent = "";
   renderTranscriptState();
+}
+
+function definirStatusGravacao(texto) {
+  var el = $("gravacao-status");
+  if (el) el.textContent = texto || "";
+}
+
+function pararCronometroGravacao() {
+  if (cronometroGravacao) clearInterval(cronometroGravacao);
+  cronometroGravacao = null;
 }
 
 function pararTrilhas() {
@@ -416,10 +650,25 @@ function pararTrilhas() {
     mediaStream = null;
   }
   isRecording = false;
+  aguardandoPermissaoMicrofone = false;
+  pararCronometroGravacao();
+  definirStatusGravacao("");
   var btn = $("mic-btn");
-  if (btn) { btn.textContent = "🎤 Gravar"; btn.classList.remove("gravando"); }
+  if (btn) {
+    btn.textContent = "🎤 Gravar";
+    btn.disabled = false;
+    btn.classList.remove("gravando");
+    btn.classList.remove("pedindo-permissao");
+  }
   var cancelar = $("mic-cancel-btn");
   if (cancelar) cancelar.classList.add("oculto");
+  renderTranscriptState();
+}
+
+function mensagemSemMicrofone() {
+  return "Não dá para gravar aqui: o navegador só libera o microfone em "
+    + "página HTTPS ou em 127.0.0.1 neste computador. Abra pelo endereço "
+    + "127.0.0.1:3100 ou escreva no campo de texto.";
 }
 
 async function transcreverGravacao(blob) {
@@ -449,6 +698,7 @@ async function aoPararGravacao() {
   pararTrilhas();
   if (cancelado || partes.length === 0) return;
   mostrarErro("stt-erro", "");
+  definirStatusGravacao("Transcrevendo o áudio…");
   try {
     var blob = new Blob(partes, { type: mime || "audio/webm" });
     var dados = await transcreverGravacao(blob);
@@ -460,25 +710,43 @@ async function aoPararGravacao() {
     };
     var lang = $("transcript-lang");
     if (lang) lang.textContent = dados.lang_detected ? ("Idioma detectado: " + dados.lang_detected) : "";
+    salvarRascunhoTranscricaoEm(armazenamentoLocal(), transcriptState);
+    definirStatusGravacao("");
     renderTranscriptState();
     /* Sem envio automatico: o aluno confere, confirma (se preciso) e envia. */
   } catch (e) {
+    definirStatusGravacao("");
     mostrarErro("stt-erro", "Não foi possível transcrever o áudio: " + e.message);
   }
 }
 
 async function iniciarGravacao() {
   mostrarErro("stt-erro", "");
-  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-    mostrarErro("stt-erro", "Este navegador não permite gravar áudio aqui. Use o campo de texto.");
+  /* Feedback imediato no clique (R1 #10): o botao muda antes da permissao. */
+  aguardandoPermissaoMicrofone = true;
+  var btnInicio = $("mic-btn");
+  if (btnInicio) {
+    btnInicio.disabled = true;
+    btnInicio.textContent = "Pedindo permissão do microfone…";
+    btnInicio.classList.add("pedindo-permissao");
+  }
+  definirStatusGravacao("Pedindo permissão do microfone…");
+  renderTranscriptState();
+  if (typeof navigator === "undefined" || !navigator.mediaDevices
+    || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+    pararTrilhas();
+    mostrarErro("stt-erro", mensagemSemMicrofone());
     return false;
   }
   try {
     mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
   } catch (e) {
-    mostrarErro("stt-erro", "Não consegui acessar o microfone: " + e.message);
+    pararTrilhas();
+    mostrarErro("stt-erro", "Não consegui acessar o microfone: " + e.message
+      + ". Libere a permissão do microfone para este site e tente de novo — ou escreva no campo de texto.");
     return false;
   }
+  aguardandoPermissaoMicrofone = false;
   var candidatos = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
   recordingMime = "";
   for (var i = 0; i < candidatos.length; i++) {
@@ -498,10 +766,22 @@ async function iniciarGravacao() {
   mediaRecorder.onstop = function () { aoPararGravacao(); };
   mediaRecorder.start();
   isRecording = true;
+  gravacaoInicioMs = Date.now();
   var btn = $("mic-btn");
-  if (btn) { btn.textContent = "⏹ Parar e transcrever"; btn.classList.add("gravando"); }
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = "⏹ Parar e transcrever";
+    btn.classList.remove("pedindo-permissao");
+    btn.classList.add("gravando");
+  }
   var cancelar = $("mic-cancel-btn");
   if (cancelar) cancelar.classList.remove("oculto");
+  pararCronometroGravacao();
+  cronometroGravacao = setInterval(function () {
+    definirStatusGravacao("Gravando… " + Math.floor((Date.now() - gravacaoInicioMs) / 1000) + "s");
+  }, 250);
+  definirStatusGravacao("Gravando… 0s");
+  renderTranscriptState();
   return true;
 }
 
@@ -518,7 +798,9 @@ function cancelarGravacao() {
   }
 }
 
-async function carregarSessoes() {
+/* somenteLista=true: so atualiza o seletor (apos enviar). Padrao (init):
+ * abre a conversa salva ou a mais recente e carrega o historico (R1 #1). */
+async function carregarSessoes(somenteLista) {
   var seletor = $("lista-sessoes");
   if (!seletor) return;
   try {
@@ -528,13 +810,37 @@ async function carregarSessoes() {
     nova.value = "";
     nova.textContent = "Nova conversa";
     seletor.appendChild(nova);
+    var ids = [];
     (sessoes || []).forEach(function (s) {
       var op = document.createElement("option");
       op.value = String(s.id);
       op.textContent = s.titulo || ("Conversa " + s.id);
       seletor.appendChild(op);
+      ids.push(Number(s.id));
     });
-    if (currentSessionId) seletor.value = String(currentSessionId);
+    var destino = null;
+    if (currentSessionId && ids.indexOf(currentSessionId) >= 0) {
+      destino = currentSessionId;
+    } else {
+      var salva = lerSessaoSelecionadaEm(armazenamentoLocal());
+      if (salva && ids.indexOf(salva) >= 0) destino = salva;
+      else if (ids.length > 0) destino = ids[0]; /* lista vem da mais recente */
+    }
+    if (destino) {
+      currentSessionId = destino;
+      seletor.value = String(destino);
+      persistirSessaoSelecionada(destino);
+      if (!somenteLista) {
+        try {
+          var msgs = await apiFetch("/api/sessions/" + destino + "/messages");
+          renderizarHistorico(msgs);
+        } catch (e) {
+          mostrarErro("chat-erro", "Não foi possível carregar a conversa: " + e.message);
+        }
+      }
+    } else if (currentSessionId) {
+      seletor.value = String(currentSessionId);
+    }
   } catch (e) { /* lista e ajuda extra: o chat segue sem ela */ }
 }
 
@@ -552,12 +858,48 @@ async function carregarConfigStt() {
 async function initChat() {
   await carregarSessoes();
   await carregarConfigStt();
-  registrarDecisaoAutoplay("text");
+
+  /* Autoplay: um estado so, lido do que o aluno escolheu (R1 #8). */
+  atualizarTextoAutoplay(lerAutoplayEm(armazenamentoLocal()));
+  var toggleAutoplay = $("autoplay-toggle");
+  if (toggleAutoplay) {
+    toggleAutoplay.addEventListener("change", function () {
+      var ligado = toggleAutoplay.checked === true;
+      salvarAutoplayEm(armazenamentoLocal(), ligado);
+      atualizarTextoAutoplay(ligado);
+    });
+  }
+
+  /* Rascunhos nao enviados voltam para o campo, com aviso (R1 #1). */
+  var restaurouRascunho = false;
+  var rascunhoMensagem = lerTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE);
+  var entradaMensagem = $("message-input");
+  if (rascunhoMensagem && entradaMensagem) {
+    entradaMensagem.value = rascunhoMensagem;
+    restaurouRascunho = true;
+  }
+  var rascunhoTranscricao = parseRascunhoTranscricao(
+    lerTextoArmazenado(armazenamentoLocal(), RASCUNHO_TRANSCRICAO_CHAVE));
+  if (rascunhoTranscricao) {
+    transcriptState = rascunhoTranscricao;
+    restaurouRascunho = true;
+  }
+  if (restaurouRascunho) {
+    mostrarAvisoRascunho("Rascunho restaurado. Confira o texto antes de enviar — ou apague para recomeçar.");
+  }
+  renderTranscriptState();
+
+  if (entradaMensagem) {
+    entradaMensagem.addEventListener("input", function () {
+      salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, entradaMensagem.value);
+    });
+  }
 
   var seletor = $("lista-sessoes");
   if (seletor) {
     seletor.addEventListener("change", async function () {
       currentSessionId = seletor.value ? Number(seletor.value) : null;
+      persistirSessaoSelecionada(currentSessionId);
       if (!currentSessionId) {
         var lista = $("chat-messages");
         if (lista) lista.textContent = "";
@@ -574,6 +916,7 @@ async function initChat() {
   if (btnNova) {
     btnNova.addEventListener("click", function () {
       currentSessionId = null;
+      persistirSessaoSelecionada(null);
       if (seletor) seletor.value = "";
       var lista = $("chat-messages");
       if (lista) lista.textContent = "";
@@ -584,13 +927,34 @@ async function initChat() {
   var btnEnviar = $("send-btn");
   if (btnEnviar) {
     btnEnviar.addEventListener("click", async function () {
-      btnEnviar.disabled = true;
-      try {
-        await enviarParaChat($("message-input").value, "text");
-        $("message-input").value = "";
-      } catch (e) {
-        mostrarErro("chat-erro", "Não foi possível enviar: " + e.message);
-      } finally { btnEnviar.disabled = false; }
+      await tentarEnviarMensagem($("message-input").value, "text", "text");
+    });
+  }
+
+  var btnCancelarEnvio = $("chat-cancelar-btn");
+  if (btnCancelarEnvio) {
+    btnCancelarEnvio.addEventListener("click", function () {
+      if (envioEmAndamento && envioEmAndamento.controller) {
+        envioEmAndamento.controller.abort();
+      }
+    });
+  }
+
+  var btnRetry = $("chat-retry-btn");
+  if (btnRetry) {
+    btnRetry.addEventListener("click", async function () {
+      if (!ultimaFalhaEnvio) return;
+      if (ultimaFalhaEnvio.tipo === "voice") {
+        /* Retry nunca pula a gate de confirmacao da transcricao. */
+        if (!canSendTranscript(transcriptState)) {
+          mostrarErro("chat-erro", "Confira e confirme a transcrição antes de enviar de novo.");
+          return;
+        }
+        await tentarEnviarMensagem(textoDoEstado(transcriptState), "voice", "voice");
+      } else {
+        var atual = $("message-input") ? $("message-input").value : "";
+        await tentarEnviarMensagem(atual.trim() ? atual : ultimaFalhaEnvio.texto, "text", "text");
+      }
     });
   }
 
@@ -608,6 +972,7 @@ async function initChat() {
   if (caixa) {
     caixa.addEventListener("input", function () {
       transcriptState.transcript = caixa.value;
+      salvarRascunhoTranscricaoEm(armazenamentoLocal(), transcriptState);
       /* Editar nao confirma sozinho: baixa confianca ainda exige o clique. */
       renderTranscriptState();
     });
@@ -623,14 +988,7 @@ async function initChat() {
   if (btnEnviarTranscricao) {
     btnEnviarTranscricao.addEventListener("click", async function () {
       if (!canSendTranscript(transcriptState)) return;
-      var texto = textoDoEstado(transcriptState).trim();
-      btnEnviarTranscricao.disabled = true;
-      try {
-        await enviarParaChat(texto, "voice");
-        limparTranscricao();
-      } catch (e) {
-        mostrarErro("chat-erro", "Não foi possível enviar: " + e.message);
-      } finally { renderTranscriptState(); }
+      await tentarEnviarMensagem(textoDoEstado(transcriptState), "voice", "voice");
     });
   }
   var btnCancelarTranscricao = $("transcript-cancel-btn");
@@ -662,14 +1020,49 @@ function renderProgresso(dados) {
   else if (sel && ["A1", "A2", "B1", "B2", "C1"].indexOf(p.nivel) >= 0) sel.value = p.nivel;
 }
 
+var retryProgressoLigado = false;
+
+function ligarRetryProgresso() {
+  if (retryProgressoLigado) return;
+  var btn = $("progresso-retry-btn");
+  if (!btn) return;
+  retryProgressoLigado = true;
+  btn.addEventListener("click", function () { carregarProgresso(); });
+}
+
+function renderProgressoCarregando() {
+  var lista = $("progresso-lista");
+  if (lista) {
+    lista.querySelectorAll("[data-campo]").forEach(function (dd) { dd.textContent = "Carregando..."; });
+  }
+  var nivelEl = $("nivel-atual");
+  if (nivelEl) nivelEl.textContent = "Carregando...";
+  mostrarOculto("progresso-retry-btn", true);
+}
+
+function renderProgressoIndisponivel(mensagem) {
+  var lista = $("progresso-lista");
+  if (lista) {
+    lista.querySelectorAll("[data-campo]").forEach(function (dd) { dd.textContent = "Não carregado"; });
+  }
+  var nivelEl = $("nivel-atual");
+  if (nivelEl) nivelEl.textContent = "Não carregado";
+  mostrarErro("progresso-erro", mensagem);
+  mostrarErro("plano-erro", mensagem);
+  mostrarOculto("progresso-retry-btn", false);
+}
+
 async function carregarProgresso() {
+  renderProgressoCarregando();
+  ligarRetryProgresso();
   try {
     var dados = await apiFetch("/api/progress");
     renderProgresso(dados);
+    mostrarErro("progresso-erro", "");
+    mostrarOculto("progresso-retry-btn", true);
     return dados;
   } catch (e) {
-    mostrarErro("progresso-erro", "Não foi possível carregar o progresso: " + e.message);
-    mostrarErro("plano-erro", "Não foi possível carregar o progresso: " + e.message);
+    renderProgressoIndisponivel("Não foi possível carregar o progresso: " + e.message);
     return null;
   }
 }
@@ -684,7 +1077,11 @@ function renderTrilha(dados) {
   if (!ul) return;
   ul.textContent = "";
   var rotulos = { concluida: "Concluída", em_andamento: "Em andamento", bloqueada: "Bloqueada" };
-  ((dados && dados.units) || []).forEach(function (u) {
+  var unidades = (dados && dados.units) || [];
+  if (unidades.length === 0) {
+    ul.appendChild(elemento("li", "vazio", "Nenhuma unidade disponível neste nível ainda."));
+  }
+  unidades.forEach(function (u) {
     var li = document.createElement("li");
     var titulo = elemento("span", null, (u.titulo || u.id) + " — " + (u.can_do || ""));
     var status = elemento("span", "status status-" + (u.status || ""),
@@ -699,13 +1096,50 @@ function renderTrilha(dados) {
   }
 }
 
+var retryPlanoLigado = false;
+
+function ligarRetryPlano() {
+  if (retryPlanoLigado) return;
+  var btn = $("plano-retry-btn");
+  if (!btn) return;
+  retryPlanoLigado = true;
+  btn.addEventListener("click", function () { carregarPlano(); carregarProgresso(); });
+}
+
+function renderPlanoCarregando() {
+  var nivelEl = $("nivel-atual");
+  if (nivelEl) nivelEl.textContent = "Carregando...";
+  var ul = $("trilha-unidades");
+  if (ul) {
+    ul.textContent = "";
+    ul.appendChild(elemento("li", "vazio", "Carregando..."));
+  }
+  mostrarOculto("plano-retry-btn", true);
+}
+
+function renderPlanoIndisponivel(mensagem) {
+  var ul = $("trilha-unidades");
+  if (ul) {
+    ul.textContent = "";
+    ul.appendChild(elemento("li", "vazio", "Não foi possível carregar a trilha."));
+  }
+  var nivelEl = $("nivel-atual");
+  if (nivelEl) nivelEl.textContent = "Não carregado";
+  mostrarErro("plano-erro", mensagem);
+  mostrarOculto("plano-retry-btn", false);
+}
+
 async function carregarPlano() {
+  renderPlanoCarregando();
+  ligarRetryPlano();
   try {
     var dados = await apiFetch("/api/learning/path");
     renderTrilha(dados);
+    mostrarErro("plano-erro", "");
+    mostrarOculto("plano-retry-btn", true);
     return dados;
   } catch (e) {
-    mostrarErro("plano-erro", "Não foi possível carregar o plano: " + e.message);
+    renderPlanoIndisponivel("Não foi possível carregar o plano: " + e.message);
     return null;
   }
 }
@@ -817,6 +1251,8 @@ async function avaliarSrs(botao) {
 }
 
 async function initPlano() {
+  ligarRetryPlano();
+  ligarRetryProgresso();
   await carregarPlano();
   await carregarProgresso();
 
@@ -878,7 +1314,7 @@ async function init() {
 
   if ($("chat-messages")) await initChat();
   if ($("trilha-unidades")) await initPlano();
-  else if ($("progresso-lista")) await carregarProgresso();
+  else if ($("progresso-lista")) { ligarRetryProgresso(); await carregarProgresso(); }
 }
 
 if (typeof document !== "undefined") {
@@ -899,5 +1335,17 @@ if (typeof module !== "undefined" && module.exports) {
     confidencePercent: confidencePercent,
     pickProgress: pickProgress,
     PLACEMENT_TASKS: PLACEMENT_TASKS,
+    RASCUNHO_MENSAGEM_CHAVE: RASCUNHO_MENSAGEM_CHAVE,
+    RASCUNHO_TRANSCRICAO_CHAVE: RASCUNHO_TRANSCRICAO_CHAVE,
+    AUTOPLAY_CHAVE: AUTOPLAY_CHAVE,
+    SESSAO_SELECIONADA_CHAVE: SESSAO_SELECIONADA_CHAVE,
+    lerTextoArmazenado: lerTextoArmazenado,
+    salvarTextoArmazenado: salvarTextoArmazenado,
+    serializarRascunhoTranscricao: serializarRascunhoTranscricao,
+    parseRascunhoTranscricao: parseRascunhoTranscricao,
+    salvarRascunhoTranscricaoEm: salvarRascunhoTranscricaoEm,
+    lerAutoplayEm: lerAutoplayEm,
+    salvarAutoplayEm: salvarAutoplayEm,
+    lerSessaoSelecionadaEm: lerSessaoSelecionadaEm,
   };
 }

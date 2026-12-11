@@ -2,7 +2,7 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Plano — Tutora de inglês</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
@@ -21,8 +21,9 @@
 
   <section class="cartao" aria-labelledby="titulo-nivel">
     <h2 id="titulo-nivel">Nível atual</h2>
-    <p>Nível: <strong id="nivel-atual">—</strong></p>
+    <p>Nível: <strong id="nivel-atual">Carregando...</strong></p>
     <p id="plano-erro" class="erro" role="alert"></p>
+    <button type="button" id="plano-retry-btn" class="secundario oculto">Tentar de novo</button>
     <div class="linha-acoes">
       <button type="button" id="btn-refazer-placement">Refazer teste de nível</button>
       <label for="select-nivel">Mudar nível manualmente:
@@ -48,7 +49,7 @@
 
   <section class="cartao" aria-labelledby="titulo-trilha">
     <h2 id="titulo-trilha">Trilha de unidades</h2>
-    <ul id="trilha-unidades" class="trilha"></ul>
+    <ul id="trilha-unidades" class="trilha"><li class="vazio">Carregando...</li></ul>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-vocab-hoje">
@@ -75,13 +76,14 @@
 
   <section class="cartao" aria-labelledby="titulo-progresso-plano">
     <h2 id="titulo-progresso-plano">Progresso</h2>
-    <dl class="progresso-lista" id="progresso-lista">
-      <dt>Nível</dt><dd data-campo="nivel">—</dd>
-      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">—</dd>
-      <dt>Correções recebidas</dt><dd data-campo="correcoes">—</dd>
-      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">—</dd>
-      <dt>Unidades concluídas</dt><dd data-campo="unidades">—</dd>
+    <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
+      <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
+      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">Carregando...</dd>
+      <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
+      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
+      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
     </dl>
+    <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
   </section>
 </main>
 <script src="/static/app.js"></script>
