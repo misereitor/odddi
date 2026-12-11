@@ -252,8 +252,10 @@ def test_full_flags_routes_to_mock_and_logs(logged_client, fake_engine, mock_url
     resp = _post_stt(logged_client, params={"lang": "en", "provider": "api"})
     assert resp.status_code == 200, resp.text
     body = resp.json()
-    # Mesmo formato de resposta do provider local (Todo 6).
-    assert set(body) == {"transcript", "lang_detected", "confidence", "needs_confirmation"}
+    # Mesmo formato de resposta do provider local (Todo 6) + campo aditivo
+    # `device` do Todo 10 (contrato antigo intacto, chave nova permitida).
+    assert set(body) == {"transcript", "lang_detected", "confidence", "needs_confirmation", "device"}
+    assert body["device"] == "api"
     assert body["transcript"] == "Hello from the API mock."
     assert body["lang_detected"] == "en"
     assert body["confidence"] == pytest.approx(0.9, abs=1e-6)

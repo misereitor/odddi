@@ -64,3 +64,26 @@
 - Chat 502 na 1a chamada com Ollama frio e o timeout de 60s do tutor no
   cold-load do gemma4 (pre-existente Todo 4): p/ QA de chat, aquecer o
   modelo antes ou aceitar ~21s quente. TTS nao participa disso.
+
+## Todo 9 (frontend PT-BR, 2026-12-11, worktree ingles-ia-local-wave4)
+- Guarda de pagina protegida NO SERVIDOR: / /plano /progresso sem cookie -> 302 /login em app/main.py (get_current_user). Cliente via /api/auth/me e so reforco. Teste com follow_redirects=False p/ assertar o redirect de verdade.
+- STT nunca auto-envia: funcoes puras exportadas no app.js (sttNeedsConfirmation/canSendTranscript) decidem o bloqueio; needs_confirmation desabilita o botao de enviar a transcricao ate o clique "Confirmo o texto acima" (editar o texto nao confirma). Provado com node require() do app.js (guarda `typeof document` + module.exports).
+- /api/progress real (Todo 5) usa streak_dias/total_correcoes/vocab_dominio/unidades_concluidas; a UI aceita tambem os aliases curtos (streak/correcoes/dominio/unidades) via pickProgress.
+- Nao ha GET das tarefas do placement: o JS embute enunciados/opcoes SEM respostas (PLACEMENT_TASKS) e o servidor pontua. Se curriculum.json mudar, atualizar os dois.
+- Seletor "API (teste)" do STT so aparece com provider_api_available=true de /api/stt/config (no compose padrao: false, oculto).
+- E2E real 3100 com gemma4:12b aquecido: chat 56s, correction real, TTS en/pt wav RIFF dos dois lados; a frio a 1a chamada estoura os 60s do tutor (pre-existente). test_tampered_token_401 PASSOU neste ambiente (solo e na suite de 67), divergindo do brief — registrado no evidence sem tocar auth.py.
+
+## Todo 10 (bench Docker vs nativo + runbook, 2026-12-11, worktree ingles-ia-local-wave4)
+- Docker llm nao publica porta: bench alcanca pelo IP da rede interna (`docker inspect` via `docker compose ps -q llm`) — host roteia p/ bridge sem port-publish. Alternar nativo/docker exige descarregar o OUTRO lado via API keep_alive=0 a cada rep (2 modelos de 8.6GB nao co-residem p/ comparar) + warmup descartado por rep; tempo de carga do warmup vai p/ o JSON, nao p/ o TTFT.
+- 1o load do llm do container apos down/up = 68.4s de warmup e rep0 TTFT 5444ms (blob 7.3GB frio do bind :ro), contra ~4.5s/113ms nas reps seguintes e no host. Mediana de 3 absorve, mas o OUTLIER deve ficar nos runs crus do JSON (foi o caso: docker TTFT [5444,113,113], mediana 113.1ms).
+- /api/stt nao retornava device (so log "STT: transcrito device=..."): build_response ganhou campo aditivo `device` no Todo 10 p/ o bench provar cuda sem parsear log; fake de teste sem device -> null, contrato antigo intacto.
+- Co-residencia real: gemma4:12b no compose (8551MiB) + whisper large-v3-turbo CUDA = 10759MiB total (RTX 3060 12288MiB), transcript exato em 2532ms, status cuda-ok. Margem ~1.5GiB — fallback cpu/int8 do Todo 6 continua necessario como rede de seguranca.
+- Sem .env, `docker compose up` sobe SO o app (profile ollama inativo); runbook comeca com cp .env.example .env. Restore testado: stop app + `docker run --rm -i -v ingles-ia-local_dados_db:/data/db ingles-ia-local-app sh -c 'cat > /data/db/app.db'` restaura sem tocar o llm.
+- Bench final: nativo 38.31 tok/s / 112.1ms vs docker 39.20 tok/s / 113.1ms (perda -2.31%, TTFT +0.92%) — contingencia host-gateway NAO necessaria, compose intacto. --simulate-slow (tok_s x0.5/TTFT x2 reportados, rotulado) sai EXIT=1: gate morde sem baixar limiar.
+
+## Todo 11 (hardening E2E + auditoria de nao-impacto, 2026-12-11, worktree ingles-ia-local-wave4)
+- Causa-raiz do flaky `test_tampered_token_401` CONFIRMADA por probe: container tem starlette 1.10.0 (host 0.52.1) e o TestClient do 1.x grava o cookie com domain `testserver.local`; `cookies.set` sem domain cria segunda cookie domain="" e o header duplicado resolve last-wins p/ a valida (200). Fix no harness: reusar o domain da cookie existente no set — verde nos 2 ambientes, assert 401 intacto, auth.py intocado. Log de aprendizado: pinar fastapi nao pina starlette; drift de major aceita isso silenciosamente.
+- Campo aditivo de resposta (Todo 10: `device` no STT) quebra asserts de conjunto-exato de chaves de todos antigos (Todo 7): ao adicionar campo, auditar TODOS os asserts `set(body) ==` do repo. Fix foi incluir a chave + assert do valor ("api"), nao afrouxar p/ subset.
+- `scripts/audit_prod.sh`: a comparacao antes/depois so prova algo se o "antes" for lido com a stack parada (ou o relatorio explicita antes==depois de pe). Parser de `ss -tln`: dados tem Local em parts[3] (o header e que parte "Local Address:Port" em 2 tokens) — ler parts[4] descarta tudo e produz igualdade trivial sobre None; conferir sempre os enderecos reais no JSON, nao so os booleanos.
+- Porta 8000 nao estava ouvindo no host em nenhum snapshot (None==None): o criterio do audit e IGUALDADE antes/depois por porta, nunca presenca — relatorio guarda as listas reais por porta.
+- Suite final: container 123 passed + 1 skipped (teste node do frontend; node nao existe na imagem slim, host roda: 124 passed). Persistencia provada por contagens SQL identicas (users 34/sessions 42/messages 31/vocab 14) apos down SEM -v + up. Degradacao live: llm parado via compose stop -> chat 502 PT amigavel, /health 200 llm=down, 0 Tracebacks nos logs; restart app revive.

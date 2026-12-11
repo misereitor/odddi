@@ -192,6 +192,15 @@ def test_allow_registration_zero_with_existing_user_403(client, monkeypatch):
     monkeypatch.setenv("ALLOW_REGISTRATION", "0")
     resp = _register(client, email="bia@example.com")
     assert resp.status_code == 403
+    # Todo 10: fechar registro NAO bloqueia login de usuario existente.
+    client.post("/api/auth/logout")
+    login = client.post(
+        "/api/auth/login",
+        json={"email": "ana@example.com", "senha": "senha-forte-1"},
+    )
+    assert login.status_code == 200, login.text
+    assert login.json()["email"] == "ana@example.com"
+    assert client.get("/api/auth/me").status_code == 200
 
 
 def test_allow_registration_zero_bootstrap_allowed(client, monkeypatch):
@@ -205,7 +214,16 @@ def test_tampered_token_401(client):
     token = client.cookies.get("session")
     tampered = ("A" if token[0] != "A" else "B") + token[1:]
     assert tampered != token
-    client.cookies.set("session", tampered)
+    # httpx 0.28: cookies.set SEM domain cria uma SEGUNDA cookie (domain="")
+    # ao lado da original (domain do TestClient — "testserver.local" no
+    # starlette 1.x do container, "testserver" no host); o header Cookie sai
+    # duplicado e o servidor usa a valida -> 200 espurio (provado no
+    # container do Todo 11: jar com 2 cookies "session"). Reaproveitar o
+    # domain da cookie existente faz o set SUBSTITUIR a mesma cookie.
+    existing = [ck for ck in client.cookies.jar if ck.name == "session"]
+    domain = existing[0].domain if existing else "testserver"
+    client.cookies.set("session", tampered, domain=domain)
+    assert client.cookies.get("session") == tampered
     assert client.get("/api/auth/me").status_code == 401
 
 
