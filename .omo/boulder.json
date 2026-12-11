@@ -9,10 +9,11 @@
       "session_ids": [
         "senpi:ses_d9a870a7bffeD8R48bVLjTK514"
       ],
-      "status": "active",
-      "worktree_path": "/opt/odddi-wt/ingles-ia-local-redesign7",
+      "status": "completed",
+      "worktree_path": null,
       "started_at": "2026-12-11T14:41:20.136490+00:00",
-      "current_wave": "redesign-R7"
+      "current_wave": "redesign-R7-landed",
+      "completed_at": "2026-12-11T23:05:29.404706+00:00"
     }
   }
 }
