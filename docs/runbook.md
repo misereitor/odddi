@@ -120,7 +120,24 @@ Nunca: parar containers de outros projetos, editar nginx, mexer nas
 portas da lista do topo, `docker compose down -v` neste projeto (apaga
 contas/vocabulario SQLite e a cache de voz nos volumes).
 
-## 6. Regressao de desempenho (Docker vs nativo)
+## 6. Auditoria de nao-impacto em producao (Todo 11)
+
+```bash
+docker compose down            # opcional: com a stack parada, o "antes" e o baseline puro
+./scripts/audit_prod.sh        # exit 0 = producao inalterada
+cat .omo/evidence/prod-audit.json
+```
+
+O script tira antes/depois de `ss -tln` (portas 3000/443/80/8000 identicas;
+3100 somente no bind esperado `${BIND_ADDR:-127.0.0.1}`), de
+`docker ps --format '{{.Names}} {{.Ports}}'` (containers alheios inalterados;
+so o app publica a porta do compose e o llm nao publica nenhuma), de
+`df -h /` (folga >= 25 GiB) e registra sha256 de `compose.yaml` + `docs/*.md`.
+Ele e read-only em producao: o unico efeito e o `docker compose up -d`
+deste projeto (idempotente). Exit != 0 se qualquer porta de producao mudar,
+se aparecer mapeamento alem do compose ou se o disco cair abaixo do gate.
+
+## 7. Regressao de desempenho (Docker vs nativo)
 
 ```bash
 docker compose up -d

@@ -214,7 +214,16 @@ def test_tampered_token_401(client):
     token = client.cookies.get("session")
     tampered = ("A" if token[0] != "A" else "B") + token[1:]
     assert tampered != token
-    client.cookies.set("session", tampered)
+    # httpx 0.28: cookies.set SEM domain cria uma SEGUNDA cookie (domain="")
+    # ao lado da original (domain do TestClient — "testserver.local" no
+    # starlette 1.x do container, "testserver" no host); o header Cookie sai
+    # duplicado e o servidor usa a valida -> 200 espurio (provado no
+    # container do Todo 11: jar com 2 cookies "session"). Reaproveitar o
+    # domain da cookie existente faz o set SUBSTITUIR a mesma cookie.
+    existing = [ck for ck in client.cookies.jar if ck.name == "session"]
+    domain = existing[0].domain if existing else "testserver"
+    client.cookies.set("session", tampered, domain=domain)
+    assert client.cookies.get("session") == tampered
     assert client.get("/api/auth/me").status_code == 401
 
 
