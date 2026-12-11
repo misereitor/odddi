@@ -28,3 +28,4 @@
 {"event":"redesign-R5-confirmed","verdict":"confirmed","confidence":"high","commit":"e7692fa","evidence":"185 passed; live probe 17/17 click+Enter feedback during speech, draft intact"}
 {"event":"redesign-complete","waves":"R1-R5 confirmed","final_review":"A APPROVE + B APPROVE","head":"main+merge R5"}
 {"event":"redesign-R6-goal","goal":"tutora PT-BR padrao (aprender), modos persistidos aprender/praticar/imersao aplicados ao prompt, override portugues imediato, copy coerente, audio segmentado PT/EN, aceite com modelo real","base":"bc10977"}
+{"event":"redesign-R6-confirmed","verdict":"confirmed","confidence":0.97,"commit":"835c59b","evidence":"203 passed; real-model acceptance 1-9 pass: PT opening/cafe/override/correction, mode switch+persist+reopen, STT pt auto + TTS pf_dora/af_heart headers"}
