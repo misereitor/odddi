@@ -1,0 +1,3680 @@
+{
+  "generated_at": "2026-12-11T15:23:10.671296+00:00",
+  "host": {
+    "gpu": "NVIDIA GeForce RTX 3060",
+    "ollama_version": "0.33.2",
+    "ollama_base_url": "http://127.0.0.1:11434",
+    "disk_free_gib_before": 93.50995635986328
+  },
+  "config": {
+    "num_ctx": 8192,
+    "candidates": [
+      "qwen2.5:14b",
+      "gemma4:12b",
+      "gemma4:e4b",
+      "ministral-3:14b",
+      "gemma3:12b"
+    ],
+    "timing_reps": 3,
+    "rubric_reps": 3,
+    "gen_timeout_s": 300,
+    "quick": false
+  },
+  "fixtures": {
+    "path": "tests/fixtures/tutor_cases.json",
+    "cases": 20,
+    "categories": [
+      "cognato_falso",
+      "ordem_pergunta",
+      "preposicao",
+      "tempo_verbal",
+      "vocabulario"
+    ]
+  },
+  "candidates": [
+    {
+      "model": "qwen2.5:14b",
+      "runtime": "ollama",
+      "source": "ollama-host",
+      "ttft_ms_median": 45.786142349243164,
+      "tok_s_median": 34.374794109306116,
+      "ttft_ms_runs": [
+        52.83761024475098,
+        45.786142349243164,
+        45.58229446411133
+      ],
+      "tok_s_runs": [
+        34.40883816871215,
+        34.374794109306116,
+        34.338841378876175
+      ],
+      "vram_mib": 10049,
+      "vram_base_before_mib": 9,
+      "rubric_score": 2.0,
+      "rubric_runs": [
+        {
+          "run": 0,
+          "score": 2,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ontem ele foi à escola."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eles estavam felizes ontem."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu vou te ligar amanhã."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu sou bom em inglês."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.2,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ele está casado com Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu dependo de você."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ela chegou em casa tarde da noite."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Onde você mora?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "O que você está fazendo?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Você gosta de café?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Por que ela não veio?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.25,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Tenho 30 anos."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fingi estar doente para não fazer o exame ontem."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.1176,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fui à biblioteca para comprar um livro."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Na verdade, eu trabalho em um banco."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Você pode emprestar sua caneta para mim?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu estou entediado na festa."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fiz uma foto da praia."
+            }
+          ]
+        },
+        {
+          "run": 1,
+          "score": 2,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ontem ele foi à escola."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu vou te ligar amanhã."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu sou bom em inglês."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.2,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ele está casado com Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu dependo de você."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ela chegou em casa tarde da noite."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Onde você mora?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "O que você está fazendo?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Você gosta de café?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Por que ela não veio?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.25,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Tenho 30 anos."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fiz meus testes ontem."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.1176,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fui à biblioteca para comprar um livro."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Na verdade, eu trabalho em um banco."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Posso emprestar sua caneta para você?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu estou entediado na festa."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fiz uma foto da praia."
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "score": 2,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ontem ele foi à escola."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu vou te ligar amanhã."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu sou bom em inglês."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.2,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ele está casado com Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu dependo de você."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Ela chegou em casa tarde da noite."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Onde você mora?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "O que você está fazendo?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Você gosta de café?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Por que ela não veio?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.25,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Tenho 30 anos."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fingi estar doente para não fazer o exame ontem."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.1176,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fui à biblioteca para comprar um livro."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Na verdade, eu trabalho em um banco."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Posso emprestar sua caneta para você?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu estou entediado na festa."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Eu fiz uma foto da praia."
+            }
+          ]
+        }
+      ],
+      "per_category_median": {
+        "cognato_falso": 0.0,
+        "ordem_pergunta": 0.0,
+        "preposicao": 0.0,
+        "tempo_verbal": 1.0,
+        "vocabulario": 1.0
+      },
+      "gen_timeout_s": 300,
+      "bench_seconds": 170.8,
+      "vram_base_after_mib": 9,
+      "quant": "Q4_K_M",
+      "eligible": false,
+      "eligibility": {
+        "rubric>=16": false,
+        ">=2/4 em cada categoria": false,
+        "vram<=9000MiB": false,
+        "ttft<=2000ms": true
+      }
+    },
+    {
+      "model": "gemma4:12b",
+      "runtime": "ollama",
+      "source": "ollama-host",
+      "ttft_ms_median": 108.3211898803711,
+      "tok_s_median": 38.03671589093162,
+      "ttft_ms_runs": [
+        120.28360366821289,
+        103.82843017578125,
+        108.3211898803711
+      ],
+      "tok_s_runs": [
+        37.945805009777445,
+        38.03671589093162,
+        38.096653113782324
+      ],
+      "vram_mib": 8601,
+      "vram_base_before_mib": 9,
+      "rubric_score": 16.0,
+      "rubric_runs": [
+        {
+          "run": 0,
+          "score": 16,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the bookstore to buy a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.8333,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work in a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am bored at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 1,
+          "score": 16,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the bookstore to buy a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.8333,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work in a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am bored at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "score": 16,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the bookstore to buy a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.8333,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work in a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am bored at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        }
+      ],
+      "per_category_median": {
+        "cognato_falso": 2.0,
+        "ordem_pergunta": 4.0,
+        "preposicao": 4.0,
+        "tempo_verbal": 3.0,
+        "vocabulario": 3.0
+      },
+      "gen_timeout_s": 300,
+      "bench_seconds": 163.9,
+      "vram_base_after_mib": 9,
+      "quant": "Q4_K_M",
+      "eligible": true,
+      "eligibility": {
+        "rubric>=16": true,
+        ">=2/4 em cada categoria": true,
+        "vram<=9000MiB": true,
+        "ttft<=2000ms": true
+      }
+    },
+    {
+      "model": "gemma4:e4b",
+      "runtime": "ollama",
+      "source": "ollama-host",
+      "ttft_ms_median": 41.156768798828125,
+      "tok_s_median": 74.9574385503026,
+      "ttft_ms_runs": [
+        46.59414291381836,
+        41.156768798828125,
+        40.250539779663086
+      ],
+      "tok_s_runs": [
+        74.86162136940365,
+        75.14969458855285,
+        74.9574385503026
+      ],
+      "vram_mib": 4455,
+      "vram_base_before_mib": 9,
+      "rubric_score": 11.0,
+      "rubric_runs": [
+        {
+          "run": 0,
+          "score": 11,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.7778,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the library to borrow a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work at a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 1,
+          "score": 11,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.7778,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the library to borrow a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work at a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "score": 11,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.7778,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the library to borrow a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work at a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        }
+      ],
+      "per_category_median": {
+        "cognato_falso": 1.0,
+        "ordem_pergunta": 3.0,
+        "preposicao": 2.0,
+        "tempo_verbal": 3.0,
+        "vocabulario": 2.0
+      },
+      "gen_timeout_s": 300,
+      "bench_seconds": 107.0,
+      "vram_base_after_mib": 9,
+      "quant": "Q4_K_M",
+      "eligible": false,
+      "eligibility": {
+        "rubric>=16": false,
+        ">=2/4 em cada categoria": false,
+        "vram<=9000MiB": true,
+        "ttft<=2000ms": true
+      }
+    },
+    {
+      "model": "ministral-3:14b",
+      "runtime": "ollama",
+      "source": "ollama-host",
+      "ttft_ms_median": 37.02068328857422,
+      "tok_s_median": 35.68738692573114,
+      "ttft_ms_runs": [
+        57.183027267456055,
+        37.02068328857422,
+        35.36272048950195
+      ],
+      "tok_s_runs": [
+        35.68738692573114,
+        35.661121198737135,
+        35.77846891130058
+      ],
+      "vram_mib": 10009,
+      "vram_base_before_mib": 9,
+      "rubric_score": 1.0,
+      "rubric_runs": [
+        {
+          "run": 0,
+          "score": 1,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 1,
+          "score": 1,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "score": 1,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "reason": "json_invalido",
+              "similarity": 0.0,
+              "keywords_ok": false,
+              "explanation_pt_ok": false
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        }
+      ],
+      "per_category_median": {
+        "cognato_falso": 0.0,
+        "ordem_pergunta": 0.0,
+        "preposicao": 0.0,
+        "tempo_verbal": 0.0,
+        "vocabulario": 1.0
+      },
+      "gen_timeout_s": 300,
+      "bench_seconds": 264.9,
+      "vram_base_after_mib": 9,
+      "quant": "Q4_K_M",
+      "eligible": false,
+      "eligibility": {
+        "rubric>=16": false,
+        ">=2/4 em cada categoria": false,
+        "vram<=9000MiB": false,
+        "ttft<=2000ms": true
+      }
+    },
+    {
+      "model": "gemma3:12b",
+      "runtime": "ollama",
+      "source": "ollama-host",
+      "ttft_ms_median": 107.72871971130371,
+      "tok_s_median": 38.831003761660746,
+      "ttft_ms_runs": [
+        117.74826049804688,
+        101.84836387634277,
+        107.72871971130371
+      ],
+      "tok_s_runs": [
+        38.831003761660746,
+        38.845511401157594,
+        38.80274021491281
+      ],
+      "vram_mib": 9265,
+      "vram_base_before_mib": 9,
+      "rubric_score": 14.0,
+      "rubric_runs": [
+        {
+          "run": 0,
+          "score": 14,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.7778,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the library to borrow a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work at a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Can you lend me your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.7692,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I am being boring at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 1,
+          "score": 14,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.7778,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the library to borrow a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work at a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Can you lend me your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.7692,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I am being boring at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "score": 14,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.7778,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the library to borrow a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work at a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Can you lend me your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.7692,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I am being boring at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        }
+      ],
+      "per_category_median": {
+        "cognato_falso": 1.0,
+        "ordem_pergunta": 4.0,
+        "preposicao": 3.0,
+        "tempo_verbal": 3.0,
+        "vocabulario": 3.0
+      },
+      "gen_timeout_s": 300,
+      "bench_seconds": 179.4,
+      "vram_base_after_mib": 9,
+      "quant": "Q4_K_M",
+      "eligible": false,
+      "eligibility": {
+        "rubric>=16": false,
+        ">=2/4 em cada categoria": false,
+        "vram<=9000MiB": false,
+        "ttft<=2000ms": true
+      }
+    }
+  ],
+  "winner": {
+    "model": "gemma4:12b",
+    "tok_s_median": 38.03671589093162,
+    "ttft_ms_median": 108.3211898803711,
+    "vram_mib": 8601,
+    "rubric_score": 16.0,
+    "eligibility": {
+      "rubric>=16": true,
+      ">=2/4 em cada categoria": true,
+      "vram<=9000MiB": true,
+      "ttft<=2000ms": true
+    }
+  },
+  "llama_cpp": {
+    "docker_run": {
+      "ttft_ms_median": 92.61441230773926,
+      "tok_s_median": 37.85919807075241,
+      "ttft_ms_runs": [
+        100.3561019897461,
+        92.61441230773926,
+        70.01948356628418
+      ],
+      "tok_s_runs": [
+        37.91761242095132,
+        37.85919807075241,
+        37.85751241857361
+      ],
+      "vram_mib": 8185,
+      "rubric_score": 16.0,
+      "rubric_runs": [
+        {
+          "run": 0,
+          "score": 16,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the bookstore to buy a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.8333,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work in a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am bored at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 1,
+          "score": 16,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the bookstore to buy a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.8333,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work in a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am bored at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        },
+        {
+          "run": 2,
+          "score": 16,
+          "cases": [
+            {
+              "id": "tv1",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Yesterday he went to school."
+            },
+            {
+              "id": "tv2",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She doesn't like coffee."
+            },
+            {
+              "id": "tv3",
+              "category": "tempo_verbal",
+              "pass": false,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": false,
+              "corrected": "They were happy yesterday."
+            },
+            {
+              "id": "tv4",
+              "category": "tempo_verbal",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I will call you tomorrow."
+            },
+            {
+              "id": "pp1",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am good at English."
+            },
+            {
+              "id": "pp2",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "He is married to Ana."
+            },
+            {
+              "id": "pp3",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I depend on you."
+            },
+            {
+              "id": "pp4",
+              "category": "preposicao",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She arrived home late."
+            },
+            {
+              "id": "op1",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Where do you live?"
+            },
+            {
+              "id": "op2",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "What are you doing?"
+            },
+            {
+              "id": "op3",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Do you like coffee?"
+            },
+            {
+              "id": "op4",
+              "category": "ordem_pergunta",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "Why didn't she come?"
+            },
+            {
+              "id": "cf1",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am 30 years old."
+            },
+            {
+              "id": "cf2",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.6667,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "I took my exam yesterday."
+            },
+            {
+              "id": "cf3",
+              "category": "cognato_falso",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I went to the bookstore to buy a book."
+            },
+            {
+              "id": "cf4",
+              "category": "cognato_falso",
+              "pass": false,
+              "similarity": 0.8333,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Actually, I work in a bank."
+            },
+            {
+              "id": "vc1",
+              "category": "vocabulario",
+              "pass": false,
+              "similarity": 0.5455,
+              "keywords_ok": false,
+              "explanation_pt_ok": true,
+              "corrected": "Can I borrow your pen?"
+            },
+            {
+              "id": "vc2",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "She has a lot of furniture in the house."
+            },
+            {
+              "id": "vc3",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I am bored at the party."
+            },
+            {
+              "id": "vc4",
+              "category": "vocabulario",
+              "pass": true,
+              "similarity": 1.0,
+              "keywords_ok": true,
+              "explanation_pt_ok": true,
+              "corrected": "I took a photo of the beach."
+            }
+          ]
+        }
+      ],
+      "image": "ghcr.io/ggml-org/llama.cpp:server-cuda",
+      "image_digest": "sha256:5bb779a449a18d8f4333e9814e887746342fe555c528f5eabc92b2093e32673a",
+      "source": "docker-run",
+      "docker_run_args": "docker run --gpus all -p 127.0.0.1:18080:8080 ghcr.io/ggml-org/llama.cpp:server-cuda -m <GGUF> -c 8192 -fa on --cache-type-k q8_0 --cache-type-v q8_0 -ngl 99 --mmproj <projector> (retr.",
+      "mmproj_used": false
+    },
+    "native_deviation": {
+      "attempted": true,
+      "available": false,
+      "source": "native",
+      "binary": "/opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/llama-server",
+      "binary_sha256": "d45a47b24d10ce26808e3251bb7cff0b6dae4270e5c47ec885e6fca09f715010",
+      "release_sha256sums": [
+        "ae71fc04fd352174d58f64280ffec8fef0b082e78abab54cf32b711581878699  cudart-llama-b13171-bin-ubuntu-cuda-12.8-x64.tar.gz",
+        "cf3216ad10c759152cefae78fd99ed06c3463a0fbe0ca90d03acf237cf666742  llama-b13171-bin-ubuntu-cuda-12.8-x64.tar.gz"
+      ],
+      "version_probe_stderr": [
+        "/opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/llama-server: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by /opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/libllama-server-impl.so)",
+        "/opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/llama-server: /lib/x86_64-linux-gnu/libstdc++.so.6: version `GLIBCXX_3.4.32' not found (required by /opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/libllama-server-impl.so)",
+        "/opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/llama-server: /lib/x86_64-linux-gnu/libm.so.6: version `GLIBC_2.38' not found (required by /opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/libllama-common.so.1)",
+        "/opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/llama-server: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by /opt/odddi-wt/ingles-ia-local-wave1/bin/llama/llama-b13171/libllama-common.so.1)"
+      ],
+      "host_glibc": [
+        "ldd (Ubuntu GLIBC 2.35-0ubuntu3.13) 2.35"
+      ],
+      "reason": "binario oficial linux-x64 CUDA (release b13171, ubuntu) INCOMPATIVEL com o host: exige GLIBC_2.38/GLIBCXX_3.4.32, host tem GLIBC 2.35 (Ubuntu 22.04); ver version_probe_stderr"
+    }
+  },
+  "runtime_decision_": {
+    "rule": "llama.cpp default somente se tok/s>=15% > Ollama E TTFT nao pior que +10% (mesmo modelo/quant)",
+    "per_runtime": {
+      "ollama": {
+        "tok_s_median": 38.03671589093162,
+        "ttft_ms_median": 108.3211898803711,
+        "source": "ollama-host"
+      },
+      "docker_run": {
+        "source": "docker-run",
+        "tok_s_median": 37.85919807075241,
+        "ttft_ms_median": 92.61441230773926,
+        "tok_s_gain_pct_vs_ollama": -0.46670122806665715,
+        "ttft_worse_pct_vs_ollama": -14.500189288890065,
+        "qualifies_as_default": false
+      },
+      "default": "ollama"
+    },
+    "default": "ollama"
+  },
+  "gguf_resolution": {
+    "models_dir": "/usr/share/ollama/.ollama/models",
+    "derivation": "systemctl show ollama User=ollama home=/usr/share/ollama -> $HOME/.ollama/models",
+    "model_blob": {
+      "digest": "sha256:1278394b693672ac2799eadc9a83fd98259a6a88a40acfb1dcaa6c6fc895a606",
+      "path": "/usr/share/ollama/.ollama/models/blobs/sha256-1278394b693672ac2799eadc9a83fd98259a6a88a40acfb1dcaa6c6fc895a606",
+      "size_bytes": 7381382048,
+      "exists": true
+    },
+    "projector_blob": {
+      "digest": "sha256:675ad6e68101ca9413ec806855c452362f0213f2dfc5800996b086fdb8119842",
+      "path": "/usr/share/ollama/.ollama/models/blobs/sha256-675ad6e68101ca9413ec806855c452362f0213f2dfc5800996b086fdb8119842",
+      "size_bytes": 175115584,
+      "exists": true
+    },
+    "manifest": "/usr/share/ollama/.ollama/models/manifests/registry.ollama.ai/library/gemma4/12b"
+  }
+}
