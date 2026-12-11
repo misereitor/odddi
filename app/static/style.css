@@ -269,6 +269,52 @@ body:has(> main.pagina-chat) .nav-inferior { position: static; flex: 0 0 auto; }
 .explicacoes-metricas li { margin: 4px 0; }
 label.campo-incompleto { background: transparent; }
 
+/* R7: conversa por voz continua — avatar central atrelado ao estado
+ * real (nao so cor: o rotulo de texto esta sempre visivel). */
+button:focus-visible, a:focus-visible, summary:focus-visible,
+select:focus-visible, textarea:focus-visible, input:focus-visible {
+  outline: 3px solid #1f3a5f; outline-offset: 2px;
+}
+summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 600; }
+.voz-centro { text-align: center; margin: 10px 0; }
+.voz-avatar {
+  position: relative; width: 112px; height: 112px; margin: 0 auto 8px;
+  border-radius: 50%; background: #2b5aa6; color: #fff;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-size: 2.4rem; font-weight: 700;
+}
+.voz-avatar .voz-barras { display: none; gap: 4px; align-items: flex-end; height: 18px; margin-top: 4px; }
+.voz-avatar .voz-barras i {
+  display: block; width: 6px; height: 8px; background: #fff; border-radius: 3px;
+}
+.voz-avatar.estado-falando .voz-barras { display: flex; }
+.voz-avatar.estado-falando .voz-barras i { animation: barra-voz .7s ease-in-out infinite alternate; }
+.voz-avatar.estado-falando .voz-barras i:nth-child(2) { animation-delay: .18s; }
+.voz-avatar.estado-falando .voz-barras i:nth-child(3) { animation-delay: .36s; }
+@keyframes barra-voz { from { height: 6px; } to { height: 18px; } }
+.voz-avatar.estado-ouvindo, .voz-avatar.estado-pode-falar {
+  animation: pulso-voz 1.6s ease-in-out infinite;
+}
+@keyframes pulso-voz {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(43, 90, 166, .45); }
+  50% { box-shadow: 0 0 0 18px rgba(43, 90, 166, 0); }
+}
+.voz-avatar.estado-pensando::after {
+  content: ""; position: absolute; inset: -8px; border-radius: 50%;
+  border: 4px solid #dbeafe; border-top-color: #2b5aa6;
+  animation: giro-voz 1s linear infinite;
+}
+@keyframes giro-voz { to { transform: rotate(360deg); } }
+.voz-estado { font-weight: 700; font-size: 1.1rem; margin: 4px 0; }
+.voz-acoes { justify-content: center; }
+.voz-acoes button { min-height: 48px; flex: 1 1 auto; }
+#voz-ajustes { margin: 10px 0; }
+#voz-ajustes label { flex: 1 1 180px; }
+.voz-historico { margin: 8px 0; padding-left: 22px; max-height: 120px; overflow-y: auto; }
+.voz-historico li { margin-bottom: 4px; overflow-wrap: anywhere; }
+#voz-transcricao-atual { text-align: left; margin: 8px auto; max-width: 560px; }
+#btn-voz-iniciar { min-height: 56px; font-size: 1.08rem; flex: 1 1 220px; }
+
 @media (max-width: 560px) {
   main { padding: 10px; }
   .balao { max-width: 95%; }

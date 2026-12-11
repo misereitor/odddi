@@ -16,6 +16,9 @@ na LAN. Migrations versionadas via PRAGMA user_version:
   v8 (R6): user_prefs ganha conversation_mode TEXT NOT NULL DEFAULT
     'aprender' (modo de conversa padrao: aprender|praticar|imersao).
     Usuarios existentes nascem em 'aprender' pela migracao.
+  v9 (R7): messages ganha client_turn_id TEXT NULL + indice unico
+    parcial (session_id, client_turn_id) WHERE NOT NULL — dedupe de
+    turno reenviado pela conversa por voz continua.
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -46,7 +49,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 8
+SCHEMA_USER_VERSION = 9
 
 
 def db_path() -> str:
@@ -111,6 +114,7 @@ _V3_TABLES_DDL = [
         text_en TEXT NOT NULL,
         text_pt_explicacao TEXT,
         correction_json TEXT,
+        client_turn_id TEXT,
         criado_em TEXT NOT NULL
     )
     """,
@@ -229,6 +233,17 @@ _V8_USER_PREFS_COLUMNS = [
     ),
 ]
 
+# R7 (v9): dedupe de turno do cliente (conversa continua). Coluna NULL
+# em linhas legadas; o indice unico parcial so vale p/ turnos marcados.
+_V9_MESSAGES_COLUMNS = [
+    ("client_turn_id", "ALTER TABLE messages ADD COLUMN client_turn_id TEXT"),
+]
+_V9_INDEXES_DDL = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_turn"
+    " ON messages (session_id, client_turn_id)"
+    " WHERE client_turn_id IS NOT NULL",
+]
+
 _V6_USER_LEARNING_COLUMNS = [
     ("level_source", "ALTER TABLE user_learning ADD COLUMN level_source TEXT"),
     (
@@ -272,6 +287,8 @@ def init_db() -> None:
       dados v6 ficam intactos (vozes NULL = padrao do servidor).
     - v8 (R6): ALTER user_prefs (conversation_mode NOT NULL DEFAULT
       'aprender') SO se faltar; dados v7 intactos, todos em aprender.
+    - v9 (R7): ALTER messages (client_turn_id) SO se faltar + indice
+      unico parcial (session_id, client_turn_id); legados ficam NULL.
     users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
@@ -325,6 +342,14 @@ def init_db() -> None:
         for nome_coluna, ddl_alter in _V8_USER_PREFS_COLUMNS:
             if nome_coluna not in colunas_prefs:
                 conn.execute(ddl_alter)
+        colunas_msgs = {
+            r["name"] for r in conn.execute("PRAGMA table_info(messages)")
+        }
+        for nome_coluna, ddl_alter in _V9_MESSAGES_COLUMNS:
+            if nome_coluna not in colunas_msgs:
+                conn.execute(ddl_alter)
+        for ddl in _V9_INDEXES_DDL:
+            conn.execute(ddl)
         if current <= SCHEMA_USER_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
 
@@ -403,7 +428,7 @@ def delete_expired_sessions(now_iso: str) -> None:
 _LEARNING_SESSION_COLS = "id, user_id, titulo, criado_em, atualizado_em"
 _MESSAGE_COLS = (
     "id, session_id, user_id, role, text_en, text_pt_explicacao,"
-    " correction_json, criado_em"
+    " correction_json, client_turn_id, criado_em"
 )
 _VOCAB_COLS = (
     "id, user_id, en, pt, example_en, ease, repetitions, interval_days,"
@@ -476,11 +501,13 @@ def list_sessions(user_id: int):
         ).fetchall()
 
 
-def add_message(session_id, user_id, role, text_en, correction=None, text_pt_explicacao=None):
+def add_message(session_id, user_id, role, text_en, correction=None, text_pt_explicacao=None, client_turn_id=None):
     """Insere mensagem na learning_session do user e toca atualizado_em.
 
     correction: dict (serializado em correction_json) ou str ja-JSON ou
     None. LookupError se a sessao nao e do user (router -> 404).
+    client_turn_id (R7): id do turno no cliente, so na msg do aluno;
+    o indice unico parcial barra duplicado na mesma sessao.
     """
     if correction is None or isinstance(correction, str):
         correction_json = correction
@@ -496,9 +523,9 @@ def add_message(session_id, user_id, role, text_en, correction=None, text_pt_exp
             raise LookupError("sessao nao encontrada para este usuario")
         cur = conn.execute(
             "INSERT INTO messages (session_id, user_id, role, text_en,"
-            " text_pt_explicacao, correction_json, criado_em)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (session_id, user_id, role, text_en, text_pt_explicacao, correction_json, now),
+            " text_pt_explicacao, correction_json, client_turn_id, criado_em)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (session_id, user_id, role, text_en, text_pt_explicacao, correction_json, client_turn_id, now),
         )
         conn.execute(
             "UPDATE learning_sessions SET atualizado_em = ?"
@@ -509,6 +536,33 @@ def add_message(session_id, user_id, role, text_en, correction=None, text_pt_exp
             f"SELECT {_MESSAGE_COLS} FROM messages WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
+
+
+def find_turn_by_client_id(user_id: int, session_id: int, client_turn_id: str):
+    """R7 dedupe: (msg do aluno, msg seguinte da tutora) do turno, ou
+    None. Filtra user_id+session_id (anti-enumeracao alem do 404 da
+    rota); tolera banco pre-v9 sem a coluna devolvendo None."""
+    if not client_turn_id:
+        return None
+    with get_connection() as conn:
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
+        if "client_turn_id" not in cols:
+            return None
+        user_row = conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages"
+            " WHERE session_id = ? AND user_id = ? AND role = 'user'"
+            " AND client_turn_id = ? ORDER BY id ASC LIMIT 1",
+            (session_id, user_id, client_turn_id),
+        ).fetchone()
+        if user_row is None:
+            return None
+        assistant_row = conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages"
+            " WHERE session_id = ? AND user_id = ? AND role = 'assistant'"
+            " AND id > ? ORDER BY id ASC LIMIT 1",
+            (session_id, user_id, user_row["id"]),
+        ).fetchone()
+        return (user_row, assistant_row)
 
 
 def list_messages(user_id: int, session_id: int):

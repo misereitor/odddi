@@ -296,7 +296,7 @@ def test_init_db_idempotent_preserves_data_version5(client, db_file):
     assert len(client.get("/api/vocab/due").json()) == 1
     conn = sqlite3.connect(str(db_file))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
     finally:
         conn.close()
 
@@ -337,7 +337,7 @@ def test_migration_v2_to_v3_drops_old_tables_keeps_users(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     try:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
         assert {"learning_sessions", "messages", "vocab", "attempts", "users", "sessions", "user_learning", "api_usage"} <= tables
         assert not ({"conversations", "corrections", "vocab_items"} & tables)
@@ -461,7 +461,7 @@ def test_migration_v5_to_v6_preserves_data_idempotent(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
         row = conn.execute(
             "SELECT nivel, meta_dia_min, level_source, placement_taken_at"
             " FROM user_learning WHERE user_id = 1"

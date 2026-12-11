@@ -773,6 +773,10 @@ class ChatRequest(BaseModel):
     # R6 (aditivo): modo de conversa deste turno. Se vier e diferir do
     # salvo, persiste em user_prefs (troca no meio da conversa pela UI).
     conversation_mode: str | None = None
+    # R7 (aditivo): id do turno no cliente (conversa continua). Reenvio
+    # do MESMO turno (retry apos resposta perdida) devolve o desfecho
+    # salvo SEM chamar o LLM de novo — ver _payload_deduplicado.
+    client_turn_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("message_en", mode="before")
     @classmethod
@@ -812,6 +816,18 @@ class ChatRequest(BaseModel):
             raise ValueError(
                 "conversation_mode deve ser 'aprender', 'praticar' ou 'imersao'"
             )
+        return texto
+
+    @field_validator("client_turn_id", mode="before")
+    @classmethod
+    def check_client_turn_id(cls, v):
+        if v is None:
+            return None
+        texto = str(v).strip()
+        if not texto:
+            return None
+        if len(texto) > 64:
+            raise ValueError("client_turn_id deve ter no máximo 64 caracteres")
         return texto
 
     @field_validator("scenario", mode="before")
@@ -1064,6 +1080,83 @@ def _build_chat_messages(
     return messages
 
 
+def _payload_deduplicado(user_id, session_id, par) -> dict:
+    """R7: reconstroi o payload do turno a partir das linhas salvas
+    (aluno + tutora seguinte), sem nova chamada ao LLM. reply_pt/
+    phrase_en/main_lang/repeat_en voltam dos metadados embutidos
+    (correction_json com correcao; JSON em text_pt_explicacao sem),
+    espelhando _texto_historico_tutora. new_vocab nao e persistido
+    por mensagem: o reenvio devolve [] (o turno original ja o gravou).
+    """
+    user_row, assistant_row = par
+    d = dict(assistant_row)
+    meta = {}
+    bruto_corr = d.get("correction_json")
+    corr = None
+    if bruto_corr:
+        try:
+            corr = json.loads(bruto_corr) if isinstance(bruto_corr, str) else bruto_corr
+        except (TypeError, ValueError):
+            corr = None
+    if isinstance(corr, dict):
+        meta = corr
+    if not meta.get("main_lang"):
+        bruto_pt = d.get("text_pt_explicacao")
+        if bruto_pt:
+            try:
+                parsed_pt = json.loads(bruto_pt)
+            except (TypeError, ValueError):
+                parsed_pt = None
+            if isinstance(parsed_pt, dict):
+                meta = parsed_pt
+    correction = None
+    if isinstance(corr, dict) and (corr.get("corrected") or corr.get("explanation_pt")):
+        correction = {
+            "original": corr.get("original"),
+            "corrected": corr.get("corrected"),
+            "explanation_pt": corr.get("explanation_pt"),
+        }
+    reply_pt = meta.get("reply_pt") if isinstance(meta.get("reply_pt"), str) else None
+    phrase_en = meta.get("phrase_en") if isinstance(meta.get("phrase_en"), dict) else None
+    repeat_en = meta.get("repeat_en") if isinstance(meta.get("repeat_en"), str) else None
+    if correction is None:
+        # Texto legado em text_pt_explicacao (sem metadados): vira
+        # correcao so-historico como renderizarHistorico fazia; aqui
+        # o desfecho devolvido no reenvio mantem correction limpo.
+        repeat_en = None
+    main_lang = meta.get("main_lang") if meta.get("main_lang") in ("pt", "en") else None
+    texto_en = d.get("text_en") or ""
+    if main_lang == "pt" and reply_pt:
+        main_text = reply_pt
+        reply_en = None if texto_en == reply_pt else texto_en
+    elif main_lang == "en":
+        main_text = texto_en
+        reply_en = texto_en
+    elif reply_pt:
+        main_lang, main_text = "pt", reply_pt
+        reply_en = None if texto_en == reply_pt else texto_en
+    else:
+        main_lang = "en"
+        main_text = texto_en
+        reply_en = texto_en
+    _, _, modo_salvo = _user_prefs_tutor(user_id)
+    return {
+        "session_id": session_id,
+        "reply_en": reply_en,
+        "reply_pt": reply_pt,
+        "phrase_en": phrase_en,
+        "correction": correction,
+        "repeat_en": repeat_en,
+        "new_vocab": [],
+        "conversation_mode": modo_salvo,
+        "main_lang": main_lang,
+        "main_text": main_text,
+        "user_message_id": user_row["id"],
+        "assistant_message_id": assistant_row["id"],
+        "deduplicated": True,
+    }
+
+
 def _process_chat(user_id: int, payload: ChatRequest) -> dict:
     """Chat completo (vale p/ JSON e SSE): valida, chama o LLM, salva
     aluno+tutora, grava new_vocab e devolve o payload final unico."""
@@ -1075,6 +1168,16 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         if session is None:
             _not_found()
         session_id = session["id"]
+
+    # R7 dedupe: mesmo client_turn_id ja salvo NESTA sessao devolve o
+    # desfecho armazenado, sem LLM e sem mensagens novas. So com
+    # session_id (a chave e (session_id, client_turn_id)); sem ele o
+    # fluxo segue o normal (1o turno: o cliente guarda o session_id
+    # da 1a resposta e so entao retries deduplicam no servidor).
+    if session_id is not None and payload.client_turn_id and not payload.opening:
+        par = db.find_turn_by_client_id(user_id, session_id, payload.client_turn_id)
+        if par is not None and par[1] is not None:
+            return _payload_deduplicado(user_id, session_id, par)
 
     unit = None
     if payload.lesson_unit_id is not None:
@@ -1218,8 +1321,12 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         )
     user_row = None
     if not payload.opening:
+        # R7: grava o client_turn_id junto da fala do aluno (turnos
+        # normais e retries da continua); abertura nao tem fala do
+        # aluno salva, portanto nao carrega turno.
         user_row = db.add_message(
-            session_id, user_id, "user", payload.message_en
+            session_id, user_id, "user", payload.message_en,
+            client_turn_id=payload.client_turn_id,
         )
     assistant_row = db.add_message(
         session_id,

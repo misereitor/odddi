@@ -152,7 +152,7 @@ def test_migration_v7_to_v8_default_aprender_idempotent(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
         row = conn.execute(
             "SELECT display_name, voice_en, voice_pt, conversation_mode"
             " FROM user_prefs WHERE user_id = 1"

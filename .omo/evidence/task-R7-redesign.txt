@@ -1,0 +1,117 @@
+Redesign R7 — executor evidence (worktree ingles-ia-local-redesign7, base main 720712b)
+
+ARQUITETURA (decisao vinculante cumprida): pipeline POR TURNOS no cliente,
+sem streaming/WebSocket: MediaRecorder + AnalyserNode (VAD endpointing) ->
+POST /api/stt (lang=auto) -> POST /api/chat -> TTS (segmento principal R6) ->
+guarda anti-eco 500ms -> escuta volta sozinha. Manual intocado p/ comportamento:
+canSendTranscript/needs_confirmation seguem barrando no manual; o auto-envio
+da continua e a excecao explicita documentada em codigo ("Novo turno da
+conversa continua envia SEM a confirmacao manual").
+
+BACKEND (schema v9, minimo)
+- db.py: SCHEMA_USER_VERSION=9; messages.client_turn_id TEXT (DDL v3 + ALTER
+  so-se-faltar) + UNIQUE parcial idx_messages_client_turn (session_id,
+  client_turn_id) WHERE NOT NULL. _MESSAGE_COLS inclui a coluna.
+- db.add_message(client_turn_id=...) so na msg do aluno (turno normal;
+  abertura nao salva fala do aluno). db.find_turn_by_client_id(user, sessao,
+  turn) -> (aluno, tutora seguinte) ou None (tolera pre-v9 sem coluna).
+- tutor.py: ChatRequest.client_turn_id str<=64 (validator + Field; >64 = 422).
+  Com session_id e turno ja salvo: _payload_deduplicado reconstroi reply_en/
+  reply_pt/phrase_en/correction/repeat_en/main_lang/main_text dos metadados
+  embutidos (correction_json ou JSON em text_pt_explicacao, espelhando
+  _texto_historico_tutora) + deduplicated:true, SEM chamar o LLM. new_vocab
+  nao e persistido por mensagem -> reenvio devolve [] (original ja gravou).
+  Sem session_id/turno novo/turno vazio: fluxo existente intacto. 1o turno
+  sem session_id continua dependendo do lock do cliente ate a 1a resposta
+  entregar o session_id (limitacao herdada declarada na spec).
+- Asserts antigos de user_version 8 -> 9 (test_learning x3, test_stt_api x2,
+  test_redesign3, test_redesign6).
+
+FRONTEND (app.js/conversa.html/style.css, sem deps/CDN)
+- Entrada: painel #voz-painel (acima do composer; composer virou <details>
+  #voz-ou-digite "ou digite", aberto no manual e recolhido na continua),
+  botao "Iniciar conversa por voz", preambulo "A Mia vai ouvir você...",
+  ajustes em <details> fechado: silencio 900/1400/2000 (default 1400) e
+  sensibilidade baixa/normal/alta, persistidos em inglesia.voiceConfig.v1.
+- Centro: avatar "M" (aria-label "Mia, sua tutora") com classes por estado
+  real (falando=barras animadas, ouvindo/pode-falar=pulso suave,
+  pensando=anel giratorio) + rotulo de texto sempre visivel (#voz-estado,
+  aria-live polite; o #estado-pill manual e espelhado).
+- VAD puro exportado (node): computeRMS, decideEndpoint, VadEndpointing
+  (feed(rms,now)->speech-start/speech-end/silence-reject), limiares/
+  normalizar/ler/salvar config. Valido: duracao >=400ms E pico >= limiar
+  alto da sensibilidade; blip/ruido -> silence-reject ("Não consegui ouvir",
+  sem STT/chat). Escuta parada 15s em "Pode falar" tambem avisa e resume.
+- Loop: speech-start -> MediaRecorder.start(250) -> endpoint -> "Entendendo
+  sua fala" -> STT auto -> transcript em #voz-transcricao-atual + compacto ->
+  vazio = "Não consegui ouvir" sem chat; senao chat AUTO com
+  client_turn_id=crypto.randomUUID (fallback) -> "Mia está pensando"
+  (dica com segundos + Cancelar via AbortController) -> bolha -> fala o
+  segmento principal (R6) -> guarda 500ms -> "Pode falar". Erros STT/chat:
+  [Tentar novamente] (mesmo blob/transcricao + MESMO turn_id) [Falar de novo];
+  transcricao nunca se perde. Turn lock impede envio duplicado no cliente.
+- Suspensa: VAD/recorder nao alimentam durante STT/chat/TTS (voz.suspended);
+  Interromper (botao unico btn-interromper-fala, movido p/ o painel de voz)
+  reusa token/abort do R5 -> volta a escutar sem simular interrupcao por voz.
+- Pausar/Encerrar/visibilitychange(hidden): getTracks().forEach(stop),
+  disconnect do analyser, recorder descartado; Pausado+"Escuta pausada —
+  toque em Retomar" (oculta) ou "Microfone desligado" (encerrar, historico
+  fica). Retomar reacquire getUserMedia. Abertura: sessao vazia -> opening
+  real (tema/cenario/unidade do pre-chat ou "Dia a dia"); com historico ->
+  fala local "Continuando nossa conversa. Pode falar." sem LLM.
+- Secundario: #voz-historico-compacto (ultimos turnos) + botao "ver conversa
+  completa" alternando #chat-messages. Botoes >=44px, :focus-visible.
+
+TESTES
+- Novo tests/test_redesign7.py (10): dedupe com contador do mock (LLM 1x,
+  deduplicated:true, ids iguais, msgs==2, client_turn_id gravado), turno
+  novo chama LLM, escopo por sessao, >64=422 sem LLM e 64 ok, sem turn_id
+  intacto, migracao v8->v9 idempotente (coluna NULL legada, indice parcial,
+  duplicado barra, NULL repetido passa), node VAD (silencio sem evento; gap
+  <silencio sem fim; gap>=silencio speech-end; blip reject; RMS baixo
+  reject; decideEndpoint), node config/persistencia/textos exatos do pill,
+  contratos estaticos HTML/CSS/JS, nota de privacidade.
+- Host: python3 -m pytest -q -> 213 passed (203 R6 + 10 novos).
+- Container (imagem rebuildada do worktree): 204 passed, 9 skipped (node).
+- node --check app/static/app.js OK.
+
+QA LIVE (Playwright/Chromium, compose 127.0.0.1:3100 do projeto, LLM/whisper/
+Kokoro reais; scripts em /tmp/opencode/r7/: probe.py, probe_llmdown.py,
+probe_manual.py; wav fake = pt01.wav em loop c/ 3s de silencio OU silencio
+puro — SEMPRE rotulado fake, mesma frase sintetica nos turnos)
+1. Um toque -> "Mia está pensando" -> "Mia está falando" (abertura real)
+   -> "Pode falar". FEITO (fake).
+2. Bolha automatica "Olá, como você está hoje?" sem clicar Enviar (roteiro
+   so clica iniciar). FEITO (fake).
+3. 3 turnos consecutivos sem cliques (mesma frase em loop no arquivo):
+   3 bolhas aluno + abertura, 3 transcricoes. FEITO (fake, rotulado).
+4. Pausar -> Pausado+Retomar visivel; Retomar -> Pode falar; Encerrar ->
+   Microfone desligado + Iniciar de volta. FEITO (fake).
+5. Silencio fake: "Não consegui ouvir"; delta STT pos-abertura 0, chat so
+   abertura (1), 0 bolhas aluno. FEITO (fake silence wav).
+6. Negado (contexto limpo sem --use-fake-ui): erro PT "Não consegui
+   acessar o microfone: Not supported..." + manual aberto, sem crash.
+7. Interromper durante "Mia está falando" -> "Pode falar" no mesmo segundo.
+8. Eco PARCIAL: durante a fala, evaluate(window.voz) = suspended:true,
+   recording:false; 0 bolhas na abertura. Eco acustico real = device-pending
+   (fake mic nao e saida de alto-falante).
+9. LLM stop (docker compose stop llm do projeto) no meio: estado
+   "Não consegui enviar — tente de novo" + Tentar novamente visivel +
+   "Você disse: Como você está hoje?" preservada; restart llm -> retry 1
+   falhou (frio), retry 2 -> exatamente +1 bolha, sem duplicata em 12s.
+   BUG REAL achado na 1a corrida: botoes de retry invisiveis (pai
+   #voz-erro-acoes nunca desocultado) — corrigido (toggle do pai em
+   sincronizarBotoesVoz) e rerodado verde.
+Extras: manual por texto gera par user+assistant no banco (sessao 73) e pill
+volta a "Pronta para ouvir"; visibilitychange por EVENTO SINTETICO
+despachado -> Pausado (dica exata) + voz.stream=null (nao e troca de aba do SO).
+
+DEVICE-PENDING (nunca afirmado): microfone fisico Android + fala humana
+(afinar silencio/sensibilidade/RMS em ambiente real), eco acustico de
+alto-falante no mesmo ambiente, tela bloqueada/troca de aba do SO, PWA
+instalado no aparelho.
+
+HIGIENE: stack apenas 127.0.0.1:3100 (projeto ingles-ia-local do worktree,
+volumes compartilhados, v8->v9 ao subir); portas 3000/443/8000, nginx, WAHA e
+ollama.service do host intocados; llm do projeto parado e religado no item 9.
+Sem merge (commit so no worktree).

@@ -87,3 +87,71 @@ Limitações honestas do R6:
   num idioma só (bolha principal, frase ensinada, correção ou
   explicação) — nunca o texto misto inteiro numa voz só. O
   autoplay fala só o texto principal do turno.
+
+## R7 — conversa por voz contínua automática (2026-12-11)
+
+Pipeline **por turnos no cliente** (não é streaming em tempo real):
+`MediaRecorder` + `AnalyserNode`/VAD detectam o fim da fala →
+`POST /api/stt` → `POST /api/chat` → TTS da resposta → escuta volta
+sozinha. O modo manual (gravar, conferir a transcrição, enviar) segue
+intacto — o auto-envio sem confirmação vale **só** para o modo
+contínuo, e está documentado no código como exceção explícita.
+
+Backend: schema **v9** idempotente — `messages.client_turn_id` +
+índice único parcial `(session_id, client_turn_id)`. Reenvio do
+mesmo turno na mesma sessão devolve o desfecho salvo
+(`deduplicated: true`) **sem chamar o LLM de novo**; `>64` caracteres
+= 422. Suítes: host `213 passed`; container `204 passed, 9 skipped`
+(node ausente na imagem). Resumo executável em
+`.omo/evidence/task-R7-redesign.txt`.
+
+QA live: Playwright/Chromium real em `127.0.0.1:3100` (LLM, whisper e
+Kokoro reais do compose), microfone **fake** do Chromium
+(`--use-fake-device-for-media-stream` +
+`--use-fake-ui-for-media-stream` +
+`--use-file-for-fake-audio-capture=<wav>`). O wav de loop é a fixture
+`pt01.wav` ("Olá, como você está hoje?") repetida com 3s de silêncio
+entre falas — **a mesma frase sintetizada em todos os turnos**, nunca
+fala humana nem microfone físico.
+
+| # | Aceitação | Estado | Evidência real |
+|---|---|---|---|
+| 1 | Um toque inicia; tutora fala primeiro | **FEITO (mic fake)** | Clique em "Iniciar conversa por voz" → `Mia está pensando` → `Mia está falando` (abertura real) → volta a `Pode falar` |
+| 2 | Fim de fala automático → STT → chat sem clicar Enviar | **FEITO (mic fake)** | Bolha do aluno "Olá, como você está hoje?" apareceu sozinha (o roteiro só clicou *iniciar*; *Enviar* nunca foi clicado) e a resposta foi falada |
+| 3 | ≥3 turnos consecutivos sem cliques | **FEITO (mic fake, mesma frase em loop)** | 3 bolhas do aluno idênticas (3 turnos) + abertura; 3 transcrições e 4 chats na rede (contagem inclui abertura) |
+| 4 | Pausar / Retomar / Encerrar | **FEITO (mic fake)** | `Pausado` com *Retomar* visível → `Pode falar`; *Encerrar* → `Microfone desligado` e "Iniciar conversa por voz" de volta |
+| 5 | Silêncio → "Não consegui ouvir", zero turnos | **FEITO (wav de silêncio fake)** | Estado `Não consegui ouvir` após a escuta parada; 0 transcrições novas e nenhum chat além da abertura; 0 bolhas do aluno |
+| 6 | Permissão negada | **FEITO (contexto limpo, sem fake-ui)** | Erro PT "Não consegui acessar o microfone…" na área da voz, modo manual (`ou digite`) aberto e visível, *Iniciar* de volta, sem crash |
+| 7 | Interromper durante a fala | **FEITO (mic fake)** | Clique em *Interromper* com `Mia está falando` → `Pode falar` no mesmo segundo |
+| 8 | Eco: nada do aluno nasce durante a fala da tutora | **PARCIAL** | Durante `Mia está falando`: `voz.suspended=true, recording=false` (leitura do estado real na página) e 0 bolhas criadas no período da abertura. O fake-mic não é a saída do alto-falante — **eco acústico real segue pendente de aparelho** |
+| 9 | LLM cai no meio → transcrição guardada + retry único | **FEITO (mic fake)** | `docker compose stop llm` do projeto no meio: `Não consegui enviar — tente de novo` com *Tentar novamente* visível e "Você disse: Como você está hoje?" preservada; LLM de volta → 1ª tentativa de retry falhou (LLM frio), 2ª gerou exatamente +1 bolha, sem duplicata |
+
+Achados do QA ao vivo (corrigidos na mesma rodada):
+
+- 1ª corrida do item 9 expôs um bug real: os botões de retry ficavam
+  invisíveis porque o contêiner `#voz-erro-acoes` nunca era
+  desocultado (só os botões eram alternados). Corrigido com
+  alternância do contêiner junto e rerodado verde.
+- Modo manual revalidado na mesma sessão: texto digitado gera par
+  user+assistant no banco e o pill volta a "Pronta para ouvir" após a
+  fala automática.
+- `visibilitychange` exercitado por **evento sintético despachado**
+  (não é troca de aba do SO): estado `Pausado` com a dica exata
+  "Escuta pausada — toque em Retomar" e `voz.stream=null` (trilhas
+  paradas).
+
+## PENDENTE — só com aparelho real (não afirmado aqui)
+
+- **Microfone físico / fala humana**: os limiares de RMS, o silêncio
+  para fim de fala (900/1400/2000 ms) e a sensibilidade (baixa/normal/
+  alta) foram provados com voz sintetizada de fixture; ajuste fino
+  com voz humana, distância e ruído de ambiente é **device-pending**.
+- **Eco acústico real**: alto-falante da Mia sendo captado pelo
+  microfone no mesmo ambiente. A suspensão da escuta durante a fala
+  (+~500 ms de guarda) está provada por estado/código, não por
+  acústica.
+- **Tela bloqueada / troca de aba do SO** no Android (o handler de
+  `visibilitychange` foi provado com evento sintético; o bloqueio
+  real do aparelho desliga a página de outros jeitos).
+- **Android físico** com conexão segura (ver `docs/android.md`):
+  nada aqui foi executado em aparelho.
