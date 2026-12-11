@@ -19,3 +19,4 @@
 {"event":"task-completed","plan":"ingles-ia-local","task":"11","verdict":"confirmed","confidence":"high","verifier":"ses_d99b7bbedffeYXcfMoqlMVYMij","executor":"ses_d99c07b86ffeNlDL0h0BpewVLE","commit":"7d32daf","evidence":"container suite 123 passed 1 skipped x2; audit_prod exit0 prod unchanged disk81.31GiB; llm-dead friendly PT 502; persistence counts equal","cleanup":"down sem -v, GPU 9MiB, git clean"}
 {"event":"wave-landed","plan":"ingles-ia-local","wave":4,"merge":"main","head":"7d32daf+merge"}
 {"event":"final-wave-passed","plan":"ingles-ia-local","F1":"APPROVE (re-audit ses_d99b545faffeQclDQwZD8X9Gin)","F2":"APPROVE","F3":"APPROVE","F4":"APPROVE","head":"9c7af80+"}
+{"event":"redesign-goal","plan":"ingles-ia-local-v2-redesign","goal":"corrigir 10 problemas observados + redesign mobile-first conversa por voz estilo chamada, onboarding, atividades, placement valido, progresso real, acesso Android documentado; verificar E2E real","baseline_head":"cd48961"}
