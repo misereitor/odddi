@@ -1,1 +1,39 @@
 # learnings — ingles-ia-local
+
+## Todo 1 (bench modelo/runtime, 2026-12-11, worktree ingles-ia-local-wave1)
+- Vencedor local: gemma4:12b Q4_K_M (unico elegivel: rubrica 16/20 med3, VRAM 8601MiB ctx8192, TTFT ~108ms, tok/s ~38). Default runtime = Ollama (llama.cpp docker-run tok/s -0.5% vs Ollama, regra exige +15%).
+- Ollama /api/generate com gemma4 (thinking): sem "think":false, response vem vazio (thinking consome num_predict) — TTFT/score zerados. think:false nao quebra modelos sem thinking.
+- llama.cpp docker-run gemma4:12b texto-only sobe SEM --mmproj (projector opcional nao e exigido p/ chat texto); script mantem fallback mmproj.
+- Dir real de modelos: systemctl show ollama User=ollama -> home /usr/share/ollama -> /usr/share/ollama/.ollama/models (manifests/.../library/<modelo>/<tag> -> layer model -> blobs/sha256-<digest>).
+- Imagem llama.cpp ja local: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:5bb779a449a18d... (sem pull).
+- VRAM ctx8192 Ollama: qwen2.5:14b 10049, ministral-3:14b 10009, gemma3:12b 9265, gemma4:12b 8601, gemma4:e4b 4455 MiB. gemma4:e4b e o mais rapido (75 tok/s) mas rubrica 11/20 (cognato_falso 1/4) barra.
+- Rubrica: qwen2.5 acerta explanation_pt (20/20) mas parafraseia correcoes (similaridade>=0.8 so 2/20) — detector de similaridade e o gargalo, nao o PT. Ministral falha tudo (1/20).
+- Binario nativo llama.cpp b13171 ubuntu-cuda-12.8 exige GLIBC_2.38/GLIBCXX_3.4.32; host Ubuntu 22.04 (GLIBC 2.35) incompativel — desvio registrado, docker-run rotulado.
+
+## Todo 2 (esqueleto Compose GPU/health/tetos, 2026-12-11, worktree ingles-ia-local-wave1)
+- ollama/ollama:latest (0.40.21) QUEBRA no bind :ro do dir. de modelos do host: exige mkdir manifests-v2 (read-only) e /api/tags retorna 500 (container Up mas llm:down — assert JSON pegou). Pin correto = 0.33.2 (mesma versao do servico do host) @sha256:020e4134...: le manifests/ read-only, lista os 10 modelos, GPU ok. Nunca deixar versao nova de container escrever/migrar o dir do host 0.33.2.
+- GPU no Compose v2: deploy.resources.reservations.devices (driver nvidia, count all, capabilities [gpu]) funciona fora de swarm neste host (runtimes incluem nvidia); provado por nvidia-smi -L dentro do llm, /dev/nvidia* no app e host nvidia-smi com o llama-server do container a 8520MiB durante generate (ollama ps: gemma4:12b 8.4GB 100% GPU ctx8192).
+- Health resiliente: GET /health sempre HTTP 200, ping /api/tags timeout=2s (urllib stdlib, sem httpx). Porta morta -> down em 0.03s; blackhole -> down em 2.06s; RestartCount=0 nos 2 casos.
+- Baseline de disco p/ check-budget: Todo 1 nao registrou `docker system df`; baseline registrado no Todo 2 antes do pull = LayersSize 107863233862 bytes (2026-12-11T15:52:29Z) + df 100379926528 livres. Script le LayersSize exato via API (curl unix socket) com fallback parse humano.
+- profiles: ["${COMPOSE_PROFILES:-ollama}"] NAO ativa o profile sem env (provado em compose minimo) — default real exige .env (copia do .env.example) ou --env-file; mantido o desenho do plano.
+- llm-llama (profile opcional) validado so com config -q/services; nao subido neste todo.
+
+## Todo 3 (auth local + sessoes, 2026-12-11, worktree ingles-ia-local-wave2)
+- sqlite3 stdlib (sem SQLAlchemy) + pbkdf2_hmac sha256 600k/salt16B stdlib: imagem continua enxuta; host e container passam 17 testes em ~4-5s.
+- Sessao opaca: token_urlsafe(32), banco so sha256(token) (hex 64), expira 30d checada por auth com delete-on-expire; cookie HttpOnly/SameSite=lax/Path=/ sem Secure (escopo LAN HTTP declarado no codigo e no .env.example).
+- pytest BINARIO dentro do container nao poe WORKDIR no sys.path (host `python -m pytest` poe): test_auth.py faz sys.path.insert(parent.parent) antes de importar app — necessario p/ `docker compose exec app pytest tests/test_auth.py -q` exato do plano.
+- Rate-limit em memoria por IP (10 falhas/15min -> 429; sucesso nao conta) com auth.reset_rate_limits() p/ isolamento de teste; ALLOW_REGISTRATION lido por request (monkeypatch em teste funciona sem restart).
+- Logout invalida SO o token apresentado: register+login na sequencia criam 2 sessoes; logout apaga a do cookie atual (testado), a outra so expira em 30d.
+
+## Todo 5 (learning/SRS, 2026-12-11, worktree ingles-ia-local-wave2)
+- Schema v2 por CREATE TABLE/INDEX IF NOT EXISTS + PRAGMA user_version=2: migra banco v1 do volume sem tocar users/sessions (provado live: user_version 2, users_total 6 incl. residuo). init_db idempotente testado 2x.
+- Hook Todo 4 sem LLM: db.persist_message_exchange(user_id, conv, content_en, reply_en?, correction?, new_vocab?) persiste user(+assistant+correction ligada ao assistant+vocab upsert) na MESMA transacao; sem reply_en salva so msg do aluno. Router aceita vocab {word,translation_pt} e {en,pt} do contrato Todo 4.
+- Dedup vocab: word normalizada strip+lower + UNIQUE(user_id,word) COLLATE NOCASE; duplicado atualiza traducao/exemplo mas NAO reseta estado SRS. SM-2 simplificado grade 0..3 em db.review_vocab (erro: rep0/due=now relearn imediato documentado; acerto: 1d/6d/round(interval*ease), ease clamp min 1.3).
+- Anti-enumeracao: helpers db levantam LookupError/retornam None p/ recurso de outro user, router traduz em 404 (nunca 403). Toda query filtra user_id da sessao; messages.user_id denormalizado p/ filtro direto.
+- Suite learning+auth: 36 passed host e container (18 novos, DB temp por teste, asserts de rows DB alem de HTTP).
+
+## Todo 4 (tutor conversacional + CEFR, 2026-12-11, worktree ingles-ia-local-wave2)
+- Mock LLM realista e reutilizavel: tests/mock_llm_server.py (HTTPServer stdlib, Ollama-shape /api/chat) serve p/ fixture pytest (porta efemera em thread, LLM_BASE_URL via monkeypatch lido a cada chamada em app/tutor.py) E p/ QA live como sidecar docker na network do compose com override `LLM_BASE_URL=... docker compose up -d app` (shell > .env na interpolacao; verificado via `docker compose config`) — sem tocar o compose committed.
+- Suite completa 53 passed host+container (tutor 19 + auth 18 + learning 16). Schema v4 = user_learning; os asserts `PRAGMA user_version == 3` de test_learning.py precisaram ir p/ 4 (unico toque fora da lista do todo, documentado no evidence).
+- Smoke real gemma4:12b: 1a chamada a frio estourou o timeout de 60s do client (502 documentado, nada salvo); apos warmup (/api/generate direto, 14s) o chat real respondeu 200 em ~20s com JSON valido — o parser do tutor tolera JSON cercado por ```json```, formato que o modelo realmente devolveu numa chamada direta.
+- SSE do chat: mensagens sao salvas ANTES de streamar e o payload `done` e identico ao JSON; provado em teste (tokens concatenam o reply_en) e live (curl -N, 2 pares de mensagens na sessao).
