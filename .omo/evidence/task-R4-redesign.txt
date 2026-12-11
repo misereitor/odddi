@@ -1,0 +1,46 @@
+R4 — PWA instalavel, privacidade, guia Android, verificacao final (2026-12-11)
+Branch redesign4-ingles-ia-local (base main 2723b2e). Bind REAL mantido 127.0.0.1:3100.
+Nada de Tailscale/certs no host; acesso Android alem de 127.0.0.1 = documentado/configuravel.
+
+ENTREGUE
+- PWA: /manifest.webmanifest (application/manifest+json, nome "Ingles com a Mia",
+  standalone, theme #1f3a5f / bg #f4f6f8 da paleta style.css, icones 192/512 + maskable 512),
+  /sw.js (raiz, Service-Worker-Allowed: /, cache mia-shell-v1, nunca /api/, fallback offline.html),
+  icones gerados por scripts/gen_pwa_icons.py (stdlib zlib/struct, reproduzivel),
+  meta theme-color + manifest + apple-touch-icon em TODAS as paginas (login incluso).
+- /privacidade guardada (anon 302 /login): o que guarda, processamento com LINHA VIVA
+  (/api/stt/config + /health), retencao de audio, cookies, exclusao honesta
+  ("fale com o operador" — nao existe endpoint de delete), secao #android-access.
+  Link em nav superior + secao de configuracoes do progresso.
+- Banner !isSecureContext na conversa -> /privacidade#android-access.
+- docs/android.md (USB adb / Tailscale serve HTTPS / LAN http sem mic — honesto),
+  ponteiro+semantica BIND_ADDR no runbook, avisos BIND_ADDR + LLM_WARMUP no .env.example
+  (LLM_WARMUP agora tambem repassado no compose.yaml).
+- CSS: .composer max-height 60dvh+overflow (probe teclado 480px cortava o Enviar).
+- Grep de marca externa antiga em app/ + docs/: LIMPO (padrao vive so em tests/).
+
+TESTES
+- host: 183 passed (65-83s)
+- container: 178 passed, 5 skipped (node ausente na imagem slim, precedente R1-R3)
+- novo tests/test_redesign4.py: 14 testes (manifest, icones PNG+script stdlib+sha reproduzivel,
+  guardas do SW, meta PWA nas paginas, guarda/secoes da privacidade, banner, node helpers,
+  docs/env/compose, grep limpo)
+
+E2E 12 CHECKS (detalhe em docs/verificacao-v2.md; screenshot .omo/evidence/r4-mobile-390.png)
+ 1 register+onboarding ........ FEITO  API 201/200 + UI cadastro->onboarding->home
+ 2 chat texto c/ correcao ...... FEITO  API correction completa + UI c/ SW ativo
+ 3 multiturno + reabrir ........ FEITO  sessao persiste lista/historico; bolhas apos reload
+ 4 STT fixture -> chat -> TTS .. FEITO API (transcript exato en01, TTS RIFF 110444B) / PARCIAL fake-mic UI (transcreve vazio: fake != real)
+ 5 negado/silencio/lixo/LLMdown/interromper FEITO (silencio: whisper alucina "Thank you." 200 sem 500; lixo 400 PT; negado PT; LLM down draft mantido; interrupt pill Pausada)
+ 6 draft nao perdido ........... FEITO  reload restaura; LLM-down mantem o campo
+ 7 placement vazio/parcial ..... FEITO  API 400 missing[] + UI "Faltam 8 perguntas"
+ 8 placement completo .......... FEITO  API C1 8/8 + UI painel c/ explicacao
+ 9 atividade+review+progresso .. FEITO  attempts completed->concluida; review grade 3; phrases 14
+10 mobile 390 + longa .......... FEITO  40 bolhas semeadas, composer visivel; probe teclado apos fix CSS
+11 reload + restart app ........ FEITO  historico apos reload e apos docker compose restart app
+12 UI == API ................... FEITO  /progresso confere GET /api/progress
+
+PENDENTE REAL (nao afirmado): Android fisico — PWA instalavel na tela inicial,
+microfone fisico via adb/Tailscale+HTTPS (docs/android.md A/B), teclado/tela reais.
+Tailscale/certs NAO configurados no host; bind continua 127.0.0.1 (instrucao vinculante).
+Stack de teste desce no fim SEM -v (volume dados_db preservado).

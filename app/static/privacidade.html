@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>Privacidade — Inglês com a Mia</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="icon" href="/static/icons/icon-192.png" type="image/png">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topo">
+  <span class="marca">Tutora de inglês</span>
+  <nav aria-label="Navegação principal">
+    <a href="/">Início</a>
+    <a href="/conversa">Conversar</a>
+    <a href="/plano">Plano</a>
+    <a href="/progresso">Progresso</a>
+    <a href="/privacidade" aria-current="page">Privacidade</a>
+    <button type="button" id="btn-sair">Sair</button>
+  </nav>
+</header>
+<main>
+  <h1>Sua privacidade, sem enrolação</h1>
+
+  <section class="cartao" aria-labelledby="titulo-guardado">
+    <h2 id="titulo-guardado">O que fica guardado</h2>
+    <p>Neste servidor ficam guardados: sua conta (nome e e-mail), as mensagens que você troca com a Mia e as correções dela, seu vocabulário e suas revisões, suas preferências (objetivo, apoio em português, voz) e as transcrições do que você falou. É isso que permite continuar suas conversas e mostrar seu progresso.</p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-processamento">
+    <h2 id="titulo-processamento">Onde suas falas são processadas</h2>
+    <p id="privacidade-provedor-atual" role="status">Consultando a configuração atual deste servidor…</p>
+    <p>Por padrão, tudo é processado <strong>neste computador</strong> (o servidor onde o app roda): o modelo de conversa é local, a transcrição da sua fala é local e a voz da Mia é local. Nada disso sai da máquina sem você saber.</p>
+    <p>Este servidor também pode ser configurado para usar um serviço externo de transcrição (via API), mas isso é <strong>opcional, desligado por padrão</strong> e exige todas as configurações do operador. A linha acima reflete a configuração real consultada agora — se um dia ela mudar, o texto muda junto.</p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-audio">
+    <h2 id="titulo-audio">E o áudio das suas falas?</h2>
+    <p>A gravação da sua fala é enviada só para ser transcrita e é <strong>apagada logo após a transcrição</strong>. O que fica guardado é o texto transcrito (que você confere antes de enviar), não o áudio.</p>
+    <p>O cache de áudio que existe no servidor é só da voz da tutora (as respostas dela já sintetizadas). Áudio seu não é guardado.</p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-cookies">
+    <h2 id="titulo-cookies">Cookies e sessão</h2>
+    <p>Usamos um único cookie: o da sua sessão, para você não precisar entrar toda hora. Não há cookies de rastreamento nem de publicidade.</p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-exclusao">
+    <h2 id="titulo-exclusao">Como apagar seus dados</h2>
+    <p>Hoje não há um botão de exclusão de conta dentro do app. Para apagar sua conta e seus dados, fale com o operador deste servidor — ele pode remover sua conta e suas conversas do banco local.</p>
+    <p>Sair do app (botão “Sair”) encerra só a sua sessão neste aparelho; suas conversas continuam guardadas para quando você voltar.</p>
+  </section>
+
+  <section class="cartao" id="android-access" aria-labelledby="titulo-android">
+    <h2 id="titulo-android">Acesso pelo celular (Android)</h2>
+    <p>O microfone do navegador só funciona em <strong>conexão segura</strong> (HTTPS, ou o endereço local <code>127.0.0.1</code> no próprio computador). Abrir o app pelo endereço IP comum da rede local (HTTP) funciona para texto e para ouvir a Mia, mas o navegador <strong>bloqueia o microfone</strong> nesse caso.</p>
+    <p>Formas de usar no Android com microfone:</p>
+    <ul>
+      <li><strong>Cabo USB (desenvolvimento):</strong> com o Android em modo de depuração, o operador pode redirecionar a porta do computador para o celular; aí o endereço local funciona no Chrome do celular e o microfone é liberado.</li>
+      <li><strong>Uso contínuo (recomendado):</strong> uma rede privada entre o computador e o celular com endereço HTTPS (por exemplo, Tailscale com <code>tailscale serve</code> no computador, apontando para <code>127.0.0.1:3100</code>). O microfone funciona, o app pode ser instalado na tela inicial e nenhuma porta do roteador é aberta.</li>
+      <li><strong>Rede local direta:</strong> expor o app no IP do computador na rede de casa funciona para texto, mas <strong>sem microfone</strong> (HTTP comum não é conexão segura).</li>
+    </ul>
+    <p>Limitações honestas: o computador com o servidor precisa estar ligado, o celular precisa estar na mesma rede (ou na rede privada) e você precisa estar logado. O guia completo com os passos está no arquivo <code>docs/android.md</code> do projeto.</p>
+  </section>
+</main>
+<nav class="nav-inferior" aria-label="Navegação principal">
+  <a href="/">Início</a>
+  <a href="/conversa">Conversar</a>
+  <a href="/plano">Plano</a>
+  <a href="/progresso">Progresso</a>
+</nav>
+<script src="/static/app.js"></script>
+</body>
+</html>

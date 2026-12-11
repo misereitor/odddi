@@ -75,6 +75,12 @@ HTTP sem `Secure`): no `.env`, `BIND_ADDR=0.0.0.0` + `docker compose up -d`.
 Fora da LAN confiavel isso NAO deve ser feito (exigiria HTTPS, fora de
 escopo).
 
+**Semantica do `BIND_ADDR` (inalterada)**: padrao `127.0.0.1` (so o PC
+acessa). Mudar p/ `0.0.0.0` expoe na LAN inteira — e so um passo
+OPCIONAL do operador, ver `docs/android.md`. Para acesso Android COM
+microfone (uso continuo), o caminho recomendado e Tailscale + HTTPS
+sobre `127.0.0.1:3100` (`docs/android.md`, Opcao B), sem mudar o bind.
+
 ## 3. Backup / restore do SQLite (volume `dados_db`)
 
 Backup (copia o banco de dentro do container, sem parar nada):
