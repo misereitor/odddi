@@ -1,8 +1,9 @@
-"""Testes do Todo 5: persistencia de aprendizado por usuario (TestClient).
+"""Testes do Todo 5 (plano-exato l.144-145): learning_sessions/vocab/attempts.
 
-Cada teste usa DB temporario via DB_PATH (nunca o volume dados_db).
-Identidade trocada via logout/register/login no mesmo client (jar unico).
-Todas as queries de dono filtram user_id da sessao; outro usuario -> 404.
+Seed via helpers de app/db.py (create_session/add_message/upsert_vocab/
+record_attempt) — substitui o "seed via API (chat fixture)" do plano ate
+o Todo 4 plugar o chat; helpers sao o caminho de escrita desde ja.
+Leituras/reviews sao via API TestClient. DB temporario por teste.
 """
 
 import sqlite3
@@ -37,9 +38,11 @@ def client(db_file):
 
 
 def _register(client, email="ana@example.com", senha="senha-forte-1", nome="Ana"):
-    return client.post(
+    resp = client.post(
         "/api/auth/register", json={"nome": nome, "email": email, "senha": senha}
     )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
 
 
 def _login(client, email, senha="senha-forte-1"):
@@ -50,18 +53,9 @@ def _logout(client):
     return client.post("/api/auth/logout")
 
 
-def _query(db_file, sql, params=()):
-    conn = sqlite3.connect(str(db_file))
-    conn.row_factory = sqlite3.Row
-    try:
-        return conn.execute(sql, params).fetchall()
-    finally:
-        conn.close()
-
-
-def _query_one(db_file, sql, params=()):
-    rows = _query(db_file, sql, params)
-    return rows[0] if rows else None
+def _switch_to_b(client):
+    _logout(client)
+    return _register(client, email="bia@example.com", nome="Bia")
 
 
 def _parse(value):
@@ -73,369 +67,290 @@ def _now():
     return datetime.now(timezone.utc)
 
 
-def _create_conv(client, titulo="Aula 1"):
-    resp = client.post("/api/conversations", json={"titulo": titulo})
-    assert resp.status_code == 201, resp.text
-    return resp.json()
+def _query(db_file, sql, params=()):
+    conn = sqlite3.connect(str(db_file))
+    conn.row_factory = sqlite3.Row
+    try:
+        return conn.execute(sql, params).fetchall()
+    finally:
+        conn.close()
 
 
-def _post_msg(client, conv_id, **payload):
-    return client.post(f"/api/conversations/{conv_id}/messages", json=payload)
+def _seed_session(user_id, titulo="Aula 1"):
+    # create_session(user_id, titulo): forma LEARNING do dispatch (2 args).
+    return db.create_session(user_id, titulo)
 
 
-def _switch_to_b(client):
-    _logout(client)
-    assert _register(client, email="bia@example.com", nome="Bia").status_code == 201
+def _seed_vocab(user_id, en="went", pt="foi", example_en="I went home."):
+    return db.upsert_vocab(user_id, en, pt, example_en)
 
 
-def test_create_conversation_201(client):
-    user = _register(client).json()
-    conv = _create_conv(client, "Primeira")
-    assert conv["user_id"] == user["id"]
-    assert conv["titulo"] == "Primeira"
-    assert conv["id"] >= 1
-    assert conv["criado_em"]
-    assert _parse(conv["atualizado_em"]) >= _parse(conv["criado_em"])
+def _correction():
+    return {
+        "original": "I go yesterday",
+        "corrected": "I went yesterday",
+        "explanation_pt": "Passado de go e went.",
+    }
 
 
-def test_list_conversations_mine_only(client):
-    _register(client)
-    mine = _create_conv(client, "Da Ana")
-    _switch_to_b(client)
-    assert client.get("/api/conversations").json() == []
-    _create_conv(client, "Da Bia")
-    lista_b = client.get("/api/conversations").json()
-    assert [c["titulo"] for c in lista_b] == ["Da Bia"]
-    assert all(c["id"] != mine["id"] for c in lista_b)
+# ---------------------------------------------------------------- acceptance
+
+
+def test_list_sessions_mine_only(client):
+    ana = _register(client)
+    sess_a = _seed_session(ana["id"], "Da Ana")
+    bia = _switch_to_b(client)
+    assert client.get("/api/sessions").json() == []
+    sess_b = _seed_session(bia["id"], "Da Bia")
+    assert [s["titulo"] for s in client.get("/api/sessions").json()] == ["Da Bia"]
     _logout(client)
     assert _login(client, "ana@example.com").status_code == 200
-    lista_a = client.get("/api/conversations").json()
-    assert [c["titulo"] for c in lista_a] == ["Da Ana"]
+    lista = client.get("/api/sessions").json()
+    assert [s["id"] for s in lista] == [sess_a["id"]]
+    assert sess_b["id"] not in [s["id"] for s in lista]
 
 
-def test_other_user_get_messages_404_and_list_empty(client):
-    _register(client)
-    conv = _create_conv(client)
-    assert _post_msg(client, conv["id"], content_en="Hello").status_code == 201
+def test_get_messages_parses_correction_json(client):
+    ana = _register(client)
+    sess = _seed_session(ana["id"])
+    db.add_message(sess["id"], ana["id"], "user", "I go yesterday", correction=_correction())
+    db.add_message(sess["id"], ana["id"], "assistant", "You went yesterday?")
+    msgs = client.get(f"/api/sessions/{sess['id']}/messages").json()
+    assert [m["role"] for m in msgs] == ["user", "assistant"]
+    assert msgs[0]["session_id"] == sess["id"]
+    assert msgs[0]["text_en"] == "I go yesterday"
+    assert msgs[0]["correction_json"] == _correction()  # dict parseado, nao str
+    assert msgs[1]["correction_json"] is None
+
+
+def test_get_other_user_session_messages_404(client):
+    ana = _register(client)
+    sess = _seed_session(ana["id"])
+    db.add_message(sess["id"], ana["id"], "user", "Hello")
     _switch_to_b(client)
-    resp = client.get(f"/api/conversations/{conv['id']}/messages")
+    resp = client.get(f"/api/sessions/{sess['id']}/messages")
     assert resp.status_code == 404  # nao 403: nao vaza existencia
-    assert client.get("/api/conversations").json() == []
+    assert client.get("/api/sessions").json() == []
 
 
-def test_post_message_user_only_persists(client, db_file):
-    user = _register(client).json()
-    conv = _create_conv(client)
-    resp = _post_msg(client, conv["id"], content_en="I go yesterday.")
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["assistant_message"] is None
-    assert body["correction"] is None
-    rows = _query(
-        db_file, "SELECT * FROM messages WHERE conversation_id = ?", (conv["id"],)
-    )
-    assert len(rows) == 1
-    assert rows[0]["role"] == "user"
-    assert rows[0]["content_en"] == "I go yesterday."
-    assert rows[0]["user_id"] == user["id"]
-    assert body["user_message"]["id"] == rows[0]["id"]
-
-
-def test_post_message_with_reply_correction_vocab_persists_linked(client, db_file):
-    user = _register(client).json()
-    conv = _create_conv(client)
-    resp = _post_msg(
-        client,
-        conv["id"],
-        content_en="I go yesterday to school.",
-        reply_en="Oh, you went yesterday? Nice!",
-        correction={
-            "original": "I go yesterday",
-            "corrected": "I went yesterday",
-            "explanation_pt": "Passado de go e went.",
-        },
-        new_vocab=[
-            {"word": "went", "translation_pt": "foi (passado de ir)", "example_en": "I went home."}
-        ],
-    )
-    assert resp.status_code == 201, resp.text
-    body = resp.json()
-    assert body["user_message"]["role"] == "user"
-    assert body["assistant_message"]["role"] == "assistant"
-
-    msgs = _query(
-        db_file, "SELECT * FROM messages WHERE conversation_id = ? ORDER BY id", (conv["id"],)
-    )
-    assert len(msgs) == 2
-    assert all(m["user_id"] == user["id"] for m in msgs)
-
-    corrs = _query(db_file, "SELECT * FROM corrections WHERE user_id = ?", (user["id"],))
-    assert len(corrs) == 1
-    # Correcao ligada a mensagem do assistente (contrato da tarefa).
-    assert corrs[0]["message_id"] == body["assistant_message"]["id"]
-    assert corrs[0]["corrected"] == "I went yesterday"
-    assert body["correction"]["id"] == corrs[0]["id"]
-
-    vocabs = _query(db_file, "SELECT * FROM vocab_items WHERE user_id = ?", (user["id"],))
-    assert len(vocabs) == 1
-    assert vocabs[0]["word"] == "went"
-    assert vocabs[0]["translation_pt"] == "foi (passado de ir)"
-    assert vocabs[0]["example_en"] == "I went home."
-    assert vocabs[0]["ease"] == 2.5
-    assert vocabs[0]["repetitions"] == 0
-    assert vocabs[0]["interval_days"] == 0
-    assert _parse(vocabs[0]["due_at"]) <= _now() + timedelta(seconds=5)
-
-    # GET messages traz as correcoes junto.
-    lista = client.get(f"/api/conversations/{conv['id']}/messages").json()
-    assert [m["role"] for m in lista] == ["user", "assistant"]
-    assert lista[0]["corrections"] == []
-    assert len(lista[1]["corrections"]) == 1
-    assert lista[1]["corrections"][0]["corrected"] == "I went yesterday"
-
-
-def test_vocab_dedup_same_word_twice_one_row(client, db_file):
-    user = _register(client).json()
-    conv = _create_conv(client)
-    payload = lambda w: {  # noqa: E731
-        "content_en": "hi",
-        "reply_en": "hello",
-        "new_vocab": [{"word": w, "translation_pt": "rio", "example_en": "The river is wide."}],
-    }
-    assert _post_msg(client, conv["id"], **payload("river")).status_code == 201
-    assert _post_msg(client, conv["id"], **payload("River")).status_code == 201
-    rows = _query(db_file, "SELECT * FROM vocab_items WHERE user_id = ?", (user["id"],))
-    assert len(rows) == 1
-    assert rows[0]["word"] == "river"
-
-
-def test_due_returns_overdue_own_items_only(client, db_file):
-    user = _register(client).json()
-    conv = _create_conv(client)
-    resp = _post_msg(
-        client,
-        conv["id"],
-        content_en="hi",
-        reply_en="hello",
-        new_vocab=[
-            {"word": "apple", "translation_pt": "maca", "example_en": "I eat an apple."},
-            {"word": "house", "translation_pt": "casa", "example_en": "The house is big."},
-        ],
-    )
-    assert resp.status_code == 201, resp.text
-    # Joga 'house' p/ o futuro direto no DB: nao pode aparecer no due.
-    futuro = (_now() + timedelta(days=3)).isoformat()
+def test_due_returns_only_mine_and_only_overdue(client, db_file):
+    ana = _register(client)
+    _seed_vocab(ana["id"], "apple", "maca", "I eat an apple.")
+    house = _seed_vocab(ana["id"], "house", "casa", "The house is big.")
     conn = sqlite3.connect(str(db_file))
     try:
         conn.execute(
-            "UPDATE vocab_items SET due_at = ? WHERE user_id = ? AND word = ?",
-            (futuro, user["id"], "house"),
+            "UPDATE vocab SET due_at = ? WHERE id = ?",
+            ((_now() + timedelta(days=3)).isoformat(), house["id"]),
         )
         conn.commit()
     finally:
         conn.close()
-
     due = client.get("/api/vocab/due").json()
-    assert [v["word"] for v in due] == ["apple"]
-
+    assert [v["en"] for v in due] == ["apple"]
     _switch_to_b(client)
     assert client.get("/api/vocab/due").json() == []
 
 
-def test_review_grade3_advances_due_and_repetitions(client):
-    _register(client)
-    conv = _create_conv(client)
-    _post_msg(
-        client,
-        conv["id"],
-        content_en="hi",
-        reply_en="hello",
-        new_vocab=[{"word": "river", "translation_pt": "rio", "example_en": "A river."}],
-    )
-    item = client.get("/api/vocab/due").json()[0]
+def test_dedup_same_en_twice_case_variant_one_row(client, db_file):
+    ana = _register(client)
+    _seed_vocab(ana["id"], "river", "rio", "The river is wide.")
+    _seed_vocab(ana["id"], "River", "rio", "A river flows.")
+    rows = _query(db_file, "SELECT en FROM vocab WHERE user_id = ?", (ana["id"],))
+    assert len(rows) == 1
+    assert rows[0]["en"] == "river"
+
+
+def test_review_grade5_increases_interval_and_future_due(client):
+    ana = _register(client)
+    item = _seed_vocab(ana["id"])
     before = _now()
-    resp = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 3})
+    resp = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 5})
     assert resp.status_code == 200, resp.text
-    reviewed = resp.json()
-    assert reviewed["repetitions"] == 1
-    assert reviewed["interval_days"] == 1
-    assert reviewed["ease"] == pytest.approx(2.6)
-    assert _parse(reviewed["due_at"]) > before + timedelta(hours=12)
-    assert _parse(reviewed["due_at"]) <= _now() + timedelta(days=2)
-    # Nao vencido agora.
-    assert client.get("/api/vocab/due").json() == []
+    r1 = resp.json()
+    assert r1["repetitions"] == 1
+    assert r1["interval_days"] == 1
+    assert r1["ease"] == pytest.approx(2.6)
+    assert _parse(r1["due_at"]) > before + timedelta(hours=12)
+    assert client.get("/api/vocab/due").json() == []  # nao vencido agora
 
-    # Segunda revisao acerto: repetitions 1 -> intervalo 6d.
-    resp2 = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 3})
-    assert resp2.status_code == 200
-    assert resp2.json()["repetitions"] == 2
-    assert resp2.json()["interval_days"] == 6
-    assert _parse(resp2.json()["due_at"]) > _now() + timedelta(days=4)
+    resp2 = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 5})
+    r2 = resp2.json()
+    assert r2["repetitions"] == 2
+    assert r2["interval_days"] == 3
+    assert _parse(r2["due_at"]) > _now() + timedelta(days=2)
 
 
-def test_review_grade0_resets_repetitions(client):
-    _register(client)
-    conv = _create_conv(client)
-    _post_msg(
-        client,
-        conv["id"],
-        content_en="hi",
-        reply_en="hello",
-        new_vocab=[{"word": "river", "translation_pt": "rio", "example_en": "A river."}],
-    )
-    item = client.get("/api/vocab/due").json()[0]
-    assert client.post(f"/api/vocab/{item['id']}/review", json={"grade": 3}).status_code == 200
+def test_review_grade0_resets_repetitions_due_today(client):
+    ana = _register(client)
+    item = _seed_vocab(ana["id"])
+    assert client.post(f"/api/vocab/{item['id']}/review", json={"grade": 5}).status_code == 200
     resp = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 0})
     assert resp.status_code == 200, resp.text
     reviewed = resp.json()
     assert reviewed["repetitions"] == 0
     assert reviewed["interval_days"] == 0
     assert _parse(reviewed["due_at"]) <= _now() + timedelta(seconds=5)
-    # Re-vencido imediatamente: volta ao due.
     assert [v["id"] for v in client.get("/api/vocab/due").json()] == [item["id"]]
 
 
-def test_review_other_user_vocab_404(client, db_file):
-    _register(client)
-    conv = _create_conv(client)
-    _post_msg(
-        client,
-        conv["id"],
-        content_en="hi",
-        reply_en="hello",
-        new_vocab=[{"word": "river", "translation_pt": "rio", "example_en": "A river."}],
-    )
-    item_id = _query_one(db_file, "SELECT id FROM vocab_items")[0]
-    _switch_to_b(client)
-    resp = client.post(f"/api/vocab/{item_id}/review", json={"grade": 3})
-    assert resp.status_code == 404
-    row = _query_one(db_file, "SELECT repetitions, interval_days FROM vocab_items WHERE id = ?", (item_id,))
-    assert row["repetitions"] == 0 and row["interval_days"] == 0
+def test_review_grade3_middle_documented_choice(client):
+    ana = _register(client)
+    item = _seed_vocab(ana["id"])
+    resp = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 3})
+    assert resp.status_code == 200, resp.text
+    reviewed = resp.json()
+    assert reviewed["repetitions"] == 1
+    assert reviewed["interval_days"] == 1
+    assert reviewed["ease"] == pytest.approx(2.3)  # 2.5 - 0.2
 
 
 def test_review_grade_out_of_range_422(client):
-    _register(client)
-    conv = _create_conv(client)
-    _post_msg(
-        client,
-        conv["id"],
-        content_en="hi",
-        reply_en="hello",
-        new_vocab=[{"word": "river", "translation_pt": "rio", "example_en": "A river."}],
-    )
-    item = client.get("/api/vocab/due").json()[0]
-    for grade in (9, -1, 4):
+    ana = _register(client)
+    item = _seed_vocab(ana["id"])
+    for grade in (9, 6, -1):
         resp = client.post(f"/api/vocab/{item['id']}/review", json={"grade": grade})
         assert resp.status_code == 422, (grade, resp.status_code)
 
 
-def test_progress_consistent_after_ops(client):
-    _register(client)
-    conv = _create_conv(client)
-    assert client.get("/api/progress").json() == {
-        "total_conversations": 1,
-        "total_messages": 0,
-        "corrections_count": 0,
-        "vocab_due": 0,
-        "vocab_total": 0,
-        "messages_7d": 0,
-    }
-    _post_msg(client, conv["id"], content_en="Solo user.")
-    _post_msg(
-        client,
-        conv["id"],
-        content_en="I go yesterday.",
-        reply_en="You went yesterday?",
-        correction={
-            "original": "I go yesterday",
-            "corrected": "I went yesterday",
-            "explanation_pt": "Passado de go e went.",
-        },
-        new_vocab=[{"word": "went", "translation_pt": "foi", "example_en": "I went home."}],
-    )
-    progress = client.get("/api/progress").json()
-    assert progress == {
-        "total_conversations": 1,
-        "total_messages": 3,
-        "corrections_count": 1,
-        "vocab_due": 1,
-        "vocab_total": 1,
-        "messages_7d": 3,
-    }
-
+def test_review_other_user_vocab_404(client):
+    ana = _register(client)
+    item = _seed_vocab(ana["id"])
     _switch_to_b(client)
-    assert client.get("/api/progress").json() == {
-        "total_conversations": 0,
-        "total_messages": 0,
-        "corrections_count": 0,
-        "vocab_due": 0,
-        "vocab_total": 0,
-        "messages_7d": 0,
-    }
+    resp = client.post(f"/api/vocab/{item['id']}/review", json={"grade": 5})
+    assert resp.status_code == 404
+    assert db.get_due_vocab(ana["id"])[0]["repetitions"] == 0
+
+
+def test_progress_plan_fields_match_seeded_data(client):
+    ana = _register(client)
+    sess = _seed_session(ana["id"])
+    db.add_message(sess["id"], ana["id"], "user", "I go yesterday", correction=_correction())
+    db.add_message(sess["id"], ana["id"], "assistant", "You went yesterday?")
+    # vocab_dominio: repetitions >= 3 via 3 reviews grade5 no helper.
+    dom = _seed_vocab(ana["id"], "river", "rio", "A river.")
+    for _ in range(3):
+        db.review_vocab(ana["id"], dom["id"], 5)
+    # unidades: 1 concluida (5/5), 1 incompleta (2/5), 1 total=0 (excluida).
+    db.record_attempt(ana["id"], "A1-U1", 5, 5)
+    db.record_attempt(ana["id"], "A1-U2", 2, 5)
+    db.record_attempt(ana["id"], "A1-U3", 0, 0)
+
+    progress = client.get("/api/progress").json()
+    assert progress["nivel"] is None  # sem user_learning (Todo 4) -> null
+    assert progress["unidades_concluidas"] == 1
+    assert progress["streak_dias"] >= 1
+    assert progress["total_correcoes"] == 1
+    assert progress["vocab_dominio"] == 1
+
+    bia = _switch_to_b(client)
+    _seed_session(bia["id"])
+    zerado = client.get("/api/progress").json()
+    assert zerado["nivel"] is None
+    assert zerado["unidades_concluidas"] == 0
+    assert zerado["streak_dias"] == 0
+    assert zerado["total_correcoes"] == 0
+    assert zerado["vocab_dominio"] == 0
 
 
 def test_unauth_401_on_every_endpoint(client):
-    assert client.post("/api/conversations", json={"titulo": "x"}).status_code == 401
-    assert client.get("/api/conversations").status_code == 401
-    assert client.get("/api/conversations/1/messages").status_code == 401
-    assert client.post("/api/conversations/1/messages", json={"content_en": "hi"}).status_code == 401
+    assert client.get("/api/sessions").status_code == 401
+    assert client.get("/api/sessions/1/messages").status_code == 401
     assert client.get("/api/vocab/due").status_code == 401
-    assert client.post("/api/vocab/1/review", json={"grade": 3}).status_code == 401
+    assert client.post("/api/vocab/1/review", json={"grade": 5}).status_code == 401
     assert client.get("/api/progress").status_code == 401
 
 
-def test_injection_titulo_stored_harmless(client, db_file):
-    user = _register(client).json()
+def test_injection_titulo_harmless(client, db_file):
+    ana = _register(client)
     titulo = "'); DROP TABLE users;--"
-    conv = _create_conv(client, titulo)
-    assert conv["titulo"] == titulo
-    row = _query_one(db_file, "SELECT titulo FROM conversations WHERE id = ?", (conv["id"],))
-    assert row["titulo"] == titulo
-    # users intacta: a conta continua valida e consultavel.
-    assert _query_one(db_file, "SELECT COUNT(*) AS n FROM users")["n"] == 1
-    assert _query_one(db_file, "SELECT email FROM users WHERE id = ?", (user["id"],))["email"] == "ana@example.com"
+    sess = _seed_session(ana["id"], titulo)
+    assert sess["titulo"] == titulo
+    lista = client.get("/api/sessions").json()
+    assert [s["titulo"] for s in lista] == [titulo]
+    rows = _query(db_file, "SELECT COUNT(*) AS n FROM users")
+    assert rows[0]["n"] == 1
     assert client.get("/api/auth/me").status_code == 200
 
 
-def test_empty_content_en_422(client):
-    _register(client)
-    conv = _create_conv(client)
-    for content in ("", "   "):
-        resp = _post_msg(client, conv["id"], content_en=content)
-        assert resp.status_code == 422, (content, resp.status_code)
-
-
-def test_post_message_to_other_users_conversation_404_no_rows(client, db_file):
-    _register(client)
-    conv = _create_conv(client)
-    _switch_to_b(client)
-    resp = _post_msg(client, conv["id"], content_en="intruso", reply_en="oi")
-    assert resp.status_code == 404
-    assert _query(db_file, "SELECT * FROM messages") == []
-
-
-def test_relogin_persists_data(client):
-    _register(client)
-    conv = _create_conv(client, "Persiste")
-    _post_msg(client, conv["id"], content_en="Hello.")
+def test_relogin_persists_sessions_and_messages(client):
+    ana = _register(client)
+    sess = _seed_session(ana["id"], "Persiste")
+    db.add_message(sess["id"], ana["id"], "user", "Hello.")
     _logout(client)
-    assert client.get("/api/conversations").status_code == 401
+    assert client.get("/api/sessions").status_code == 401
     assert _login(client, "ana@example.com").status_code == 200
-    lista = client.get("/api/conversations").json()
-    assert [c["titulo"] for c in lista] == ["Persiste"]
-    msgs = client.get(f"/api/conversations/{conv['id']}/messages").json()
-    assert [m["content_en"] for m in msgs] == ["Hello."]
+    assert [s["titulo"] for s in client.get("/api/sessions").json()] == ["Persiste"]
+    msgs = client.get(f"/api/sessions/{sess['id']}/messages").json()
+    assert [m["text_en"] for m in msgs] == ["Hello."]
 
 
-def test_init_db_idempotent_preserves_users_and_bumps_version(client, db_file):
-    _register(client)
+def test_init_db_idempotent_preserves_data_version3(client, db_file):
+    ana = _register(client)
+    sess = _seed_session(ana["id"])
+    _seed_vocab(ana["id"])
     db.init_db()
     db.init_db()
     assert client.get("/api/auth/me").status_code == 200
-    assert _query_one(db_file, "SELECT COUNT(*) AS n FROM users")["n"] == 1
+    assert [s["id"] for s in client.get("/api/sessions").json()] == [sess["id"]]
+    assert len(client.get("/api/vocab/due").json()) == 1
     conn = sqlite3.connect(str(db_file))
     try:
-        version = conn.execute("PRAGMA user_version").fetchone()[0]
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
     finally:
         conn.close()
-    assert version == 2
+
+
+def test_migration_v2_to_v3_drops_old_tables_keeps_users(tmp_path, monkeypatch):
+    path = tmp_path / "v2.db"
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE
+                COLLATE NOCASE, nome TEXT NOT NULL, senha_hash TEXT NOT NULL,
+                criado_em TEXT NOT NULL);
+            INSERT INTO users VALUES (1, 'velho@example.com', 'Velho', 'hash', '2026-01-01T00:00:00+00:00');
+            CREATE TABLE conversations (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+                titulo TEXT, criado_em TEXT NOT NULL, atualizado_em TEXT NOT NULL);
+            CREATE TABLE messages (id INTEGER PRIMARY KEY, conversation_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL, role TEXT NOT NULL, content_en TEXT NOT NULL,
+                criado_em TEXT NOT NULL);
+            CREATE TABLE corrections (id INTEGER PRIMARY KEY, message_id INTEGER NOT NULL,
+                user_id INTEGER NOT NULL, original TEXT, corrected TEXT,
+                explanation_pt TEXT, criado_em TEXT NOT NULL);
+            CREATE TABLE vocab_items (id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+                word TEXT NOT NULL, translation_pt TEXT, example_en TEXT,
+                ease REAL NOT NULL DEFAULT 2.5, interval_days INTEGER NOT NULL DEFAULT 0,
+                repetitions INTEGER NOT NULL DEFAULT 0, due_at TEXT NOT NULL,
+                criado_em TEXT NOT NULL, UNIQUE (user_id, word));
+            INSERT INTO conversations VALUES (1, 1, 'velha', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
+            INSERT INTO vocab_items VALUES (1, 1, 'went', 'foi', NULL, 2.5, 0, 0, '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00+00:00');
+            PRAGMA user_version = 2;
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setenv("DB_PATH", str(path))
+    db.init_db()
+    conn = sqlite3.connect(str(path))
+    try:
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+        assert {"learning_sessions", "messages", "vocab", "attempts", "users", "sessions"} <= tables
+        assert not ({"conversations", "corrections", "vocab_items"} & tables)
+        # messages v3 tem o schema do plano (sem conversation_id/content_en).
+        msg_cols = {r[1] for r in conn.execute("PRAGMA table_info(messages)")}
+        assert {"session_id", "text_en", "correction_json", "text_pt_explicacao"} <= msg_cols
+        assert "conversation_id" not in msg_cols and "content_en" not in msg_cols
+    finally:
+        conn.close()
+    # Segunda chamada (ja v3) nao apaga dados v3.
+    db.init_db()
+    conn = sqlite3.connect(str(path))
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+    finally:
+        conn.close()

@@ -2,25 +2,41 @@
 
 Escolha registrada (Todo 3): sqlite3 stdlib em vez de SQLAlchemy — nao
 infla a imagem com ORM/dependencias e basta p/ SQLite em arquivo unico
-na LAN. Todo 5 estende este modulo com as tabelas de aprendizado
-(conversations/messages/corrections/vocab_items, schema v2 + helpers
-CRUD sempre filtrados por user_id); migrations futuras via
-PRAGMA user_version (hoje version=2; v1 = users/sessions do Todo 3).
+na LAN. Migrations versionadas via PRAGMA user_version:
+  v1 (Todo 3): users + sessions (auth, token opaco)
+  v2 (Todo 5 inicial, SUBSTITUIDA): conversations/corrections/vocab_items
+  v3 (Todo 5 plano-exato): learning_sessions/messages/vocab/attempts
+
+COLLISOES resolvidas (plano l.140 x Todo 3):
+- A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
+  chama-se `learning_sessions`. Os paths de API continuam /api/sessions.
+- Os helpers do plano tambem colidem em nome com os de auth neste
+  modulo: create_session/get_session. create_session(token_hash,
+  user_id, expira_em) e get_session(token_hash) sao de AUTH (Todo 3,
+  chamados por app/auth.py, que nao muda neste todo); create_session
+  (user_id, titulo) e get_session(user_id, session_id) sao da
+  LEARNING (Todo 5, importados pelo Todo 4). As funcoes publicas fazem
+  dispatch por aridade/tipo (ver abaixo) — assinaturas antigas e novas
+  continuam funcionando nas duas formas.
+
+Fase dev: bancos existentes sao residuo de QA descartavel (testes usam
+DB temporario); a migracao v2->v3 DROPa as tabelas v2 se presentes.
+users/sessions (auth) nunca sao tocados por nenhuma migracao.
 
 Path vem da env DB_PATH (default /data/db/app.db, volume dados_db do
-compose montado em /data/db). Todas as queries sao parametrizadas —
-nenhum SQL montado por string com entrada do usuario.
+compose montado em /data/db). Todas as queries sao parametrizadas.
 
-Padrao de isolamento (Todo 5 aplica): toda query de tabela com dono
-deve filtrar por user_id obtido da sessao (get_current_user em
-app/auth.py), nunca de payload do cliente.
+Isolamento: toda query de tabela com dono filtra por user_id obtido da
+sessao (get_current_user em app/auth.py), nunca de payload do cliente.
+Anti-enumeracao: recurso de outro usuario -> router responde 404.
 """
 
+import json
 import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 2
+SCHEMA_USER_VERSION = 3
 
 
 def db_path() -> str:
@@ -53,7 +69,6 @@ def is_expired(expira_em: str) -> bool:
 
 
 def _parse_iso(value) -> datetime:
-    """ISO str/datetime -> datetime aware UTC (naive assume UTC)."""
     if isinstance(value, datetime):
         dt = value
     else:
@@ -67,14 +82,84 @@ def _now_arg(now=None) -> datetime:
     return _parse_iso(now) if now is not None else datetime.now(timezone.utc)
 
 
-def init_db() -> None:
-    """Migracao versionada idempotente (user_version 1 -> 2, Todo 5).
+_V3_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS learning_sessions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        titulo TEXT,
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        text_en TEXT NOT NULL,
+        text_pt_explicacao TEXT,
+        correction_json TEXT,
+        criado_em TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS vocab (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        en TEXT NOT NULL COLLATE NOCASE,
+        pt TEXT,
+        example_en TEXT,
+        ease REAL NOT NULL DEFAULT 2.5,
+        repetitions INTEGER NOT NULL DEFAULT 0,
+        interval_days INTEGER NOT NULL DEFAULT 0,
+        due_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (user_id, en)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS attempts (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        unit_id TEXT NOT NULL,
+        acertos INTEGER NOT NULL,
+        total INTEGER NOT NULL,
+        criado_em TEXT NOT NULL
+    )
+    """,
+]
 
-    CREATE TABLE/INDEX IF NOT EXISTS em todas as versoes: banco v1 so
-    ganha as tabelas novas; users/sessions (Todo 3) ficam intocados.
-    Sem framework de migracao, so sqlite3 stdlib.
+_V3_INDEXES_DDL = [
+    "CREATE INDEX IF NOT EXISTS idx_learning_sessions_user_atualizado"
+    " ON learning_sessions (user_id, atualizado_em DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_messages_user_session"
+    " ON messages (user_id, session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_messages_session"
+    " ON messages (session_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_vocab_user_due ON vocab (user_id, due_at)",
+    "CREATE INDEX IF NOT EXISTS idx_attempts_user_unit"
+    " ON attempts (user_id, unit_id)",
+]
+
+# Ordem filho->pai p/ FK ON: corrections referencia messages (v2),
+# messages referencia conversations (v2).
+_V2_TABLES_TO_DROP = ["corrections", "messages", "vocab_items", "conversations"]
+
+
+def init_db() -> None:
+    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (3).
+
+    - v0/v1: cria users/sessions (auth) + tabelas v3.
+    - v2 (schema inicial do Todo 5, divergente do plano): DROPa as
+      tabelas v2 (conversations/corrections/vocab_items/messages v2)
+      e cria as v3. Fase dev, sem dados de producao.
+    - v3: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
+    users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
+        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -96,83 +181,21 @@ def init_db() -> None:
             )
             """
         )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS conversations (
-                id INTEGER PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                titulo TEXT,
-                criado_em TEXT NOT NULL,
-                atualizado_em TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS messages (
-                id INTEGER PRIMARY KEY,
-                conversation_id INTEGER NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
-                content_en TEXT NOT NULL,
-                criado_em TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS corrections (
-                id INTEGER PRIMARY KEY,
-                message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                original TEXT,
-                corrected TEXT,
-                explanation_pt TEXT,
-                criado_em TEXT NOT NULL
-            )
-            """
-        )
-        conn.execute(
-            """
-            CREATE TABLE IF NOT EXISTS vocab_items (
-                id INTEGER PRIMARY KEY,
-                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-                word TEXT NOT NULL COLLATE NOCASE,
-                translation_pt TEXT,
-                example_en TEXT,
-                ease REAL NOT NULL DEFAULT 2.5,
-                interval_days INTEGER NOT NULL DEFAULT 0,
-                repetitions INTEGER NOT NULL DEFAULT 0,
-                due_at TEXT NOT NULL,
-                criado_em TEXT NOT NULL,
-                UNIQUE (user_id, word)
-            )
-            """
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_conversations_user_atualizado"
-            " ON conversations (user_id, atualizado_em DESC)"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_messages_user_conversation"
-            " ON messages (user_id, conversation_id)"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_messages_conversation"
-            " ON messages (conversation_id, id)"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_corrections_user_message"
-            " ON corrections (user_id, message_id)"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_vocab_user_due"
-            " ON vocab_items (user_id, due_at)"
-        )
-        conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_vocab_due ON vocab_items (due_at)"
-        )
-        conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
+        if current == 2:
+            for table in _V2_TABLES_TO_DROP:
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
+        for ddl in _V3_TABLES_DDL:
+            conn.execute(ddl)
+        for ddl in _V3_INDEXES_DDL:
+            conn.execute(ddl)
+        if current <= SCHEMA_USER_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
+
+
+# ---------------------------------------------------------------------------
+# Auth (Todo 3) — assinaturas preservadas; create_session/get_session
+# publicos abaixo fazem dispatch p/ estes privados (forma auth).
+# ---------------------------------------------------------------------------
 
 
 def count_users() -> int:
@@ -206,7 +229,7 @@ def create_user(nome: str, email: str, senha_hash: str) -> int:
         return int(cur.lastrowid)
 
 
-def create_session(token_hash: str, user_id: int, expira_em: str) -> None:
+def _create_auth_session(token_hash: str, user_id: int, expira_em: str) -> None:
     with get_connection() as conn:
         conn.execute(
             "INSERT INTO sessions (token_hash, user_id, criado_em, expira_em)"
@@ -215,7 +238,7 @@ def create_session(token_hash: str, user_id: int, expira_em: str) -> None:
         )
 
 
-def get_session(token_hash: str):
+def _get_auth_session(token_hash: str):
     with get_connection() as conn:
         return conn.execute(
             "SELECT token_hash, user_id, criado_em, expira_em FROM sessions"
@@ -235,331 +258,328 @@ def delete_expired_sessions(now_iso: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Todo 5: aprendizado por usuario. TODA query filtra user_id (obtido da
-# sessao em app/auth.py via get_current_user, nunca do payload).
-# Anti-enumeracao: o router traduz LookupError/None aqui em 404, nunca
-# 403, p/ nao vazar a existencia de conversa/vocab de outro usuario.
+# Todo 5 (plano-exato): aprendizado por usuario.
+# TODA query filtra user_id (da sessao, nunca do payload). O router
+# traduz LookupError/None em 404 (anti-enumeracao, nunca 403).
 # ---------------------------------------------------------------------------
 
+_LEARNING_SESSION_COLS = "id, user_id, titulo, criado_em, atualizado_em"
+_MESSAGE_COLS = (
+    "id, session_id, user_id, role, text_en, text_pt_explicacao,"
+    " correction_json, criado_em"
+)
+_VOCAB_COLS = (
+    "id, user_id, en, pt, example_en, ease, repetitions, interval_days,"
+    " due_at, created_at"
+)
+_ATTEMPT_COLS = "id, user_id, unit_id, acertos, total, criado_em"
 
-def create_conversation(user_id: int, titulo=None):
+
+def _create_learning_session(user_id: int, titulo=None):
     now = utcnow_iso()
     with get_connection() as conn:
         cur = conn.execute(
-            "INSERT INTO conversations (user_id, titulo, criado_em, atualizado_em)"
+            "INSERT INTO learning_sessions (user_id, titulo, criado_em, atualizado_em)"
             " VALUES (?, ?, ?, ?)",
             (user_id, titulo, now, now),
         )
         return conn.execute(
-            "SELECT id, user_id, titulo, criado_em, atualizado_em"
-            " FROM conversations WHERE id = ?",
+            f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
 
 
-def list_conversations(user_id: int):
+def _get_learning_session(user_id: int, session_id: int):
     with get_connection() as conn:
         return conn.execute(
-            "SELECT id, user_id, titulo, criado_em, atualizado_em"
-            " FROM conversations WHERE user_id = ?"
-            " ORDER BY atualizado_em DESC, id DESC",
+            f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions"
+            " WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        ).fetchone()
+
+
+def create_session(*args, **kwargs):
+    """Dispatch por colisao de nome (ver docstring do modulo).
+
+    Forma AUTH (Todo 3): create_session(token_hash, user_id, expira_em)
+    Forma LEARNING (Todo 5): create_session(user_id, titulo=None)
+    """
+    if "token_hash" in kwargs or "expira_em" in kwargs or len(args) == 3:
+        token_hash = kwargs.get("token_hash", args[0] if len(args) > 0 else None)
+        user_id = kwargs.get("user_id", args[1] if len(args) > 1 else None)
+        expira_em = kwargs.get("expira_em", args[2] if len(args) > 2 else None)
+        return _create_auth_session(token_hash, user_id, expira_em)
+    user_id = kwargs.get("user_id", args[0] if len(args) > 0 else None)
+    titulo = kwargs.get("titulo", args[1] if len(args) > 1 else None)
+    return _create_learning_session(user_id, titulo)
+
+
+def get_session(*args, **kwargs):
+    """Dispatch por colisao de nome (ver docstring do modulo).
+
+    Forma AUTH (Todo 3): get_session(token_hash:str)
+    Forma LEARNING (Todo 5): get_session(user_id, session_id)
+    """
+    if "token_hash" in kwargs or (len(args) == 1 and isinstance(args[0], str)):
+        token_hash = kwargs.get("token_hash", args[0] if args else None)
+        return _get_auth_session(token_hash)
+    user_id = kwargs.get("user_id", args[0] if len(args) > 0 else None)
+    session_id = kwargs.get(
+        "session_id", kwargs.get("id", args[1] if len(args) > 1 else None)
+    )
+    return _get_learning_session(user_id, session_id)
+
+
+def list_sessions(user_id: int):
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions"
+            " WHERE user_id = ? ORDER BY atualizado_em DESC, id DESC",
             (user_id,),
         ).fetchall()
 
 
-def get_conversation(user_id: int, conversation_id: int):
-    """Linha da conversa se ela e do user; None caso contrario (404 no router)."""
+def add_message(session_id, user_id, role, text_en, correction=None, text_pt_explicacao=None):
+    """Insere mensagem na learning_session do user e toca atualizado_em.
+
+    correction: dict (serializado em correction_json) ou str ja-JSON ou
+    None. LookupError se a sessao nao e do user (router -> 404).
+    """
+    if correction is None or isinstance(correction, str):
+        correction_json = correction
+    else:
+        correction_json = json.dumps(correction, ensure_ascii=False)
+    now = utcnow_iso()
     with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM learning_sessions WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        ).fetchone()
+        if owned is None:
+            raise LookupError("sessao nao encontrada para este usuario")
+        cur = conn.execute(
+            "INSERT INTO messages (session_id, user_id, role, text_en,"
+            " text_pt_explicacao, correction_json, criado_em)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, user_id, role, text_en, text_pt_explicacao, correction_json, now),
+        )
+        conn.execute(
+            "UPDATE learning_sessions SET atualizado_em = ?"
+            " WHERE id = ? AND user_id = ?",
+            (now, session_id, user_id),
+        )
         return conn.execute(
-            "SELECT id, user_id, titulo, criado_em, atualizado_em"
-            " FROM conversations WHERE id = ? AND user_id = ?",
-            (conversation_id, user_id),
+            f"SELECT {_MESSAGE_COLS} FROM messages WHERE id = ?",
+            (cur.lastrowid,),
         ).fetchone()
 
 
-def _owned_conversation(conn, user_id: int, conversation_id: int):
-    row = conn.execute(
-        "SELECT id FROM conversations WHERE id = ? AND user_id = ?",
-        (conversation_id, user_id),
-    ).fetchone()
-    if row is None:
-        raise LookupError("conversa nao encontrada para este usuario")
-    return row
-
-
-def _add_message_in_conn(conn, user_id, conversation_id, role, content_en, now):
-    cur = conn.execute(
-        "INSERT INTO messages (conversation_id, user_id, role, content_en, criado_em)"
-        " VALUES (?, ?, ?, ?, ?)",
-        (conversation_id, user_id, role, content_en, now),
-    )
-    conn.execute(
-        "UPDATE conversations SET atualizado_em = ? WHERE id = ? AND user_id = ?",
-        (now, conversation_id, user_id),
-    )
-    return conn.execute(
-        "SELECT id, conversation_id, user_id, role, content_en, criado_em"
-        " FROM messages WHERE id = ?",
-        (cur.lastrowid,),
-    ).fetchone()
-
-
-def add_message(user_id: int, conversation_id: int, role: str, content_en: str):
-    """Insere mensagem (e toca atualizado_em). LookupError se conv nao e do user."""
+def list_messages(user_id: int, session_id: int):
+    """Mensagens em ordem cronologica. LookupError se sessao nao e do user."""
     with get_connection() as conn:
-        _owned_conversation(conn, user_id, conversation_id)
-        return _add_message_in_conn(
-            conn, user_id, conversation_id, role, content_en, utcnow_iso()
-        )
-
-
-def list_messages(user_id: int, conversation_id: int):
-    """Mensagens em ordem cronologica. LookupError se conv nao e do user."""
-    with get_connection() as conn:
-        _owned_conversation(conn, user_id, conversation_id)
-        return conn.execute(
-            "SELECT id, conversation_id, user_id, role, content_en, criado_em"
-            " FROM messages WHERE conversation_id = ? AND user_id = ?"
-            " ORDER BY id ASC",
-            (conversation_id, user_id),
-        ).fetchall()
-
-
-def list_corrections_for_messages(user_id: int, message_ids):
-    """Correcoes do user p/ os message_ids dados (dict message_id -> [rows])."""
-    grouped = {mid: [] for mid in message_ids}
-    if not message_ids:
-        return grouped
-    placeholders = ", ".join("?" for _ in message_ids)
-    with get_connection() as conn:
-        rows = conn.execute(
-            "SELECT id, message_id, user_id, original, corrected, explanation_pt,"
-            f" criado_em FROM corrections WHERE user_id = ? AND message_id IN ({placeholders})"
-            " ORDER BY id ASC",
-            (user_id, *message_ids),
-        ).fetchall()
-    for row in rows:
-        grouped.setdefault(row["message_id"], []).append(row)
-    return grouped
-
-
-def _add_correction_in_conn(conn, user_id, message_id, original, corrected, explanation_pt, now):
-    cur = conn.execute(
-        "INSERT INTO corrections (message_id, user_id, original, corrected,"
-        " explanation_pt, criado_em) VALUES (?, ?, ?, ?, ?, ?)",
-        (message_id, user_id, original, corrected, explanation_pt, now),
-    )
-    return conn.execute(
-        "SELECT id, message_id, user_id, original, corrected, explanation_pt,"
-        " criado_em FROM corrections WHERE id = ?",
-        (cur.lastrowid,),
-    ).fetchone()
-
-
-def add_correction(user_id: int, message_id: int, original, corrected, explanation_pt):
-    """Insere correcao se a mensagem e do user. LookupError caso contrario."""
-    with get_connection() as conn:
-        msg = conn.execute(
-            "SELECT id FROM messages WHERE id = ? AND user_id = ?",
-            (message_id, user_id),
+        owned = conn.execute(
+            "SELECT id FROM learning_sessions WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
         ).fetchone()
-        if msg is None:
-            raise LookupError("mensagem nao encontrada para este usuario")
-        return _add_correction_in_conn(
-            conn, user_id, message_id, original, corrected, explanation_pt, utcnow_iso()
-        )
+        if owned is None:
+            raise LookupError("sessao nao encontrada para este usuario")
+        return conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages"
+            " WHERE session_id = ? AND user_id = ? ORDER BY id ASC",
+            (session_id, user_id),
+        ).fetchall()
 
 
-def _normalize_word(word: str) -> str:
-    normalized = (word or "").strip().lower()
+def _normalize_en(en: str) -> str:
+    normalized = (en or "").strip().lower()
     if not normalized:
         raise ValueError("palavra vazia")
     return normalized
 
 
-def _upsert_vocab_in_conn(conn, user_id, word, translation_pt, example_en, now):
-    # Dedup por (user_id, word normalizada minusculas); duplicado atualiza
-    # traducao/exemplo mas NAO reseta o estado SRS (ease/intervalo/reps/due).
-    normalized = _normalize_word(word)
-    conn.execute(
-        "INSERT INTO vocab_items (user_id, word, translation_pt, example_en,"
-        " ease, interval_days, repetitions, due_at, criado_em)"
-        " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)"
-        " ON CONFLICT (user_id, word) DO UPDATE SET"
-        " translation_pt = excluded.translation_pt,"
-        " example_en = excluded.example_en",
-        (user_id, normalized, translation_pt, example_en, now, now),
-    )
-    return conn.execute(
-        "SELECT id, user_id, word, translation_pt, example_en, ease,"
-        " interval_days, repetitions, due_at, criado_em FROM vocab_items"
-        " WHERE user_id = ? AND word = ?",
-        (user_id, normalized),
-    ).fetchone()
+def upsert_vocab(user_id: int, en: str, pt=None, example_en=None, now=None):
+    """Dedup por (user_id, en normalizada minusculas).
 
-
-def upsert_vocab(user_id: int, word: str, translation_pt=None, example_en=None, now=None):
-    """Cria vocab novo (due_at=now, vencido ja) ou atualiza duplicado."""
+    Novo: due_at=now (ja vencido), ease 2.5, repetitions/interval 0.
+    Duplicado: atualiza pt/example_en, NAO reseta o estado SRS.
+    """
+    normalized = _normalize_en(en)
     now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
     with get_connection() as conn:
-        return _upsert_vocab_in_conn(
-            conn, user_id, word, translation_pt, example_en, now_iso
+        conn.execute(
+            "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
+            " repetitions, interval_days, due_at, created_at)"
+            " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)"
+            " ON CONFLICT (user_id, en) DO UPDATE SET"
+            " pt = excluded.pt, example_en = excluded.example_en",
+            (user_id, normalized, pt, example_en, now_iso, now_iso),
         )
+        return conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? AND en = ?",
+            (user_id, normalized),
+        ).fetchone()
 
 
 def get_due_vocab(user_id: int, limit: int = 20, now=None):
     now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
     with get_connection() as conn:
         return conn.execute(
-            "SELECT id, user_id, word, translation_pt, example_en, ease,"
-            " interval_days, repetitions, due_at, criado_em FROM vocab_items"
+            f"SELECT {_VOCAB_COLS} FROM vocab"
             " WHERE user_id = ? AND due_at <= ? ORDER BY due_at ASC, id ASC LIMIT ?",
             (user_id, now_iso, int(limit)),
         ).fetchall()
 
 
 def review_vocab(user_id: int, vocab_id: int, grade: int, now=None):
-    """SM-2 simplificado (grade 0..3); None se o item nao e do user.
+    """SM-2 simplificado, grade 0..5 (plano l.140). None se nao e do user.
 
-    - grade < 2 (erro): repetitions=0, interval_days=0, due_at=now
-      (re-vencimento imediato p/ relearn hoje), ease inalterado.
-    - grade >= 2 (acerto): interval = 1 se repetitions==0, 6 se
-      repetitions==1, senao round(interval_days * ease); repetitions+=1;
-      ease += 0.1 (grade 3) ou -0.2 (grade 2), clamp minimo 1.3;
-      due_at = now + interval_days.
+    - grade <= 2 (erro): repetitions=0, interval_days=0, due_at=now
+      (relearn hoje), ease inalterado.
+    - grade == 3 (meio; plano silencioso — escolha documentada):
+      repetitions+=1, interval_days=1, ease=max(1.3, ease-0.2).
+    - grade >= 4 (acerto): repetitions+=1; intervalo pela NOVA
+      repetitions: 1 -> 1d, 2 -> 3d, >=3 -> round(intervalo_anterior
+      * ease) (sequencia 1,3,9.. aprox. via ease); ease =
+      max(1.3, ease + (0.1 se grade==5 senao 0.0)); due_at=now+intervalo.
     """
-    if not isinstance(grade, int) or isinstance(grade, bool) or not 0 <= grade <= 3:
-        raise ValueError("grade deve ser inteiro entre 0 e 3")
+    if not isinstance(grade, int) or isinstance(grade, bool) or not 0 <= grade <= 5:
+        raise ValueError("grade deve ser inteiro entre 0 e 5")
     now_dt = _now_arg(now)
     with get_connection() as conn:
         row = conn.execute(
-            "SELECT id, user_id, word, translation_pt, example_en, ease,"
-            " interval_days, repetitions, due_at, criado_em FROM vocab_items"
-            " WHERE id = ? AND user_id = ?",
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE id = ? AND user_id = ?",
             (vocab_id, user_id),
         ).fetchone()
         if row is None:
             return None
-        if grade < 2:
+        ease_old = float(row["ease"])
+        if grade <= 2:
             repetitions = 0
             interval_days = 0
-            ease = float(row["ease"])
-            due_at = now_dt
+            ease = ease_old
+        elif grade == 3:
+            repetitions = int(row["repetitions"]) + 1
+            interval_days = 1
+            ease = max(1.3, ease_old - 0.2)
         else:
-            repetitions = int(row["repetitions"])
-            ease_old = float(row["ease"])
-            if repetitions == 0:
+            repetitions = int(row["repetitions"]) + 1
+            if repetitions == 1:
                 interval_days = 1
-            elif repetitions == 1:
-                interval_days = 6
+            elif repetitions == 2:
+                interval_days = 3
             else:
                 interval_days = round(int(row["interval_days"]) * ease_old)
-            repetitions += 1
-            ease = max(1.3, ease_old + (0.1 if grade == 3 else -0.2))
-            due_at = now_dt + timedelta(days=interval_days)
+            ease = max(1.3, ease_old + (0.1 if grade == 5 else 0.0))
+        due_at = now_dt + timedelta(days=interval_days)
         conn.execute(
-            "UPDATE vocab_items SET ease = ?, interval_days = ?, repetitions = ?,"
-            " due_at = ? WHERE id = ? AND user_id = ?",
+            "UPDATE vocab SET ease = ?, interval_days = ?, repetitions = ?, due_at = ?"
+            " WHERE id = ? AND user_id = ?",
             (ease, int(interval_days), int(repetitions), due_at.isoformat(), vocab_id, user_id),
         )
         return conn.execute(
-            "SELECT id, user_id, word, translation_pt, example_en, ease,"
-            " interval_days, repetitions, due_at, criado_em FROM vocab_items"
-            " WHERE id = ? AND user_id = ?",
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE id = ? AND user_id = ?",
             (vocab_id, user_id),
         ).fetchone()
 
 
+def record_attempt(user_id: int, unit_id, acertos: int, total: int):
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO attempts (user_id, unit_id, acertos, total, criado_em)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (user_id, unit_id, int(acertos), int(total), utcnow_iso()),
+        )
+        return conn.execute(
+            f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+
+
+def _progress_nivel(conn, user_id: int):
+    """nivel de user_learning (tabela do Todo 4) se existir; senao None."""
+    exists = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_learning'"
+    ).fetchone()
+    if exists is None:
+        return None
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(user_learning)").fetchall()]
+    if "nivel" not in cols or "user_id" not in cols:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT nivel FROM user_learning WHERE user_id = ? ORDER BY rowid DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    return row["nivel"] if row is not None else None
+
+
+def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
+    """Dias consecutivos com >=1 mensagem, ancorado em hoje ou ontem."""
+    rows = conn.execute(
+        "SELECT criado_em FROM messages WHERE user_id = ?", (user_id,)
+    ).fetchall()
+    days = set()
+    for r in rows:
+        try:
+            days.add(_parse_iso(r["criado_em"]).date())
+        except (TypeError, ValueError):
+            continue
+    today = now_dt.date()
+    if today in days:
+        anchor = today
+    elif today - timedelta(days=1) in days:
+        anchor = today - timedelta(days=1)
+    else:
+        return 0
+    streak = 0
+    day = anchor
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
 def get_progress(user_id: int, now=None) -> dict:
+    """Campos do plano: nivel, unidades_concluidas, streak_dias,
+    total_correcoes, vocab_dominio (+ extras total_* p/ UI/testes)."""
     now_dt = _now_arg(now)
     now_iso = now_dt.isoformat()
-    since_7d = (now_dt - timedelta(days=7)).isoformat()
     with get_connection() as conn:
 
         def _count(sql, params):
             return int(conn.execute(sql, params).fetchone()["n"])
 
         return {
-            "total_conversations": _count(
-                "SELECT COUNT(*) AS n FROM conversations WHERE user_id = ?", (user_id,)
+            "nivel": _progress_nivel(conn, user_id),
+            "unidades_concluidas": _count(
+                "SELECT COUNT(DISTINCT unit_id) AS n FROM attempts"
+                " WHERE user_id = ? AND total > 0 AND acertos >= total",
+                (user_id,),
+            ),
+            "streak_dias": _progress_streak(conn, user_id, now_dt),
+            "total_correcoes": _count(
+                "SELECT COUNT(*) AS n FROM messages"
+                " WHERE user_id = ? AND correction_json IS NOT NULL",
+                (user_id,),
+            ),
+            "vocab_dominio": _count(
+                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ? AND repetitions >= 3",
+                (user_id,),
+            ),
+            "total_sessions": _count(
+                "SELECT COUNT(*) AS n FROM learning_sessions WHERE user_id = ?",
+                (user_id,),
             ),
             "total_messages": _count(
                 "SELECT COUNT(*) AS n FROM messages WHERE user_id = ?", (user_id,)
             ),
-            "corrections_count": _count(
-                "SELECT COUNT(*) AS n FROM corrections WHERE user_id = ?", (user_id,)
-            ),
             "vocab_due": _count(
-                "SELECT COUNT(*) AS n FROM vocab_items"
-                " WHERE user_id = ? AND due_at <= ?",
+                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ? AND due_at <= ?",
                 (user_id, now_iso),
             ),
             "vocab_total": _count(
-                "SELECT COUNT(*) AS n FROM vocab_items WHERE user_id = ?", (user_id,)
+                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ?", (user_id,)
             ),
-            "messages_7d": _count(
-                "SELECT COUNT(*) AS n FROM messages WHERE user_id = ? AND criado_em >= ?",
-                (user_id, since_7d),
-            ),
-        }
-
-
-def persist_message_exchange(
-    user_id: int,
-    conversation_id: int,
-    content_en: str,
-    reply_en=None,
-    correction=None,
-    new_vocab=None,
-) -> dict:
-    """TODO 4 hook (payload-driven, sem LLM): persiste na MESMA transacao
-    a mensagem do aluno e, se reply_en presente, a do assistente; a
-    correcao (se presente) e ligada a mensagem do assistente (ou a do
-    aluno quando nao ha reply); new_vocab vira vocab_items via upsert.
-    LookupError se a conversa nao e do user (router traduz em 404).
-    correction: dict {original, corrected, explanation_pt} ou None.
-    new_vocab: lista de dicts {word, translation_pt, example_en}.
-    """
-    now = utcnow_iso()
-    with get_connection() as conn:
-        _owned_conversation(conn, user_id, conversation_id)
-        user_message = _add_message_in_conn(
-            conn, user_id, conversation_id, "user", content_en, now
-        )
-        assistant_message = None
-        if reply_en:
-            assistant_message = _add_message_in_conn(
-                conn, user_id, conversation_id, "assistant", reply_en, now
-            )
-        correction_row = None
-        if correction:
-            target_id = (
-                assistant_message["id"] if assistant_message else user_message["id"]
-            )
-            correction_row = _add_correction_in_conn(
-                conn,
-                user_id,
-                target_id,
-                correction.get("original"),
-                correction.get("corrected"),
-                correction.get("explanation_pt"),
-                now,
-            )
-        vocab_rows = []
-        for item in new_vocab or []:
-            vocab_rows.append(
-                _upsert_vocab_in_conn(
-                    conn,
-                    user_id,
-                    item.get("word"),
-                    item.get("translation_pt"),
-                    item.get("example_en"),
-                    now,
-                )
-            )
-        return {
-            "user_message": user_message,
-            "assistant_message": assistant_message,
-            "correction": correction_row,
-            "vocab_items": vocab_rows,
         }
