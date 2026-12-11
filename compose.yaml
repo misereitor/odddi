@@ -1,0 +1,94 @@
+name: ingles-ia-local
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+x-gpu: &gpu
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - driver: nvidia
+            count: all
+            capabilities: [gpu]
+
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    <<: *gpu
+    ports:
+      - "${BIND_ADDR:-127.0.0.1}:${APP_PORT:-3100}:3100"
+    environment:
+      LLM_BASE_URL: "${LLM_BASE_URL:-http://llm:11434}"
+      TUTOR_MODEL: "${TUTOR_MODEL:-gemma4:12b}"
+    volumes:
+      - dados_db:/data/db
+      - modelos_voz:/models/voice
+    logging: *default-logging
+
+  # Runtime DEFAULT (vencedor do Todo 1: docs/model-decision.md).
+  # Ativo com COMPOSE_PROFILES=ollama (padrao em .env.example).
+  llm:
+    profiles: ["ollama"]
+    # ollama/ollama 0.33.2 (mesma versao do servico do host) pinada por digest
+    # (pull do Todo 2, 2026-12-11). A `latest` atual (0.40.21) NAO serve no
+    # bind :ro: exige criar manifests-v2 e /api/tags retorna 500 (provado);
+    # a 0.33.2 le manifests/ read-only e lista os modelos do host.
+    # ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2
+    image: ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2
+    restart: unless-stopped
+    <<: *gpu
+    volumes:
+      # Fonte = dir. REAL de modelos do servico Ollama do host
+      # (systemctl cat ollama -> User=ollama, home=/usr/share/ollama).
+      - /usr/share/ollama/.ollama/models:/root/.ollama/models:ro
+    environment:
+      OLLAMA_MODELS: /root/.ollama/models
+      OLLAMA_CONTEXT_LENGTH: "8192"
+      OLLAMA_HOST: "0.0.0.0:11434"
+    expose:
+      - "11434"
+    logging: *default-logging
+
+  # Runtime OPCIONAL (nao-vencedor do Todo 1), documentado, nao-default.
+  # Uso: COMPOSE_PROFILES=llama LLM_BASE_URL=http://llm-llama:8080 docker compose up -d
+  # GGUF resolvido read-only do dir. de modelos do host (mesmo bind do Ollama);
+  # padrao = blob do gemma4:12b Q4_K_M (docs/model-decision.md). Sobrescreva
+  # com GGUF_MODEL=/root/.ollama/models/blobs/sha256-<digest> se trocar modelo.
+  llm-llama:
+    profiles: ["llama"]
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda@sha256:5bb779a449a18d8f4333e9814e887746342fe555c528f5eabc92b2093e32673a
+    restart: unless-stopped
+    <<: *gpu
+    volumes:
+      - /usr/share/ollama/.ollama/models:/root/.ollama/models:ro
+    command:
+      - "-m"
+      - "${GGUF_MODEL:-/root/.ollama/models/blobs/sha256-1278394b693672ac2799eadc9a83fd98259a6a88a40acfb1dcaa6c6fc895a606}"
+      - "-c"
+      - "8192"
+      - "-fa"
+      - "on"
+      - "--cache-type-k"
+      - "q8_0"
+      - "--cache-type-v"
+      - "q8_0"
+      - "-ngl"
+      - "99"
+      - "--host"
+      - "0.0.0.0"
+      - "--port"
+      - "8080"
+    expose:
+      - "8080"
+    logging: *default-logging
+
+volumes:
+  dados_db:
+  modelos_voz:
