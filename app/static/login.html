@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Entrar — Tutora de inglês</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topo">
+  <span class="marca">Tutora de inglês</span>
+</header>
+<main>
+  <section class="cartao" aria-labelledby="titulo-entrar">
+    <h1 id="titulo-entrar">Entrar</h1>
+    <p>Converse em inglês por voz ou texto, ouça a tutora e corrija seus erros.</p>
+    <form id="form-login" class="autenticacao">
+      <label for="login-email">E-mail
+        <input id="login-email" name="email" type="email" autocomplete="username" required>
+      </label>
+      <label for="login-senha">Senha
+        <input id="login-senha" name="senha" type="password" autocomplete="current-password" required>
+      </label>
+      <button type="submit" id="btn-entrar">Entrar</button>
+    </form>
+    <p id="login-erro" class="erro" role="alert"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-criar">
+    <h2 id="titulo-criar">Criar conta</h2>
+    <form id="form-registro" class="autenticacao">
+      <label for="registro-nome">Nome
+        <input id="registro-nome" name="nome" type="text" autocomplete="name" required>
+      </label>
+      <label for="registro-email">E-mail
+        <input id="registro-email" name="email" type="email" autocomplete="email" required>
+      </label>
+      <label for="registro-senha">Senha (mínimo 8 caracteres)
+        <input id="registro-senha" name="senha" type="password" autocomplete="new-password" minlength="8" required>
+      </label>
+      <button type="submit" id="btn-criar-conta">Criar conta</button>
+    </form>
+    <p id="registro-erro" class="erro" role="alert"></p>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

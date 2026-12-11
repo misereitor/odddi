@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Plano — Tutora de inglês</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topo">
+  <span class="marca">Tutora de inglês</span>
+  <nav aria-label="Navegação principal">
+    <a href="/">Conversar</a>
+    <a href="/plano" aria-current="page">Plano</a>
+    <a href="/progresso">Progresso</a>
+    <button type="button" id="btn-sair">Sair</button>
+  </nav>
+</header>
+<main>
+  <h1>Meu plano</h1>
+
+  <section class="cartao" aria-labelledby="titulo-nivel">
+    <h2 id="titulo-nivel">Nível atual</h2>
+    <p>Nível: <strong id="nivel-atual">—</strong></p>
+    <p id="plano-erro" class="erro" role="alert"></p>
+    <div class="linha-acoes">
+      <button type="button" id="btn-refazer-placement">Refazer teste de nível</button>
+      <label for="select-nivel">Mudar nível manualmente:
+        <select id="select-nivel">
+          <option value="A1">A1</option>
+          <option value="A2">A2</option>
+          <option value="B1">B1</option>
+          <option value="B2">B2</option>
+          <option value="C1">C1</option>
+        </select>
+      </label>
+      <button type="button" id="btn-salvar-nivel" class="secundario">Salvar nível</button>
+    </div>
+  </section>
+
+  <section class="cartao oculto" id="secao-placement" aria-labelledby="titulo-placement">
+    <h2 id="titulo-placement">Teste de nível</h2>
+    <p>Responda às perguntas. Você pode refazer quando quiser.</p>
+    <form id="form-placement" class="autenticacao"></form>
+    <button type="button" id="btn-enviar-placement">Enviar respostas</button>
+    <p id="placement-resultado" aria-live="polite"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-trilha">
+    <h2 id="titulo-trilha">Trilha de unidades</h2>
+    <ul id="trilha-unidades" class="trilha"></ul>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-vocab-hoje">
+    <h2 id="titulo-vocab-hoje">Vocabulário de hoje</h2>
+    <button type="button" id="btn-estudar-vocab">Estudar vocabulário de hoje</button>
+    <div id="srs-painel" class="oculto">
+      <p id="srs-en"></p>
+      <p id="srs-pt" class="oculto"></p>
+      <p id="srs-exemplo" class="oculto"></p>
+      <p id="srs-contador"></p>
+      <button type="button" id="btn-virar-carta">Virar e ver em português</button>
+      <div class="progresso-grade" id="srs-notas" role="group" aria-label="Nota da revisão">
+        <button type="button" data-grade="0">0 — Não lembrei</button>
+        <button type="button" data-grade="1">1</button>
+        <button type="button" data-grade="2">2</button>
+        <button type="button" data-grade="3">3 — Mais ou menos</button>
+        <button type="button" data-grade="4">4</button>
+        <button type="button" data-grade="5">5 — Fácil</button>
+      </div>
+    </div>
+    <p id="srs-vazio" class="oculto">Nada vencido por hoje. Volte depois de conversar — palavras novas entram aqui.</p>
+    <p id="srs-erro" class="erro" role="alert"></p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-progresso-plano">
+    <h2 id="titulo-progresso-plano">Progresso</h2>
+    <dl class="progresso-lista" id="progresso-lista">
+      <dt>Nível</dt><dd data-campo="nivel">—</dd>
+      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">—</dd>
+      <dt>Correções recebidas</dt><dd data-campo="correcoes">—</dd>
+      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">—</dd>
+      <dt>Unidades concluídas</dt><dd data-campo="unidades">—</dd>
+    </dl>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

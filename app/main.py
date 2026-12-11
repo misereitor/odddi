@@ -1,10 +1,15 @@
 import os
 import urllib.request
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app import auth, db, learning, stt, tts, tutor
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 @asynccontextmanager
@@ -22,6 +27,43 @@ app.include_router(learning.router)
 app.include_router(tutor.router)
 app.include_router(stt.router)
 app.include_router(tts.router)
+
+
+# --- Frontend estatico (Todo 9): HTML/CSS/JS puros, zero CDN externo.
+# Paginas protegidas exigem a sessao (cookie do Todo 3) NO SERVIDOR:
+# sem login, / /plano e /progresso redirecionam p/ /login (302) —
+# a guarda no cliente (app.js, via /api/auth/me) e so reforco.
+
+
+def _pagina_protegida(request: Request, filename: str):
+    try:
+        auth.get_current_user(request)
+    except HTTPException:
+        return RedirectResponse(url="/login", status_code=302)
+    return FileResponse(STATIC_DIR / filename, media_type="text/html")
+
+
+@app.get("/login")
+def pagina_login():
+    return FileResponse(STATIC_DIR / "login.html", media_type="text/html")
+
+
+@app.get("/")
+def pagina_chat(request: Request):
+    return _pagina_protegida(request, "index.html")
+
+
+@app.get("/plano")
+def pagina_plano(request: Request):
+    return _pagina_protegida(request, "plano.html")
+
+
+@app.get("/progresso")
+def pagina_progresso(request: Request):
+    return _pagina_protegida(request, "progresso.html")
+
+
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
 @app.get("/health")

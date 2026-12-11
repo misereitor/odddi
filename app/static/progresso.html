@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Progresso — Tutora de inglês</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topo">
+  <span class="marca">Tutora de inglês</span>
+  <nav aria-label="Navegação principal">
+    <a href="/">Conversar</a>
+    <a href="/plano">Plano</a>
+    <a href="/progresso" aria-current="page">Progresso</a>
+    <button type="button" id="btn-sair">Sair</button>
+  </nav>
+</header>
+<main>
+  <h1>Progresso</h1>
+  <section class="cartao" aria-labelledby="titulo-progresso">
+    <h2 id="titulo-progresso">Seu progresso</h2>
+    <p id="progresso-erro" class="erro" role="alert"></p>
+    <dl class="progresso-lista" id="progresso-lista">
+      <dt>Nível</dt><dd data-campo="nivel">—</dd>
+      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">—</dd>
+      <dt>Correções recebidas</dt><dd data-campo="correcoes">—</dd>
+      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">—</dd>
+      <dt>Unidades concluídas</dt><dd data-campo="unidades">—</dd>
+    </dl>
+    <p><a href="/plano">Ver meu plano e estudar vocabulário de hoje</a></p>
+  </section>
+</main>
+<script src="/static/app.js"></script>
+</body>
+</html>

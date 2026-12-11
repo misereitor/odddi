@@ -1,0 +1,135 @@
+/* Interface PT-BR da tutora — CSS puro, sem framework, sem CDN. */
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+  background: #f4f6f8;
+  color: #1c2333;
+  line-height: 1.45;
+}
+header.topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
+  background: #1f3a5f;
+  color: #fff;
+}
+header.topo .marca { font-weight: 700; font-size: 1.1rem; margin-right: auto; }
+header.topo nav { display: flex; flex-wrap: wrap; gap: 8px; }
+header.topo a, header.topo button {
+  color: #fff;
+  background: transparent;
+  border: 1px solid rgba(255,255,255,.6);
+  border-radius: 8px;
+  padding: 0 14px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  font-size: 1rem;
+  cursor: pointer;
+}
+main { max-width: 860px; margin: 0 auto; padding: 16px; }
+button, select, input, textarea { font-size: 1rem; }
+button {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 10px 16px;
+  border-radius: 10px;
+  border: 1px solid #1f3a5f;
+  background: #2b5aa6;
+  color: #fff;
+  cursor: pointer;
+}
+button:disabled { opacity: .45; cursor: not-allowed; }
+button.secundario { background: #fff; color: #1f3a5f; }
+button.perigo { background: #fff; color: #9b1c1c; border-color: #9b1c1c; }
+input[type="text"], input[type="email"], input[type="password"], textarea, select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 1px solid #9aa7b8;
+  border-radius: 10px;
+  background: #fff;
+  color: #1c2333;
+}
+.cartao {
+  background: #fff;
+  border: 1px solid #d5dde8;
+  border-radius: 14px;
+  padding: 16px;
+  margin: 14px 0;
+}
+.erro { color: #9b1c1c; min-height: 1.4em; }
+.aviso { color: #6b4e00; }
+.oculto { display: none !important; }
+
+/* Chat */
+#chat-messages { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+.balao { max-width: 85%; padding: 10px 14px; border-radius: 14px; overflow-wrap: anywhere; }
+.balao-aluno { align-self: flex-end; background: #dbeafe; border-bottom-right-radius: 4px; }
+.balao-tutor { align-self: flex-start; background: #fff; border: 1px solid #d5dde8; border-bottom-left-radius: 4px; }
+.balao .acoes { margin-top: 6px; display: flex; gap: 8px; flex-wrap: wrap; }
+.cartao-correcao {
+  align-self: stretch;
+  background: #eef7ee;
+  border: 1px solid #7fb069;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.cartao-correcao h3 { margin: 0 0 6px; font-size: 1rem; }
+.cartao-correcao .acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.composer { display: flex; flex-direction: column; gap: 10px; }
+.linha-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.linha-acoes textarea { flex: 1 1 220px; }
+#transcript-box.needs-confirmation {
+  background: #fff3cd;
+  border: 2px solid #d9a400;
+}
+.selo-confianca {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #dbeafe;
+  border: 1px solid #2b5aa6;
+  font-size: .9rem;
+}
+.selo-confianca.baixa { background: #fff3cd; border-color: #d9a400; }
+#mic-btn.gravando { background: #9b1c1c; border-color: #9b1c1c; }
+.rotulo-autoplay { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.rotulo-autoplay input[type="checkbox"] { width: 22px; height: 22px; }
+
+/* Plano / trilha / SRS */
+.trilha { list-style: none; margin: 10px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.trilha li {
+  border: 1px solid #d5dde8;
+  background: #fff;
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+}
+.status { font-weight: 700; }
+.status-concluida { color: #2e7d32; }
+.status-em_andamento { color: #1f3a5f; }
+.status-bloqueada { color: #8a97a8; }
+.progresso-grade { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.progresso-grade button { flex: 1 1 44px; }
+#srs-pt { font-size: 1.3rem; font-weight: 700; }
+#srs-en { font-size: 1.6rem; font-weight: 700; }
+dl.progresso-lista { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; }
+dl.progresso-lista dt { font-weight: 600; }
+dl.progresso-lista dd { margin: 0; text-align: right; }
+form.autenticacao { display: flex; flex-direction: column; gap: 10px; }
+form.autenticacao label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+
+@media (max-width: 560px) {
+  main { padding: 10px; }
+  .balao { max-width: 95%; }
+  .linha-acoes button { flex: 1 1 auto; }
+}

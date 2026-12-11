@@ -64,3 +64,11 @@
 - Chat 502 na 1a chamada com Ollama frio e o timeout de 60s do tutor no
   cold-load do gemma4 (pre-existente Todo 4): p/ QA de chat, aquecer o
   modelo antes ou aceitar ~21s quente. TTS nao participa disso.
+
+## Todo 9 (frontend PT-BR, 2026-12-11, worktree ingles-ia-local-wave4)
+- Guarda de pagina protegida NO SERVIDOR: / /plano /progresso sem cookie -> 302 /login em app/main.py (get_current_user). Cliente via /api/auth/me e so reforco. Teste com follow_redirects=False p/ assertar o redirect de verdade.
+- STT nunca auto-envia: funcoes puras exportadas no app.js (sttNeedsConfirmation/canSendTranscript) decidem o bloqueio; needs_confirmation desabilita o botao de enviar a transcricao ate o clique "Confirmo o texto acima" (editar o texto nao confirma). Provado com node require() do app.js (guarda `typeof document` + module.exports).
+- /api/progress real (Todo 5) usa streak_dias/total_correcoes/vocab_dominio/unidades_concluidas; a UI aceita tambem os aliases curtos (streak/correcoes/dominio/unidades) via pickProgress.
+- Nao ha GET das tarefas do placement: o JS embute enunciados/opcoes SEM respostas (PLACEMENT_TASKS) e o servidor pontua. Se curriculum.json mudar, atualizar os dois.
+- Seletor "API (teste)" do STT so aparece com provider_api_available=true de /api/stt/config (no compose padrao: false, oculto).
+- E2E real 3100 com gemma4:12b aquecido: chat 56s, correction real, TTS en/pt wav RIFF dos dois lados; a frio a 1a chamada estoura os 60s do tutor (pre-existente). test_tampered_token_401 PASSOU neste ambiente (solo e na suite de 67), divergindo do brief — registrado no evidence sem tocar auth.py.
