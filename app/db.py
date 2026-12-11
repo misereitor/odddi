@@ -11,6 +11,8 @@ na LAN. Migrations versionadas via PRAGMA user_version:
   v6 (R2): user_learning ganha level_source/placement_taken_at (verdade
     da origem do nivel) + user_prefs (onboarding/preferencias). Linhas
     existentes ficam com level_source NULL (nada de placement fake).
+  v7 (R3): user_prefs ganha voice_en/voice_pt (vozes escolhidas pelo
+    aluno, NULL = padrao do servidor). Dados existentes preservados.
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -41,7 +43,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 6
+SCHEMA_USER_VERSION = 7
 
 
 def db_path() -> str:
@@ -200,9 +202,17 @@ _V6_TABLES_DDL = [
         familiarity TEXT,
         pt_support INTEGER DEFAULT 1,
         tutor_style TEXT DEFAULT 'acolhedora',
-        onboarding_done INTEGER DEFAULT 0
+        onboarding_done INTEGER DEFAULT 0,
+        voice_en TEXT,
+        voice_pt TEXT
     )
     """
+]
+
+# R3 (v7): vozes escolhidas pelo aluno em user_prefs (NULL = padrao).
+_V7_USER_PREFS_COLUMNS = [
+    ("voice_en", "ALTER TABLE user_prefs ADD COLUMN voice_en TEXT"),
+    ("voice_pt", "ALTER TABLE user_prefs ADD COLUMN voice_pt TEXT"),
 ]
 
 _V6_USER_LEARNING_COLUMNS = [
@@ -214,6 +224,10 @@ _V6_USER_LEARNING_COLUMNS = [
 ]
 
 _USER_PREFS_COLS = (
+    "user_id, display_name, goal, familiarity, pt_support, tutor_style,"
+    " onboarding_done, voice_en, voice_pt"
+)
+_USER_PREFS_COLS_V6 = (
     "user_id, display_name, goal, familiarity, pt_support, tutor_style,"
     " onboarding_done"
 )
@@ -236,6 +250,8 @@ def init_db() -> None:
     - v6 (R2): cria user_prefs + ALTER user_learning
       (level_source/placement_taken_at) SO se a coluna faltar; dados
       v5 ficam intactos e com level_source NULL.
+    - v7 (R3): ALTER user_prefs (voice_en/voice_pt) SO se faltar;
+      dados v6 ficam intactos (vozes NULL = padrao do servidor).
     users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
@@ -279,6 +295,12 @@ def init_db() -> None:
         }
         for nome_coluna, ddl_alter in _V6_USER_LEARNING_COLUMNS:
             if nome_coluna not in colunas_ul:
+                conn.execute(ddl_alter)
+        colunas_prefs = {
+            r["name"] for r in conn.execute("PRAGMA table_info(user_prefs)")
+        }
+        for nome_coluna, ddl_alter in _V7_USER_PREFS_COLUMNS:
+            if nome_coluna not in colunas_prefs:
                 conn.execute(ddl_alter)
         if current <= SCHEMA_USER_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
@@ -662,9 +684,20 @@ def set_user_learning(
         ).fetchone()
 
 
+def _prefs_cols_present(conn) -> str:
+    """Colunas de user_prefs disponiveis (v6 sem vozes / v7 com vozes)."""
+    cols = {
+        r["name"] for r in conn.execute("PRAGMA table_info(user_prefs)")
+    }
+    if {"voice_en", "voice_pt"} <= cols:
+        return _USER_PREFS_COLS
+    return _USER_PREFS_COLS_V6
+
+
 def get_user_prefs(user_id: int):
-    """Linha de user_prefs (v6) do user ou None. Leitura tolerante:
-    sem a tabela (banco pre-v6 nao migrado) retorna None."""
+    """Linha de user_prefs (v6/v7) do user ou None. Leitura tolerante:
+    sem a tabela (banco pre-v6 nao migrado) retorna None; banco v6 sem
+    as colunas de voz devolve a linha v6 (voice_* ausentes = None)."""
     with get_connection() as conn:
         exists = conn.execute(
             "SELECT name FROM sqlite_master WHERE type = 'table'"
@@ -673,9 +706,13 @@ def get_user_prefs(user_id: int):
         if exists is None:
             return None
         return conn.execute(
-            f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
+            f"SELECT {_prefs_cols_present(conn)} FROM user_prefs WHERE user_id = ?",
             (user_id,),
         ).fetchone()
+
+
+# Sentinela R3: "nao tocar" nas vozes (None explicito LIMPA a voz).
+_PRESERVE = object()
 
 
 def upsert_user_prefs(
@@ -686,14 +723,25 @@ def upsert_user_prefs(
     pt_support=None,
     tutor_style=None,
     onboarding_done=None,
+    voice_en=_PRESERVE,
+    voice_pt=_PRESERVE,
 ):
     """Grava (upsert) prefs do user e devolve a linha atualizada.
 
     Campo None = PRESERVA o valor existente (ou o DEFAULT na 1a
     gravacao: pt_support=1, tutor_style='acolhedora',
-    onboarding_done=0). Requer init_db() ja rodado (v6).
+    onboarding_done=0). Excecao R3: voice_en/voice_pt usam a sentinela
+    _PRESERVE — omitir preserva, passar None LIMPA (volta ao padrao do
+    servidor). Requer init_db() ja rodado (v7; garante as colunas de
+    voz se chamado sobre um banco v6 ainda nao migrado).
     """
     with get_connection() as conn:
+        colunas = {
+            r["name"] for r in conn.execute("PRAGMA table_info(user_prefs)")
+        }
+        for nome_coluna, ddl_alter in _V7_USER_PREFS_COLUMNS:
+            if nome_coluna not in colunas:
+                conn.execute(ddl_alter)
         existing = conn.execute(
             f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
             (user_id,),
@@ -706,22 +754,32 @@ def upsert_user_prefs(
                 return existing[coluna]
             return padrao
 
+        def _pick_voice(novo, coluna):
+            if novo is not _PRESERVE:
+                return novo
+            if existing is not None:
+                return existing[coluna]
+            return None
+
         nome = _pick(display_name, "display_name", None)
         meta_goal = _pick(goal, "goal", None)
         fam = _pick(familiarity, "familiarity", None)
         pt = _pick(pt_support, "pt_support", 1)
         estilo = _pick(tutor_style, "tutor_style", "acolhedora")
         feito = _pick(onboarding_done, "onboarding_done", 0)
+        voz_en = _pick_voice(voice_en, "voice_en")
+        voz_pt = _pick_voice(voice_pt, "voice_pt")
         conn.execute(
             "INSERT INTO user_prefs (user_id, display_name, goal, familiarity,"
-            " pt_support, tutor_style, onboarding_done)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?)"
+            " pt_support, tutor_style, onboarding_done, voice_en, voice_pt)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (user_id) DO UPDATE SET"
             " display_name = excluded.display_name, goal = excluded.goal,"
             " familiarity = excluded.familiarity,"
             " pt_support = excluded.pt_support,"
             " tutor_style = excluded.tutor_style,"
-            " onboarding_done = excluded.onboarding_done",
+            " onboarding_done = excluded.onboarding_done,"
+            " voice_en = excluded.voice_en, voice_pt = excluded.voice_pt",
             (
                 user_id,
                 nome,
@@ -730,12 +788,37 @@ def upsert_user_prefs(
                 int(pt),
                 estilo,
                 int(feito),
+                voz_en,
+                voz_pt,
             ),
         )
         return conn.execute(
             f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
             (user_id,),
         ).fetchone()
+
+
+def list_vocab(user_id: int):
+    """Todas as palavras SRS do user, em ordem de criacao (id ASC)."""
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? ORDER BY id ASC",
+            (user_id,),
+        ).fetchall()
+
+
+def list_correction_messages(user_id: int, limit: int = 50):
+    """Mensagens com correction_json do user, mais recentes primeiro.
+
+    Fonte das frases corrigidas da pratica de frases (R3): so linhas
+    que realmente tem correcao gravada, nunca texto inventado."""
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages"
+            " WHERE user_id = ? AND correction_json IS NOT NULL"
+            " ORDER BY id DESC LIMIT ?",
+            (user_id, int(limit)),
+        ).fetchall()
 
 
 def get_latest_attempts_by_unit(user_id: int):
@@ -801,9 +884,29 @@ def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
     return streak
 
 
+def _progress_ultima_atividade(conn, user_id: int):
+    """ISO da atividade mais recente derivavel do schema, ou None.
+
+    Candidatos reais: messages.criado_em, attempts.criado_em e
+    learning_sessions.atualizado_em. Sem nenhum registro = None
+    (nunca inventar uma data)."""
+    candidatos = []
+    for sql in (
+        "SELECT MAX(criado_em) AS v FROM messages WHERE user_id = ?",
+        "SELECT MAX(criado_em) AS v FROM attempts WHERE user_id = ?",
+        "SELECT MAX(atualizado_em) AS v FROM learning_sessions WHERE user_id = ?",
+    ):
+        valor = conn.execute(sql, (user_id,)).fetchone()["v"]
+        if valor:
+            candidatos.append(str(valor))
+    return max(candidatos) if candidatos else None
+
+
 def get_progress(user_id: int, now=None) -> dict:
     """Campos do plano: nivel, unidades_concluidas, streak_dias,
-    total_correcoes, vocab_dominio (+ extras total_* p/ UI/testes)."""
+    total_correcoes, vocab_dominio (+ extras total_* p/ UI/testes;
+    R3 aditivo: sessoes_total, frases_revisadas=tentativas registradas,
+    ultima_atividade=ISO mais recente ou None)."""
     now_dt = _now_arg(now)
     now_iso = now_dt.isoformat()
     with get_connection() as conn:
@@ -811,6 +914,13 @@ def get_progress(user_id: int, now=None) -> dict:
         def _count(sql, params):
             return int(conn.execute(sql, params).fetchone()["n"])
 
+        sessoes_total = _count(
+            "SELECT COUNT(*) AS n FROM learning_sessions WHERE user_id = ?",
+            (user_id,),
+        )
+        frases_revisadas = _count(
+            "SELECT COUNT(*) AS n FROM attempts WHERE user_id = ?", (user_id,)
+        )
         return {
             "nivel": _progress_nivel(conn, user_id),
             "unidades_concluidas": _count(
@@ -842,6 +952,10 @@ def get_progress(user_id: int, now=None) -> dict:
             "vocab_total": _count(
                 "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ?", (user_id,)
             ),
+            # R3 (aditivo): so valores derivaveis das tabelas acima.
+            "sessoes_total": sessoes_total,
+            "frases_revisadas": frases_revisadas,
+            "ultima_atividade": _progress_ultima_atividade(conn, user_id),
         }
 
 

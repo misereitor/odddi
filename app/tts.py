@@ -55,6 +55,31 @@ REPO_ID = "hexgrad/Kokoro-82M"
 # Ids EXATOS escolhidos (enumerados em runtime; ver docs/tts-decision.md).
 DEFAULT_VOICE_EN = "af_heart"
 DEFAULT_VOICE_PT = "pf_dora"
+
+# R3: allowlist de vozes selecionaveis pelo aluno. SOMENTE ids que o
+# provider (Kokoro-82M) produz de fato — enumerados em runtime na
+# decisao do Todo 8 (docs/tts-decision.md secao 5/8): as 11 femininas
+# US af_* do pipeline en-US e a unica feminina PT-BR pf_dora do
+# pipeline pt-BR. Rotulos factuais da familia verificada no doc (af =
+# feminina US, pf = feminina BR); nenhum nome/persona inventado.
+VOICES_EN = [
+    ("af_heart", "Inglês US, voz feminina — af_heart"),
+    ("af_alloy", "Inglês US, voz feminina — af_alloy"),
+    ("af_aoede", "Inglês US, voz feminina — af_aoede"),
+    ("af_bella", "Inglês US, voz feminina — af_bella"),
+    ("af_jessica", "Inglês US, voz feminina — af_jessica"),
+    ("af_kore", "Inglês US, voz feminina — af_kore"),
+    ("af_nicole", "Inglês US, voz feminina — af_nicole"),
+    ("af_nova", "Inglês US, voz feminina — af_nova"),
+    ("af_river", "Inglês US, voz feminina — af_river"),
+    ("af_sarah", "Inglês US, voz feminina — af_sarah"),
+    ("af_sky", "Inglês US, voz feminina — af_sky"),
+]
+VOICES_PT = [
+    ("pf_dora", "Português do Brasil, voz feminina — pf_dora"),
+]
+VOICE_IDS_EN = {vid for vid, _rotulo in VOICES_EN}
+VOICE_IDS_PT = {vid for vid, _rotulo in VOICES_PT}
 SAMPLE_RATE = 24000
 MAX_TEXT_CHARS = 1000
 DEFAULT_CACHE_DIR = "/models/voice/tts-cache"
@@ -88,6 +113,62 @@ def voice_for_lang(lang: str) -> str:
     if lang == "pt":
         return (os.environ.get("TTS_VOICE_PT") or "").strip() or DEFAULT_VOICE_PT
     raise ValueError(f"lang invalido p/ TTS: {lang!r} (use en|pt)")
+
+
+def valid_voice_ids(lang: str) -> set:
+    """Allowlist selecionavel do idioma (so ids que o Kokoro produz)."""
+    if lang == "en":
+        return set(VOICE_IDS_EN)
+    if lang == "pt":
+        return set(VOICE_IDS_PT)
+    raise ValueError(f"lang invalido p/ TTS: {lang!r} (use en|pt)")
+
+
+def validate_explicit_voice(lang: str, voice) -> str | None:
+    """Valida voz EXPLICITA do payload: fora da allowlist = 400 PT.
+
+    None/vazia = None (sem override). Nunca cai silenciosamente para
+    outra voz: o aluno pediu aquela id e ela precisa ser entregavel."""
+    if voice is None or not str(voice).strip():
+        return None
+    escolhida = str(voice).strip()
+    if escolhida not in valid_voice_ids(lang):
+        idioma = "inglês" if lang == "en" else "português"
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Voz '{escolhida}' não está disponível para {idioma}. "
+                "Escolha uma voz da lista de vozes disponíveis."
+            ),
+        )
+    return escolhida
+
+
+def _prefs_voice_valid(lang: str, voice) -> str | None:
+    """Voz salva nas prefs so vale se estiver na allowlist atual."""
+    if voice and str(voice).strip() in valid_voice_ids(lang):
+        return str(voice).strip()
+    return None
+
+
+def resolve_voice(lang: str, explicit, user_id=None) -> str:
+    """Ordem R3: voz explicita (validada) > prefs do aluno (se valida)
+    > default/env atual (voice_for_lang)."""
+    escolhida = validate_explicit_voice(lang, explicit)
+    if escolhida:
+        return escolhida
+    if user_id is not None:
+        try:
+            from app import db as _db
+
+            prefs = _db.get_user_prefs(user_id)
+        except Exception:  # prefs indisponiveis nunca quebram o audio
+            prefs = None
+        if prefs is not None:
+            salva = _prefs_voice_valid(lang, dict(prefs).get(f"voice_{lang}"))
+            if salva:
+                return salva
+    return voice_for_lang(lang)
 
 
 def cache_max_bytes() -> int:
@@ -315,11 +396,26 @@ def _validate_text(text: str) -> str:
 class TTSRequest(BaseModel):
     text: str
     lang: Literal["en", "pt"]
+    # R3 (aditivo): voz escolhida pelo aluno; validada na allowlist.
+    voice_en: str | None = None
+    voice_pt: str | None = None
 
 
 class ReplyRequest(BaseModel):
     reply_en: str = ""
     explanation_pt: str | None = None
+    # R3 (aditivo): vozes escolhidas pelo aluno; validadas na allowlist.
+    voice_en: str | None = None
+    voice_pt: str | None = None
+
+
+@router.get("/tts/voices")
+def tts_voices_endpoint(current_user: dict = Depends(get_current_user)):
+    """R3: vozes selecionaveis (somente ids entregaveis do Kokoro)."""
+    return {
+        "en": [{"id": vid, "label": rotulo} for vid, rotulo in VOICES_EN],
+        "pt": [{"id": vid, "label": rotulo} for vid, rotulo in VOICES_PT],
+    }
 
 
 @router.post("/tts")
@@ -328,13 +424,16 @@ def tts_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """Sintetiza 1 texto no idioma pedido -> wav (cache em volume)."""
+    # R3: voz explicita invalida = 400 antes de qualquer sintese.
+    explicit = payload.voice_en if payload.lang == "en" else payload.voice_pt
+    validate_explicit_voice(payload.lang, explicit)
     text = _validate_text(payload.text)
     if not is_enabled():
         raise HTTPException(
             status_code=503,
             detail="TTS desativado (TTS_ENABLED=0); o chat continua por texto",
         )
-    voice = voice_for_lang(payload.lang)
+    voice = resolve_voice(payload.lang, explicit, current_user.get("id"))
     try:
         path = synthesize_cached(text, payload.lang, voice)
     except TTSEngineError as exc:
@@ -368,8 +467,11 @@ def tts_reply_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """Composto p/ a UI: 2 urls tocaveis separadamente (EN + PT)."""
-    en_voice = voice_for_lang("en")
-    pt_voice = voice_for_lang("pt")
+    # R3: explicitas validadas (400) mesmo com o TTS desligado.
+    validate_explicit_voice("en", payload.voice_en)
+    validate_explicit_voice("pt", payload.voice_pt)
+    en_voice = resolve_voice("en", payload.voice_en, current_user.get("id"))
+    pt_voice = resolve_voice("pt", payload.voice_pt, current_user.get("id"))
     if not is_enabled():
         return {
             "en_audio_url": None,

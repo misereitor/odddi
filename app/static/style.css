@@ -239,6 +239,15 @@ body:has(> main.pagina-chat) .nav-inferior { position: static; flex: 0 0 auto; }
   border: 2px solid #9b1c1c !important;
   background: #fff5f5;
 }
+.topico-chip[aria-pressed="true"], #modo-livre-btn.selecionado, #modo-guiada-btn.selecionado {
+  background: #1f3a5f; color: #fff;
+}
+#pre-chat h2 { margin: 0; font-size: 1.1rem; }
+.diff-ok { background: #eef7ee; border-radius: 4px; padding: 0 2px; }
+.diff-faltou { background: #fde8e8; color: #9b1c1c; border-radius: 4px; padding: 0 2px; text-decoration: underline; }
+.diff-extra { background: #fff3cd; border-radius: 4px; padding: 0 2px; }
+.explicacoes-metricas { color: #55647a; padding-left: 20px; }
+.explicacoes-metricas li { margin: 4px 0; }
 label.campo-incompleto { background: transparent; }
 
 @media (max-width: 560px) {

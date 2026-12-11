@@ -229,7 +229,64 @@ function pickProgress(dados) {
     dominio: campo(["vocab_dominio", "dominio"], 0),
     unidades: campo(["unidades_concluidas", "unidades"], 0),
     due: campo(["vocab_due", "due"], 0),
+    /* R3 (aditivo): so valores reais de /api/progress. */
+    sessoes_total: campo(["sessoes_total", "total_sessions"], 0),
+    frases_revisadas: campo(["frases_revisadas"], 0),
+    ultima_atividade: campo(["ultima_atividade"], null),
   };
+}
+
+/* R3: textos EXPLICITOS do pill de estado da conversa. */
+var PILL_TEXTOS = {
+  pronta: "Pronta para ouvir",
+  aguardando: "Aguardando permissão…",
+  falando: "Mia falando",
+  pausada: "Pausada",
+  gravacaoParada: "Gravação parada — envie ou apague",
+};
+
+function formatarDuracaoPill(segundos) {
+  var total = Math.max(0, Math.floor(Number(segundos) || 0));
+  var min = Math.floor(total / 60);
+  var seg = total % 60;
+  return min + ":" + (seg < 10 ? "0" + seg : String(seg));
+}
+
+function textoEstadoPill(estado, segundos) {
+  if (estado === "gravando") {
+    return "Gravando · " + formatarDuracaoPill(segundos) + " · toque para parar";
+  }
+  if (estado === "processando") {
+    return "Processando… " + Math.max(0, Math.floor(Number(segundos) || 0)) + "s";
+  }
+  if (estado === "erro") return String(segundos || "");
+  return PILL_TEXTOS[estado] || PILL_TEXTOS.pronta;
+}
+
+/* R3: comparacao SIMPLES de palavras p/ a pratica de frases.
+ * NAO e nota de pronuncia: so mostra palavra a palavra o que faltou
+ * ou sobrou entre o esperado e a transcricao reconhecida. */
+function normalizarPalavras(texto) {
+  return String(texto || "")
+    .toLowerCase()
+    .replace(/[.,!?;:"]/g, " ")
+    .split(/\s+/)
+    .filter(function (p) { return !!p; });
+}
+
+function compararFrase(esperado, transcrito) {
+  var palEsp = normalizarPalavras(esperado);
+  var palTra = normalizarPalavras(transcrito);
+  var resto = palTra.slice();
+  var listaEsp = palEsp.map(function (p) {
+    var idx = resto.indexOf(p);
+    if (idx >= 0) { resto.splice(idx, 1); return { texto: p, ok: true }; }
+    return { texto: p, ok: false };
+  });
+  var listaTra = palTra.map(function (p) {
+    return { texto: p, ok: palEsp.indexOf(p) >= 0 };
+  });
+  return { esperado: listaEsp, transcrito: listaTra };
 }
 
 /* Perguntas do teste de nivel (placement): enunciados e opcoes, SEM as
@@ -252,6 +309,8 @@ function $(id) { return document.getElementById(id); }
 function mostrarErro(id, mensagem) {
   var el = $(id);
   if (el) el.textContent = mensagem || "";
+  /* R3: erro do chat tambem aparece no pill de estado. */
+  if (id === "chat-erro" && mensagem) definirPillEstado("erro", mensagem);
 }
 
 async function apiFetch(caminho, opcoes) {
@@ -413,15 +472,54 @@ function elemento(tag, classe, texto) {
   return el;
 }
 
+/* R3: vozes escolhidas pelo aluno (prefs), passadas ao TTS a cada vez. */
+var vozesPrefs = { voice_en: null, voice_pt: null };
+var audioAtual = null;
+
+async function carregarVozesPrefs() {
+  try {
+    var perfil = await apiFetch("/api/learning/profile");
+    if (perfil && perfil.prefs) {
+      vozesPrefs.voice_en = perfil.prefs.voice_en || null;
+      vozesPrefs.voice_pt = perfil.prefs.voice_pt || null;
+    }
+    return perfil;
+  } catch (e) { return null; }
+}
+
 async function fetchTtsReply(replyEn, explanationPt) {
-  return apiJson("/api/tts/reply", "POST", {
+  var corpo = {
     reply_en: replyEn || "",
     explanation_pt: explanationPt || null,
-  });
+  };
+  if (vozesPrefs.voice_en) corpo.voice_en = vozesPrefs.voice_en;
+  if (vozesPrefs.voice_pt) corpo.voice_pt = vozesPrefs.voice_pt;
+  return apiJson("/api/tts/reply", "POST", corpo);
 }
 
 function tocarAudio(url) {
-  return new Audio(url).play();
+  var audio = new Audio(url);
+  audioAtual = audio;
+  definirPillEstado("falando");
+  var fim = function () {
+    if (audioAtual === audio) audioAtual = null;
+    var btn = $("btn-interromper-fala");
+    if (btn) btn.classList.add("oculto");
+    if (!isRecording && !envioEmAndamento) definirPillEstado("pronta");
+  };
+  audio.addEventListener("ended", fim);
+  audio.addEventListener("error", fim);
+  return audio.play();
+}
+
+function interromperFala() {
+  if (audioAtual) {
+    try { audioAtual.pause(); } catch (e) { /* sem audio tocando */ }
+    audioAtual = null;
+  }
+  var btn = $("btn-interromper-fala");
+  if (btn) btn.classList.add("oculto");
+  definirPillEstado("pausada");
 }
 
 async function tocarTutor(replyEn, explanationPt) {
@@ -430,7 +528,7 @@ async function tocarTutor(replyEn, explanationPt) {
   return dados;
 }
 
-function cartaoCorrecao(correction, newVocab) {
+function cartaoCorrecao(correction, newVocab, repeatEn) {
   var temCorrecao = !!(correction && (correction.corrected || correction.explanation_pt));
   var palavras = Array.isArray(newVocab) ? newVocab : [];
   if (!temCorrecao && palavras.length === 0) return null;
@@ -452,6 +550,23 @@ function cartaoCorrecao(correction, newVocab) {
     });
     acoesEn.appendChild(btnEn);
     cartao.appendChild(acoesEn);
+    /* R3: frase curta p/ ouvir e repetir, so quando houve correcao. */
+    var fraseRepetir = repeatEn || (correction && correction.repeat_en) || "";
+    if (fraseRepetir) {
+      var acoesRep = elemento("div", "acoes");
+      var btnRep = elemento("button", "secundario", "▶ Ouvir e repetir: " + fraseRepetir);
+      btnRep.type = "button";
+      btnRep.setAttribute("data-repeat-en", fraseRepetir);
+      btnRep.addEventListener("click", async function () {
+        try {
+          var dadosRep = await fetchTtsReply(fraseRepetir, null);
+          if (dadosRep && dadosRep.en_audio_url) await tocarAudio(dadosRep.en_audio_url);
+          else mostrarErro("chat-erro", "Áudio da frase para repetir indisponível no momento.");
+        } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
+      });
+      acoesRep.appendChild(btnRep);
+      cartao.appendChild(acoesRep);
+    }
     if (correction.explanation_pt) {
       cartao.appendChild(elemento("p", null, "Em português: " + correction.explanation_pt));
       var acoesPt = elemento("div", "acoes");
@@ -500,7 +615,7 @@ function renderizarTurno(textoAluno, payload) {
   var lista = $("chat-messages");
   if (!lista) return null;
   lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
-  var cartao = cartaoCorrecao(payload.correction, payload.new_vocab);
+  var cartao = cartaoCorrecao(payload.correction, payload.new_vocab, payload.repeat_en);
   if (cartao) lista.appendChild(cartao);
   var balao = balaoTutor(payload.reply_en, payload.correction);
   lista.appendChild(balao);
@@ -565,7 +680,7 @@ function avisarToqueParaOuvir() {
   ultima.appendChild(elemento("p", "aviso toque-para-ouvir", "Toque para ouvir a tutora."));
 }
 
-async function enviarParaChat(texto, origem, signal) {
+async function enviarParaChat(texto, origem, signal, extras) {
   var limpo = (texto || "").trim();
   if (!limpo) {
     mostrarErro("chat-erro", "Escreva ou grave uma mensagem antes de enviar.");
@@ -573,16 +688,22 @@ async function enviarParaChat(texto, origem, signal) {
   }
   mostrarErro("chat-erro", "");
   var corpo = { message_en: limpo };
+  if (extras) {
+    Object.keys(extras).forEach(function (k) { corpo[k] = extras[k]; });
+  }
   if (currentSessionId) corpo.session_id = currentSessionId;
   /* R2 #7: unidade escolhida no Plano entra no 1o envio e sai depois
    * do sucesso (cancelar/erro mantem o contexto p/ a nova tentativa). */
-  var pendente = lerUnidadePendenteEm(armazenamentoLocal());
+  var pendente = corpo.lesson_unit_id ? null : lerUnidadePendenteEm(armazenamentoLocal());
   if (pendente && pendente.unit_id) corpo.lesson_unit_id = pendente.unit_id;
   var dados = await apiJson("/api/chat", "POST", corpo, signal ? { signal: signal } : undefined);
   if (pendente && pendente.unit_id) limparUnidadePendenteEm(armazenamentoLocal());
+  if (corpo.lesson_unit_id) contextoUnidadeId = corpo.lesson_unit_id;
   currentSessionId = dados.session_id;
   persistirSessaoSelecionada(currentSessionId);
   renderizarTurno(limpo, dados);
+  recolherPreChat();
+  atualizarBotaoEncerrar();
   /* Resposta chegou: libera o campo ja (o audio automatico nao segura o texto). */
   var entradaAtual = $("message-input");
   if (entradaAtual && entradaAtual.value.trim() === limpo) {
@@ -596,6 +717,7 @@ async function enviarParaChat(texto, origem, signal) {
       await tocarTutor(dados.reply_en, dados.correction ? dados.correction.explanation_pt : null);
     } catch (e) {
       /* Navegador bloqueou o som automatico: o aluno toca no botao da bolha. */
+      definirPillEstado("pronta");
       avisarToqueParaOuvir();
     }
   }
@@ -618,10 +740,12 @@ function iniciarEstadoPendente(texto) {
   }
   var inicio = Date.now();
   function atualizar() {
+    var seg = Math.floor((Date.now() - inicio) / 1000);
     if (rotulo) {
-      rotulo.textContent = "Enviando… " + Math.floor((Date.now() - inicio) / 1000)
+      rotulo.textContent = "Enviando… " + seg
         + "s — a tutora pode levar alguns segundos.";
     }
+    definirPillEstado("processando", seg);
   }
   atualizar();
   return { bolha: bolha, timer: setInterval(atualizar, 250) };
@@ -686,6 +810,8 @@ async function tentarEnviarMensagem(texto, origem, tipo) {
     encerrarEstadoPendente(pendente);
     envioEmAndamento = null;
     if (btnEnviar) btnEnviar.disabled = false;
+    var erroChat = $("chat-erro");
+    if (!audioAtual && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
     renderTranscriptState();
   }
 }
@@ -743,6 +869,47 @@ function definirStatusGravacao(texto) {
   if (el) el.textContent = texto || "";
 }
 
+/* R3: pill de estado explicito perto do composer. */
+function definirPillEstado(estado, extra) {
+  var el = $("estado-pill");
+  if (!el) return;
+  el.textContent = textoEstadoPill(estado, extra);
+  var btn = $("btn-interromper-fala");
+  if (btn) btn.classList.toggle("oculto", estado !== "falando");
+}
+
+/* R3: unidade vinculada a esta sessao (so na sessao da pagina) e o
+ * botao Encerrar, visivel depois do 1o turno renderizado. */
+var contextoUnidadeId = null;
+
+function atualizarBotaoEncerrar() {
+  var btn = $("btn-encerrar-conversa");
+  var lista = $("chat-messages");
+  if (!btn || !lista) return;
+  var temTurno = lista.querySelector(".balao-tutor") !== null;
+  btn.classList.toggle("oculto", !(currentSessionId && temTurno));
+}
+
+function recolherPreChat() {
+  var corpo = $("pre-chat-corpo");
+  var toggle = $("pre-chat-toggle");
+  if (corpo) corpo.classList.add("oculto");
+  if (toggle) {
+    toggle.textContent = "Expandir";
+    toggle.setAttribute("aria-expanded", "false");
+  }
+}
+
+function expandirPreChat() {
+  var corpo = $("pre-chat-corpo");
+  var toggle = $("pre-chat-toggle");
+  if (corpo) corpo.classList.remove("oculto");
+  if (toggle) {
+    toggle.textContent = "Recolher";
+    toggle.setAttribute("aria-expanded", "true");
+  }
+}
+
 function pararCronometroGravacao() {
   if (cronometroGravacao) clearInterval(cronometroGravacao);
   cronometroGravacao = null;
@@ -757,6 +924,7 @@ function pararTrilhas() {
   aguardandoPermissaoMicrofone = false;
   pararCronometroGravacao();
   definirStatusGravacao("");
+  definirPillEstado("pronta");
   var btn = $("mic-btn");
   if (btn) {
     btn.textContent = "🎤 Gravar";
@@ -776,7 +944,11 @@ function mensagemSemMicrofone() {
 }
 
 async function transcreverGravacao(blob) {
-  var extensao = recordingMime.indexOf("ogg") >= 0 ? "ogg" : "webm";
+  return transcreverBlob(blob, recordingMime);
+}
+
+async function transcreverBlob(blob, mime) {
+  var extensao = (mime || "").indexOf("ogg") >= 0 ? "ogg" : "webm";
   var form = new FormData();
   form.append("file", blob, "audio." + extensao);
   var caminho = "/api/stt?lang=en";
@@ -803,9 +975,15 @@ async function aoPararGravacao() {
   if (cancelado || partes.length === 0) return;
   mostrarErro("stt-erro", "");
   definirStatusGravacao("Transcrevendo o áudio…");
+  var procInicio = Date.now();
+  definirPillEstado("processando", 0);
+  var procTimer = setInterval(function () {
+    definirPillEstado("processando", Math.floor((Date.now() - procInicio) / 1000));
+  }, 500);
   try {
     var blob = new Blob(partes, { type: mime || "audio/webm" });
     var dados = await transcreverGravacao(blob);
+    clearInterval(procTimer);
     transcriptState = {
       transcript: dados.transcript || "",
       confidence: dados.confidence !== undefined ? dados.confidence : null,
@@ -816,11 +994,16 @@ async function aoPararGravacao() {
     if (lang) lang.textContent = dados.lang_detected ? ("Idioma detectado: " + dados.lang_detected) : "";
     salvarRascunhoTranscricaoEm(armazenamentoLocal(), transcriptState);
     definirStatusGravacao("");
+    /* Parou de gravar sem enviar: estado explicito no pill. */
+    definirPillEstado("gravacaoParada");
     renderTranscriptState();
     /* Sem envio automatico: o aluno confere, confirma (se preciso) e envia. */
   } catch (e) {
+    clearInterval(procTimer);
     definirStatusGravacao("");
-    mostrarErro("stt-erro", "Não foi possível transcrever o áudio: " + e.message);
+    var msgErro = "Não foi possível transcrever o áudio: " + e.message;
+    mostrarErro("stt-erro", msgErro);
+    definirPillEstado("erro", msgErro);
   }
 }
 
@@ -835,6 +1018,7 @@ async function iniciarGravacao() {
     btnInicio.classList.add("pedindo-permissao");
   }
   definirStatusGravacao("Pedindo permissão do microfone…");
+  definirPillEstado("aguardando");
   renderTranscriptState();
   if (typeof navigator === "undefined" || !navigator.mediaDevices
     || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -882,9 +1066,12 @@ async function iniciarGravacao() {
   if (cancelar) cancelar.classList.remove("oculto");
   pararCronometroGravacao();
   cronometroGravacao = setInterval(function () {
-    definirStatusGravacao("Gravando… " + Math.floor((Date.now() - gravacaoInicioMs) / 1000) + "s");
+    var segNow = Math.floor((Date.now() - gravacaoInicioMs) / 1000);
+    definirStatusGravacao("Gravando… " + segNow + "s");
+    definirPillEstado("gravando", segNow);
   }, 250);
   definirStatusGravacao("Gravando… 0s");
+  definirPillEstado("gravando", 0);
   renderTranscriptState();
   return true;
 }
@@ -959,9 +1146,280 @@ async function carregarConfigStt() {
   } catch (e) { /* sem config: segue com o provider local padrao */ }
 }
 
+/* ----- R3: pre-chat (modo/tema/cenario), abertura e resumo ----- */
+
+var modoChatAtual = "free";
+
+function definirModoChat(modo) {
+  modoChatAtual = modo === "guided" ? "guided" : "free";
+  var btnLivre = $("modo-livre-btn");
+  var btnGuiada = $("modo-guiada-btn");
+  if (btnLivre) {
+    btnLivre.setAttribute("aria-pressed", modoChatAtual === "free" ? "true" : "false");
+    btnLivre.classList.toggle("selecionado", modoChatAtual === "free");
+  }
+  if (btnGuiada) {
+    btnGuiada.setAttribute("aria-pressed", modoChatAtual === "guided" ? "true" : "false");
+    btnGuiada.classList.toggle("selecionado", modoChatAtual === "guided");
+  }
+  mostrarOculto("cenario-wrap", modoChatAtual !== "guided");
+}
+
+function aplicarQueryPreChat() {
+  if (typeof window === "undefined" || !window.location) return false;
+  var params = null;
+  try { params = new URLSearchParams(window.location.search || ""); }
+  catch (e) { return false; }
+  var modo = params.get("mode");
+  var cenario = params.get("scenario");
+  var tema = params.get("topic");
+  var temParams = !!(modo || cenario || tema);
+  if (cenario) {
+    definirModoChat("guided");
+    var sel = $("cenario-select");
+    if (sel) sel.value = cenario;
+  } else if (modo) {
+    definirModoChat(modo);
+  }
+  if (tema) {
+    var inp = $("topico-personalizado");
+    if (inp) inp.value = tema;
+  }
+  return temParams;
+}
+
+/* Abertura R3: opening=true, message_en vazia; a tutora fala primeiro.
+ * Sessao so existe apos o LLM responder (mesma regra do chat normal). */
+async function comecarConversa() {
+  if (envioEmAndamento) return;
+  mostrarErro("pre-chat-erro", "");
+  var modo = modoChatAtual;
+  var temaEl = $("topico-personalizado");
+  var tema = temaEl ? temaEl.value.trim() : "";
+  var cenarioEl = $("cenario-select");
+  var cenario = modo === "guided" && cenarioEl ? cenarioEl.value : "";
+  var pendente = lerUnidadePendenteEm(armazenamentoLocal());
+  if (modo === "guided" && !cenario) {
+    mostrarErro("pre-chat-erro", "Escolha um cenário guiado para começar.");
+    return;
+  }
+  if (!cenario && !tema && !(pendente && pendente.unit_id)) {
+    mostrarErro("pre-chat-erro", "Escolha um tema (botão ou texto), um cenário guiado ou comece pela unidade do plano.");
+    return;
+  }
+  if (tema.length > 120) {
+    mostrarErro("pre-chat-erro", "O tema deve ter no máximo 120 caracteres.");
+    return;
+  }
+  var rotulo = cenario ? ("Cenário: " + cenario) : (tema || "Começando conversa");
+  var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  var pendenteUi = iniciarEstadoPendente(rotulo);
+  envioEmAndamento = { controller: controller, texto: "", origem: "opening", tipo: "opening" };
+  var btnComecar = $("btn-comecar-conversa");
+  if (btnComecar) btnComecar.disabled = true;
+  mostrarErro("chat-erro", "");
+  try {
+    var corpo = { message_en: "", opening: true, mode: modo };
+    if (tema) corpo.topic = tema;
+    if (cenario) corpo.scenario = cenario;
+    var unidadeUsada = null;
+    if (pendente && pendente.unit_id) {
+      corpo.lesson_unit_id = pendente.unit_id;
+      unidadeUsada = pendente.unit_id;
+    }
+    var dados = await apiJson("/api/chat", "POST", corpo, controller ? { signal: controller.signal } : undefined);
+    if (unidadeUsada) {
+      limparUnidadePendenteEm(armazenamentoLocal());
+      contextoUnidadeId = unidadeUsada;
+    }
+    currentSessionId = dados.session_id;
+    persistirSessaoSelecionada(currentSessionId);
+    var lista = $("chat-messages");
+    if (lista) {
+      var cartao = cartaoCorrecao(dados.correction, dados.new_vocab, dados.repeat_en);
+      if (cartao) lista.appendChild(cartao);
+      lista.appendChild(balaoTutor(dados.reply_en, dados.correction));
+      lista.scrollTop = lista.scrollHeight;
+    }
+    recolherPreChat();
+    mostrarOculto("resumo-sessao", true);
+    atualizarBotaoEncerrar();
+    await carregarSessoes(true);
+    var autoplay = registrarDecisaoAutoplay("opening");
+    if (autoplay) {
+      try {
+        await tocarTutor(dados.reply_en, dados.correction ? dados.correction.explanation_pt : null);
+      } catch (e) {
+        definirPillEstado("pronta");
+        avisarToqueParaOuvir();
+      }
+    }
+    return dados;
+  } catch (e) {
+    var msg = ehAbortError(e)
+      ? "Abertura cancelada. Ajuste o tema ou cenário e toque em Começar a conversar de novo."
+      : "Não foi possível começar a conversa: " + e.message;
+    mostrarErro("pre-chat-erro", msg);
+    mostrarErro("chat-erro", msg);
+    return null;
+  } finally {
+    encerrarEstadoPendente(pendenteUi);
+    envioEmAndamento = null;
+    if (btnComecar) btnComecar.disabled = false;
+    var erroChat = $("chat-erro");
+    if (!audioAtual && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
+  }
+}
+
+function renderizarResumo(dados) {
+  var conteudo = $("resumo-conteudo");
+  if (!conteudo) return;
+  conteudo.textContent = "";
+  conteudo.appendChild(elemento("p", null, "Turnos: " + (dados.turnos !== undefined ? dados.turnos : 0)));
+  conteudo.appendChild(elemento(
+    "p", null,
+    dados.nivel ? ("Nível: " + dados.nivel) : "Nível ainda não definido"
+  ));
+  var correcoes = Array.isArray(dados.correcoes) ? dados.correcoes : [];
+  if (correcoes.length > 0) {
+    conteudo.appendChild(elemento("h3", null, "Correções"));
+    var ul = document.createElement("ul");
+    correcoes.forEach(function (c) {
+      var texto = "";
+      if (c.original) texto += '"' + c.original + '" → ';
+      texto += '"' + (c.corrected || "") + '"';
+      if (c.explanation_pt) texto += " — " + c.explanation_pt;
+      ul.appendChild(elemento("li", null, texto));
+    });
+    conteudo.appendChild(ul);
+  } else {
+    conteudo.appendChild(elemento("p", null, "Nenhuma correção nesta conversa."));
+  }
+  var vocab = Array.isArray(dados.vocab) ? dados.vocab : [];
+  conteudo.appendChild(elemento(
+    "p", null,
+    vocab.length > 0
+      ? "Vocabulário da conversa: " + vocab.join(", ")
+      : "Nenhuma palavra nova registrada."
+  ));
+  /* Botao de concluir so com unidade vinculada (honesto, manual). */
+  var btnConcluir = $("btn-concluir-unidade");
+  if (btnConcluir) {
+    var unidade = dados.unit_id || contextoUnidadeId;
+    if (unidade) {
+      btnConcluir.setAttribute("data-unit-id", unidade);
+      btnConcluir.disabled = false;
+      btnConcluir.textContent = "Marcar unidade como concluída";
+      btnConcluir.classList.remove("oculto");
+    } else {
+      btnConcluir.classList.add("oculto");
+    }
+  }
+}
+
+async function encerrarConversa() {
+  if (!currentSessionId) return;
+  mostrarErro("resumo-feedback", "");
+  var fb = $("resumo-feedback");
+  if (fb) fb.textContent = "Preparando o resumo…";
+  try {
+    var dados = await apiFetch("/api/sessions/" + currentSessionId + "/summary");
+    renderizarResumo(dados);
+    mostrarOculto("resumo-sessao", false);
+    if (fb) fb.textContent = "";
+  } catch (e) {
+    if (fb) fb.textContent = "Não foi possível carregar o resumo: " + e.message;
+  }
+}
+
+function resetarTelaNovaConversa() {
+  currentSessionId = null;
+  contextoUnidadeId = null;
+  persistirSessaoSelecionada(null);
+  var seletor = $("lista-sessoes");
+  if (seletor) seletor.value = "";
+  var lista = $("chat-messages");
+  if (lista) lista.textContent = "";
+  limparTranscricao();
+  mostrarOculto("resumo-sessao", true);
+  var fb = $("resumo-feedback");
+  if (fb) fb.textContent = "";
+  expandirPreChat();
+  definirPillEstado("pronta");
+  atualizarBotaoEncerrar();
+}
+
 async function initChat() {
   await carregarSessoes();
   await carregarConfigStt();
+  carregarVozesPrefs();
+  definirPillEstado("pronta");
+  /* R3: pre-chat — query params dos cards da home pre-selecionam e NAO
+   * auto-abrem a sessao anterior (a abertura cria uma nova). */
+  var veioComParams = aplicarQueryPreChat();
+  if (!veioComParams) definirModoChat("free");
+  if (veioComParams) {
+    currentSessionId = null;
+    persistirSessaoSelecionada(null);
+    var selParams = $("lista-sessoes");
+    if (selParams) selParams.value = "";
+    var listaParams = $("chat-messages");
+    if (listaParams) listaParams.textContent = "";
+    expandirPreChat();
+  }
+  atualizarBotaoEncerrar();
+  var listaInit = $("chat-messages");
+  if (!veioComParams && listaInit && listaInit.querySelector(".balao-tutor")) {
+    recolherPreChat();
+  }
+  var btnModoLivre = $("modo-livre-btn");
+  if (btnModoLivre) btnModoLivre.addEventListener("click", function () { definirModoChat("free"); });
+  var btnModoGuiada = $("modo-guiada-btn");
+  if (btnModoGuiada) btnModoGuiada.addEventListener("click", function () { definirModoChat("guided"); });
+  document.querySelectorAll(".topico-chip").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      var inpChip = $("topico-personalizado");
+      if (inpChip) inpChip.value = chip.getAttribute("data-topic") || "";
+      document.querySelectorAll(".topico-chip").forEach(function (c) {
+        c.setAttribute("aria-pressed", c === chip ? "true" : "false");
+      });
+    });
+  });
+  var btnTogglePre = $("pre-chat-toggle");
+  if (btnTogglePre) {
+    btnTogglePre.addEventListener("click", function () {
+      var corpo = $("pre-chat-corpo");
+      var aberto = corpo && !corpo.classList.contains("oculto");
+      if (aberto) recolherPreChat(); else expandirPreChat();
+    });
+  }
+  var btnComecar = $("btn-comecar-conversa");
+  if (btnComecar) btnComecar.addEventListener("click", comecarConversa);
+  var btnInterromper = $("btn-interromper-fala");
+  if (btnInterromper) btnInterromper.addEventListener("click", interromperFala);
+  var btnEncerrar = $("btn-encerrar-conversa");
+  if (btnEncerrar) btnEncerrar.addEventListener("click", encerrarConversa);
+  var btnNovaResumo = $("btn-nova-conversa-resumo");
+  if (btnNovaResumo) btnNovaResumo.addEventListener("click", resetarTelaNovaConversa);
+  var btnConcluirUnidade = $("btn-concluir-unidade");
+  if (btnConcluirUnidade) {
+    btnConcluirUnidade.addEventListener("click", async function () {
+      var unidadeId = btnConcluirUnidade.getAttribute("data-unit-id") || contextoUnidadeId;
+      if (!unidadeId) return;
+      try {
+        await apiJson("/api/learning/attempts", "POST", {
+          unit_id: unidadeId, status: "completed",
+        });
+        btnConcluirUnidade.disabled = true;
+        btnConcluirUnidade.textContent = "Unidade concluída";
+        var fb2 = $("resumo-feedback");
+        if (fb2) fb2.textContent = "Unidade marcada como concluída. A próxima já está disponível no seu plano.";
+      } catch (e) {
+        var fb3 = $("resumo-feedback");
+        if (fb3) fb3.textContent = "Não foi possível marcar a unidade como concluída: " + e.message;
+      }
+    });
+  }
 
   /* Autoplay: um estado so, lido do que o aluno escolheu (R1 #8). */
   atualizarTextoAutoplay(lerAutoplayEm(armazenamentoLocal()));
@@ -1007,25 +1465,24 @@ async function initChat() {
       if (!currentSessionId) {
         var lista = $("chat-messages");
         if (lista) lista.textContent = "";
+        mostrarOculto("resumo-sessao", true);
+        expandirPreChat();
+        atualizarBotaoEncerrar();
         return;
       }
       try {
         var msgs = await apiFetch("/api/sessions/" + currentSessionId + "/messages");
         renderizarHistorico(msgs);
+        mostrarOculto("resumo-sessao", true);
+        recolherPreChat();
+        atualizarBotaoEncerrar();
       } catch (e) { mostrarErro("chat-erro", "Não foi possível carregar a conversa: " + e.message); }
     });
   }
 
   var btnNova = $("btn-nova-conversa");
   if (btnNova) {
-    btnNova.addEventListener("click", function () {
-      currentSessionId = null;
-      persistirSessaoSelecionada(null);
-      if (seletor) seletor.value = "";
-      var lista = $("chat-messages");
-      if (lista) lista.textContent = "";
-      limparTranscricao();
-    });
+    btnNova.addEventListener("click", resetarTelaNovaConversa);
   }
 
   var btnEnviar = $("send-btn");
@@ -1125,6 +1582,10 @@ function renderNivelPlano(perfil) {
 async function carregarPerfil() {
   try {
     perfilAtual = await apiFetch("/api/learning/profile");
+    if (perfilAtual && perfilAtual.prefs) {
+      vozesPrefs.voice_en = perfilAtual.prefs.voice_en || null;
+      vozesPrefs.voice_pt = perfilAtual.prefs.voice_pt || null;
+    }
     renderNivelPlano(perfilAtual);
     return perfilAtual;
   } catch (e) {
@@ -1136,9 +1597,18 @@ function renderProgresso(dados) {
   var p = pickProgress(dados);
   var lista = $("progresso-lista");
   if (!lista) return;
+  var ultimaAtiv = "Nenhuma atividade ainda";
+  if (p.ultima_atividade) {
+    var dataAtiv = new Date(p.ultima_atividade);
+    ultimaAtiv = isNaN(dataAtiv.getTime())
+      ? String(p.ultima_atividade)
+      : dataAtiv.toLocaleDateString("pt-BR");
+  }
   var valores = {
     nivel: p.nivel === null || p.nivel === undefined ? "Não definido ainda" : p.nivel,
     streak: p.streak, correcoes: p.correcoes, dominio: p.dominio, unidades: p.unidades,
+    sessoes_total: p.sessoes_total, frases_revisadas: p.frases_revisadas,
+    ultima_atividade: ultimaAtiv,
   };
   lista.querySelectorAll("[data-campo]").forEach(function (dd) {
     var campo = dd.getAttribute("data-campo");
@@ -1198,6 +1668,82 @@ async function carregarProgresso() {
   } catch (e) {
     renderProgressoIndisponivel("Não foi possível carregar o progresso: " + e.message);
     return null;
+  }
+}
+
+/* ----- R3: configuracoes do aluno (pagina de progresso) ----- */
+
+function popularSelectVozes(selectId, lista) {
+  var sel = $(selectId);
+  if (!sel) return;
+  sel.textContent = "";
+  var padrao = document.createElement("option");
+  padrao.value = "";
+  padrao.textContent = "Padrão da Mia";
+  sel.appendChild(padrao);
+  (lista || []).forEach(function (v) {
+    var opt = document.createElement("option");
+    opt.value = v.id || "";
+    opt.textContent = v.label || v.id || "";
+    sel.appendChild(opt);
+  });
+}
+
+async function initConfiguracoes() {
+  if (!$("config-nome")) return;
+  try {
+    var vozes = await apiFetch("/api/tts/voices");
+    popularSelectVozes("config-voz-en", vozes && vozes.en);
+    popularSelectVozes("config-voz-pt", vozes && vozes.pt);
+  } catch (e) { /* selects ficam so com o padrao da Mia */ }
+  try {
+    var perfil = await apiFetch("/api/learning/profile");
+    perfilAtual = perfil;
+    var prefs = (perfil && perfil.prefs) || {};
+    var nomeEl = $("config-nome");
+    if (nomeEl && prefs.display_name) nomeEl.value = prefs.display_name;
+    var objEl = $("config-objetivo");
+    if (objEl && prefs.goal) objEl.value = prefs.goal;
+    var apoioEl = $("config-apoio-pt");
+    if (apoioEl) apoioEl.value = prefs.pt_support === false ? "0" : "1";
+    var estiloEl = $("config-estilo");
+    if (estiloEl && prefs.tutor_style) estiloEl.value = prefs.tutor_style;
+    var vozEnEl = $("config-voz-en");
+    if (vozEnEl && prefs.voice_en) vozEnEl.value = prefs.voice_en;
+    var vozPtEl = $("config-voz-pt");
+    if (vozPtEl && prefs.voice_pt) vozPtEl.value = prefs.voice_pt;
+  } catch (e) { /* sem perfil: formulario nos padroes */ }
+
+  var form = $("form-configuracoes");
+  if (form) {
+    form.addEventListener("submit", async function (ev) {
+      ev.preventDefault();
+      mostrarErro("config-erro", "");
+      var ret = $("config-retorno");
+      if (ret) ret.textContent = "";
+      var nomeEl2 = $("config-nome");
+      var objEl2 = $("config-objetivo");
+      var apoioEl2 = $("config-apoio-pt");
+      var estiloEl2 = $("config-estilo");
+      var vozEnEl2 = $("config-voz-en");
+      var vozPtEl2 = $("config-voz-pt");
+      var corpo = {};
+      if (nomeEl2 && nomeEl2.value.trim()) corpo.display_name = nomeEl2.value.trim();
+      if (objEl2 && objEl2.value) corpo.goal = objEl2.value;
+      if (apoioEl2) corpo.pt_support = apoioEl2.value === "1";
+      if (estiloEl2 && estiloEl2.value) corpo.tutor_style = estiloEl2.value;
+      /* Voz vazia = padrao da Mia: null EXPLICITO limpa a salva. */
+      corpo.voice_en = vozEnEl2 && vozEnEl2.value ? vozEnEl2.value : null;
+      corpo.voice_pt = vozPtEl2 && vozPtEl2.value ? vozPtEl2.value : null;
+      try {
+        await apiJson("/api/learning/onboarding", "POST", corpo);
+        vozesPrefs.voice_en = corpo.voice_en;
+        vozesPrefs.voice_pt = corpo.voice_pt;
+        if (ret) ret.textContent = "Configurações salvas.";
+      } catch (e) {
+        mostrarErro("config-erro", "Não foi possível salvar suas configurações: " + e.message);
+      }
+    });
   }
 }
 
@@ -1484,12 +2030,206 @@ async function avaliarSrs(botao) {
   }
 }
 
+/* ----- R3: pratica de frases (comparacao de transcricao) ----- */
+
+var frasesPratica = [];
+var fraseIndice = 0;
+var praticaRecorder = null;
+var praticaStream = null;
+var praticaChunks = [];
+var praticaMime = "";
+var praticaGravando = false;
+
+function renderFraseAtual() {
+  var painel = $("pratica-painel");
+  var vazio = $("pratica-vazio");
+  var item = frasesPratica[fraseIndice];
+  if (!painel) return;
+  if (!item) {
+    painel.classList.add("oculto");
+    if (vazio) {
+      vazio.textContent = frasesPratica.length === 0
+        ? "Nenhuma frase para praticar agora. Volte depois de conversar — frases corrigidas entram aqui."
+        : "Prática concluída por agora. Volte depois de conversar para frases novas.";
+      vazio.classList.remove("oculto");
+    }
+    return;
+  }
+  if (vazio) vazio.classList.add("oculto");
+  painel.classList.remove("oculto");
+  var pt = $("pratica-pt");
+  if (pt) pt.textContent = "Em português: " + (item.expected_pt || "");
+  var contador = $("pratica-contador");
+  if (contador) contador.textContent = "Frase " + (fraseIndice + 1) + " de " + frasesPratica.length;
+  var diff = $("pratica-diff");
+  if (diff) diff.textContent = "";
+  var status = $("pratica-status");
+  if (status) status.textContent = "";
+  mostrarOculto("pratica-repetir", true);
+  mostrarOculto("pratica-concluir", true);
+}
+
+function mostrarDiffPratica(transcrito) {
+  var item = frasesPratica[fraseIndice];
+  var diff = $("pratica-diff");
+  if (!item || !diff) return;
+  diff.textContent = "";
+  var comp = compararFrase(item.expected_en, transcrito);
+  var pEsp = elemento("p", null, "Esperado: ");
+  comp.esperado.forEach(function (w) {
+    pEsp.appendChild(elemento("span", w.ok ? "diff-ok" : "diff-faltou", w.texto + " "));
+  });
+  diff.appendChild(pEsp);
+  var pTra = elemento("p", null, "Sua transcrição: ");
+  if (comp.transcrito.length === 0) {
+    pTra.appendChild(elemento("span", "diff-faltou", "(nada reconhecido)"));
+  }
+  comp.transcrito.forEach(function (w) {
+    pTra.appendChild(elemento("span", w.ok ? "diff-ok" : "diff-extra", w.texto + " "));
+  });
+  diff.appendChild(pTra);
+  diff.appendChild(elemento(
+    "p", "aviso",
+    "Comparação da transcrição de voz — não é uma nota de pronúncia."
+  ));
+}
+
+async function aoPararPratica() {
+  var partes = praticaChunks;
+  var mime = praticaMime;
+  praticaChunks = [];
+  praticaGravando = false;
+  if (praticaStream) {
+    pararTrilhasStream(praticaStream);
+  }
+  var btn = $("pratica-gravar");
+  if (btn) btn.textContent = "🎤 Gravar resposta";
+  var status = $("pratica-status");
+  if (!partes.length) return;
+  if (status) status.textContent = "Transcrevendo o áudio…";
+  try {
+    var blob = new Blob(partes, { type: mime || "audio/webm" });
+    var dados = await transcreverBlob(blob, mime);
+    if (status) status.textContent = "";
+    mostrarDiffPratica(dados.transcript || "");
+    mostrarOculto("pratica-repetir", false);
+    mostrarOculto("pratica-concluir", false);
+  } catch (e) {
+    if (status) status.textContent = "";
+    mostrarErro("pratica-erro", "Não foi possível transcrever o áudio: " + e.message);
+  }
+}
+
+function pararTrilhasStream(stream) {
+  stream.getTracks().forEach(function (trilha) { trilha.stop(); });
+  praticaStream = null;
+}
+
+async function alternarGravacaoPratica() {
+  mostrarErro("pratica-erro", "");
+  if (praticaGravando && praticaRecorder) {
+    praticaRecorder.stop();
+    return;
+  }
+  var status = $("pratica-status");
+  if (status) status.textContent = "Aguardando permissão…";
+  if (typeof navigator === "undefined" || !navigator.mediaDevices
+    || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+    if (status) status.textContent = "";
+    mostrarErro("pratica-erro", mensagemSemMicrofone());
+    return;
+  }
+  try {
+    praticaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  } catch (e) {
+    if (status) status.textContent = "";
+    mostrarErro("pratica-erro", "Não consegui acessar o microfone: " + e.message
+      + ". Libere a permissão do microfone para este site e tente de novo.");
+    return;
+  }
+  var candidatos = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
+  praticaMime = "";
+  for (var i = 0; i < candidatos.length; i++) {
+    if (typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(candidatos[i])) {
+      praticaMime = candidatos[i];
+      break;
+    }
+  }
+  praticaRecorder = praticaMime
+    ? new MediaRecorder(praticaStream, { mimeType: praticaMime })
+    : new MediaRecorder(praticaStream);
+  if (!praticaMime && praticaRecorder.mimeType) praticaMime = praticaRecorder.mimeType;
+  praticaChunks = [];
+  praticaRecorder.ondataavailable = function (ev) {
+    if (ev.data && ev.data.size > 0) praticaChunks.push(ev.data);
+  };
+  praticaRecorder.onstop = function () { aoPararPratica(); };
+  praticaRecorder.start();
+  praticaGravando = true;
+  var btn = $("pratica-gravar");
+  if (btn) btn.textContent = "⏹ Parar e transcrever";
+  if (status) status.textContent = "Gravando… toque para parar";
+}
+
+async function carregarFrases() {
+  if (!$("pratica-painel")) return;
+  mostrarErro("pratica-erro", "");
+  try {
+    var itens = await apiFetch("/api/learning/phrases");
+    frasesPratica = Array.isArray(itens) ? itens : [];
+    fraseIndice = 0;
+    renderFraseAtual();
+  } catch (e) {
+    mostrarErro("pratica-erro", "Não foi possível carregar as frases de prática: " + e.message);
+  }
+}
+
+function initPratica() {
+  if (!$("pratica-painel")) return;
+  var btnOuvir = $("pratica-ouvir");
+  if (btnOuvir) {
+    btnOuvir.addEventListener("click", async function () {
+      var item = frasesPratica[fraseIndice];
+      if (!item) return;
+      try {
+        var dados = await fetchTtsReply(item.expected_en, null);
+        if (dados && dados.en_audio_url) await tocarAudio(dados.en_audio_url);
+        else mostrarErro("pratica-erro", "Áudio em inglês indisponível no momento.");
+      } catch (e) {
+        mostrarErro("pratica-erro", "Não foi possível tocar o áudio: " + e.message);
+      }
+    });
+  }
+  var btnGravar = $("pratica-gravar");
+  if (btnGravar) btnGravar.addEventListener("click", alternarGravacaoPratica);
+  var btnRepetir = $("pratica-repetir");
+  if (btnRepetir) {
+    btnRepetir.addEventListener("click", function () {
+      var diff = $("pratica-diff");
+      if (diff) diff.textContent = "";
+      mostrarOculto("pratica-repetir", true);
+      mostrarOculto("pratica-concluir", true);
+      var status = $("pratica-status");
+      if (status) status.textContent = "Grave de novo quando quiser.";
+    });
+  }
+  var btnConcluirFrase = $("pratica-concluir");
+  if (btnConcluirFrase) {
+    btnConcluirFrase.addEventListener("click", function () {
+      fraseIndice += 1;
+      renderFraseAtual();
+    });
+  }
+  carregarFrases();
+}
+
 async function initPlano() {
   ligarRetryPlano();
   ligarRetryProgresso();
   await carregarPlano();
   await carregarProgresso();
   await carregarPerfil();
+  initPratica();
 
   var btnPlacement = $("btn-refazer-placement");
   if (btnPlacement) {
@@ -1777,7 +2517,7 @@ async function init() {
   if ($("home-saudacao")) await initHome();
   if ($("chat-messages")) await initChat();
   if ($("trilha-unidades")) await initPlano();
-  else if ($("progresso-lista")) { ligarRetryProgresso(); await carregarProgresso(); }
+  else if ($("progresso-lista")) { ligarRetryProgresso(); await carregarProgresso(); await initConfiguracoes(); }
 }
 
 if (typeof document !== "undefined") {
@@ -1818,5 +2558,10 @@ if (typeof module !== "undefined" && module.exports) {
     primeiroNome: primeiroNome,
     placementFaltantes: placementFaltantes,
     placementCompleto: placementCompleto,
+    PILL_TEXTOS: PILL_TEXTOS,
+    formatarDuracaoPill: formatarDuracaoPill,
+    textoEstadoPill: textoEstadoPill,
+    compararFrase: compararFrase,
+    normalizarPalavras: normalizarPalavras,
   };
 }
