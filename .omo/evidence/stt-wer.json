@@ -1,0 +1,262 @@
+{
+  "model": "large-v3-turbo",
+  "model_dir": "/var/lib/docker/volumes/ingles-ia-local_modelos_voz/_data/hf",
+  "limitation": "Voz sintetizada via edge-tts != sotaque humano real (nem EN com sotaque BR); prova pipeline + WER sintetico, nao fluencia humana.",
+  "wer_en": 0.0,
+  "wer_pt": 0.0,
+  "wer_overall": 0.0,
+  "n_en": 20,
+  "n_pt": 5,
+  "cases": [
+    {
+      "id": "en01",
+      "lang": "en",
+      "ref": "Hello, how are you today?",
+      "hyp": "Hello, how are you today?",
+      "lang_detected": "en",
+      "confidence": 0.8096200481427337,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en02",
+      "lang": "en",
+      "ref": "I would like a glass of water, please.",
+      "hyp": "I would like a glass of water, please.",
+      "lang_detected": "en",
+      "confidence": 0.9011351067327563,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en03",
+      "lang": "en",
+      "ref": "My name is Ana and I am from Brazil.",
+      "hyp": "My name is Ana, and I am from Brazil.",
+      "lang_detected": "en",
+      "confidence": 0.7666678960688593,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en04",
+      "lang": "en",
+      "ref": "Where is the nearest bus station?",
+      "hyp": "Where is the nearest bus station?",
+      "lang_detected": "en",
+      "confidence": 0.7421954508411623,
+      "needs_confirmation": true,
+      "wer": 0.0
+    },
+    {
+      "id": "en05",
+      "lang": "en",
+      "ref": "I went to the market yesterday morning.",
+      "hyp": "I went to the market yesterday morning.",
+      "lang_detected": "en",
+      "confidence": 0.8521545945592498,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en06",
+      "lang": "en",
+      "ref": "She speaks English very well.",
+      "hyp": "She speaks English very well.",
+      "lang_detected": "en",
+      "confidence": 0.7017221754670186,
+      "needs_confirmation": true,
+      "wer": 0.0
+    },
+    {
+      "id": "en07",
+      "lang": "en",
+      "ref": "Can you help me with this exercise?",
+      "hyp": "Can you help me with this exercise?",
+      "lang_detected": "en",
+      "confidence": 0.7533965861413462,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en08",
+      "lang": "en",
+      "ref": "We are going to travel next week.",
+      "hyp": "We are going to travel next week.",
+      "lang_detected": "en",
+      "confidence": 0.8970047915534933,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en09",
+      "lang": "en",
+      "ref": "The weather is very hot today.",
+      "hyp": "The weather is very hot today.",
+      "lang_detected": "en",
+      "confidence": 0.7478417679824423,
+      "needs_confirmation": true,
+      "wer": 0.0
+    },
+    {
+      "id": "en10",
+      "lang": "en",
+      "ref": "I need to buy a new pair of shoes.",
+      "hyp": "I need to buy a new pair of shoes.",
+      "lang_detected": "en",
+      "confidence": 0.8857702723184732,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en11",
+      "lang": "en",
+      "ref": "He works in a small office near the station.",
+      "hyp": "He works in a small office near the station.",
+      "lang_detected": "en",
+      "confidence": 0.8673942078476131,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en12",
+      "lang": "en",
+      "ref": "Please speak slowly, I am learning English.",
+      "hyp": "Please speak slowly, I am learning English.",
+      "lang_detected": "en",
+      "confidence": 0.794452362849435,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en13",
+      "lang": "en",
+      "ref": "Yesterday I watched a movie with my friends.",
+      "hyp": "Yesterday I watched a movie with my friends.",
+      "lang_detected": "en",
+      "confidence": 0.8514666603766196,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en14",
+      "lang": "en",
+      "ref": "Do you have this book in English?",
+      "hyp": "Do you have this book in English?",
+      "lang_detected": "en",
+      "confidence": 0.8893854835924648,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en15",
+      "lang": "en",
+      "ref": "My sister lives in a quiet neighborhood.",
+      "hyp": "My sister lives in a quiet neighborhood.",
+      "lang_detected": "en",
+      "confidence": 0.8797111267549165,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en16",
+      "lang": "en",
+      "ref": "I will call you when I arrive home.",
+      "hyp": "I will call you when I arrive home.",
+      "lang_detected": "en",
+      "confidence": 0.9162564312950027,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en17",
+      "lang": "en",
+      "ref": "This restaurant has very good food.",
+      "hyp": "This restaurant has very good food.",
+      "lang_detected": "en",
+      "confidence": 0.7729241736673212,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en18",
+      "lang": "en",
+      "ref": "I am practicing my pronunciation every day.",
+      "hyp": "I am practicing my pronunciation every day.",
+      "lang_detected": "en",
+      "confidence": 0.8640585979838619,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en19",
+      "lang": "en",
+      "ref": "Can I pay with a credit card?",
+      "hyp": "Can I pay with a credit card?",
+      "lang_detected": "en",
+      "confidence": 0.8541460395300728,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "en20",
+      "lang": "en",
+      "ref": "Thank you very much for your help.",
+      "hyp": "Thank you very much for your help.",
+      "lang_detected": "en",
+      "confidence": 0.8816657072852876,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "pt01",
+      "lang": "pt",
+      "ref": "Olá, como você está hoje?",
+      "hyp": "Olá, como você está hoje?",
+      "lang_detected": "pt",
+      "confidence": 0.8944247928795713,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "pt02",
+      "lang": "pt",
+      "ref": "Eu gostaria de um copo de água, por favor.",
+      "hyp": "Eu gostaria de um copo de água, por favor.",
+      "lang_detected": "pt",
+      "confidence": 0.8833481351146633,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "pt03",
+      "lang": "pt",
+      "ref": "Meu nome é Ana e eu sou do Brasil.",
+      "hyp": "Meu nome é Ana e eu sou do Brasil.",
+      "lang_detected": "pt",
+      "confidence": 0.9657238665282226,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "pt04",
+      "lang": "pt",
+      "ref": "Onde fica a estação de ônibus mais perto?",
+      "hyp": "Onde fica a estação de ônibus mais perto?",
+      "lang_detected": "pt",
+      "confidence": 0.9145274352697705,
+      "needs_confirmation": false,
+      "wer": 0.0
+    },
+    {
+      "id": "pt05",
+      "lang": "pt",
+      "ref": "Eu fui ao mercado ontem de manhã.",
+      "hyp": "Eu fui ao mercado ontem de manhã.",
+      "lang_detected": "pt",
+      "confidence": 0.8967723353580425,
+      "needs_confirmation": false,
+      "wer": 0.0
+    }
+  ]
+}
