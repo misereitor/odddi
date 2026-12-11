@@ -247,6 +247,20 @@ body:has(> main.pagina-chat) .nav-inferior { position: static; flex: 0 0 auto; }
 .topico-chip[aria-pressed="true"], #modo-livre-btn.selecionado, #modo-guiada-btn.selecionado {
   background: #1f3a5f; color: #fff;
 }
+/* R6: modo ativo nao e so cor — peso negrito + barra inferior. */
+.modo-conversa-btn[aria-pressed="true"], .modo-conversa-btn.selecionado {
+  background: #1f3a5f; color: #fff; font-weight: 700;
+  box-shadow: inset 0 -4px 0 #ffffff;
+}
+.cartao-frase {
+  align-self: stretch;
+  background: #eef3fc;
+  border: 1px solid #2b5aa6;
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+.cartao-frase .acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.cartao-frase strong { font-size: 1.1rem; }
 #pre-chat h2 { margin: 0; font-size: 1.1rem; }
 .diff-ok { background: #eef7ee; border-radius: 4px; padding: 0 2px; }
 .diff-faltou { background: #fde8e8; color: #9b1c1c; border-radius: 4px; padding: 0 2px; text-decoration: underline; }

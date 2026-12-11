@@ -270,6 +270,61 @@ function pickProgress(dados) {
   };
 }
 
+/* R6: modos de conversa persistidos (default aprender) + texto
+ * principal por modo. Helpers puros, testaveis com node. */
+var MODOS_CONVERSA = ["aprender", "praticar", "imersao"];
+var ROTULOS_MODO_CONVERSA = {
+  aprender: "Aprender com ajuda em português",
+  praticar: "Praticar inglês com ajuda",
+  imersao: "Imersão em inglês",
+};
+
+function modoConversaValido(modo) {
+  return MODOS_CONVERSA.indexOf(modo) >= 0 ? modo : "aprender";
+}
+
+function copyModoConversa(modo) {
+  var m = modoConversaValido(modo);
+  if (m === "aprender") {
+    return {
+      modo: m,
+      subtitulo: "A Mia conversa em português e ensina as frases em inglês.",
+      rotuloComposer: "Sua mensagem em português ou inglês",
+      placeholder: "O que você quer dizer? Fale ou escreva em português ou inglês — sem vergonha.",
+    };
+  }
+  if (m === "praticar") {
+    return {
+      modo: m,
+      subtitulo: "A Mia conversa mais em inglês, com ajuda em português quando você precisar.",
+      rotuloComposer: "Sua mensagem",
+      placeholder: "Em inglês, se quiser — ou peça ajuda em português.",
+    };
+  }
+  return {
+    modo: m,
+    subtitulo: "A Mia conversa em inglês.",
+    rotuloComposer: "Sua mensagem",
+    placeholder: "Em inglês, se quiser — ou peça ajuda em português.",
+  };
+}
+
+function modeMainLang(payload, mode) {
+  var m = modoConversaValido(mode);
+  if (!payload) return m === "aprender" ? "pt" : "en";
+  if (payload.main_lang === "pt" || payload.main_lang === "en") return payload.main_lang;
+  if (m === "aprender") return payload.reply_pt ? "pt" : (payload.reply_en ? "en" : "pt");
+  return payload.reply_en ? "en" : (payload.reply_pt ? "pt" : "en");
+}
+
+function modeMainText(payload, mode) {
+  if (!payload) return "";
+  if (modeMainLang(payload, mode) === "pt") {
+    return payload.reply_pt || payload.reply_en || "";
+  }
+  return payload.reply_en || payload.reply_pt || "";
+}
+
 /* R3: textos EXPLICITOS do pill de estado da conversa. */
 var PILL_TEXTOS = {
   pronta: "Pronta para ouvir",
@@ -519,6 +574,8 @@ function elemento(tag, classe, texto) {
 
 /* R3: vozes escolhidas pelo aluno (prefs), passadas ao TTS a cada vez. */
 var vozesPrefs = { voice_en: null, voice_pt: null };
+/* R6: modo de conversa atual (persistido no servidor; default aprender). */
+var modoConversaAtual = "aprender";
 var audioAtual = null;
 
 async function carregarVozesPrefs() {
@@ -530,6 +587,39 @@ async function carregarVozesPrefs() {
     }
     return perfil;
   } catch (e) { return null; }
+}
+
+/* R6: aplica modo+copy na tela SEM gravar (uso inicial/eco do servidor). */
+function aplicarCopiaModoConversa(modo) {
+  var m = modoConversaValido(modo);
+  modoConversaAtual = m;
+  var copia = copyModoConversa(m);
+  var sub = $("conversa-subtitulo");
+  if (sub) sub.textContent = copia.subtitulo;
+  var rotulo = $("message-label");
+  if (rotulo) rotulo.textContent = copia.rotuloComposer;
+  var entrada = $("message-input");
+  if (entrada) entrada.placeholder = copia.placeholder;
+  if (typeof document !== "undefined" && document.querySelectorAll) {
+    document.querySelectorAll(".modo-conversa-btn").forEach(function (btn) {
+      var ativo = btn.getAttribute("data-conversation-mode") === m;
+      btn.setAttribute("aria-pressed", ativo ? "true" : "false");
+      btn.classList.toggle("selecionado", ativo);
+    });
+  }
+  return m;
+}
+
+/* R6: troca de modo persiste NA HORA via onboarding-upsert (reuso R2/R3)
+ * e atualiza copy/seletor imediatamente. */
+async function salvarModoConversa(modo) {
+  var m = aplicarCopiaModoConversa(modo);
+  try {
+    await apiJson("/api/learning/onboarding", "POST", { conversation_mode: m });
+  } catch (e) {
+    mostrarErro("chat-erro", "Não consegui salvar o modo da conversa: " + e.message);
+  }
+  return m;
 }
 
 async function fetchTtsReply(replyEn, explanationPt, controller) {
@@ -636,7 +726,41 @@ function interromperFala() {
   definirPillEstado(tinhaFala ? "pronta" : "pausada");
 }
 
-async function tocarTutor(replyEn, explanationPt) {
+/* R6: audio DIRETO /api/tts {text, lang} — um idioma por vez, nunca
+ * texto misto numa voz so. Devolve objectURL do wav. */
+async function buscarAudioDireto(texto, lang, controller) {
+  var corpo = { text: texto, lang: lang };
+  if (lang === "en" && vozesPrefs.voice_en) corpo.voice_en = vozesPrefs.voice_en;
+  if (lang === "pt" && vozesPrefs.voice_pt) corpo.voice_pt = vozesPrefs.voice_pt;
+  var opcoes = { method: "POST", credentials: "same-origin",
+    headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) };
+  if (controller && controller.signal) opcoes.signal = controller.signal;
+  var resp = await fetch("/api/tts", opcoes);
+  if (!resp.ok) {
+    var dadosErro = null;
+    try { dadosErro = await resp.json(); } catch (e) { dadosErro = null; }
+    throw new Error(dadosErro && dadosErro.detail ? String(dadosErro.detail) : "HTTP " + resp.status);
+  }
+  var blob = await resp.blob();
+  return URL.createObjectURL(blob);
+}
+
+/* R6: toca UM texto num idioma (botoes manuais de frase/correcao). */
+async function tocarTextoEm(texto, lang) {
+  var url = await buscarAudioDireto(texto, lang, null);
+  await tocarAudio(url);
+  return url;
+}
+
+/* R6: fala da tutora = texto PRINCIPAL do turno, na voz do idioma
+ * principal (aprender/override -> pt/pf_dora; demais -> en/af_*).
+ * Aceita payload do chat ou string legada (reply_en, en). */
+async function tocarTutor(payload) {
+  var principal = typeof payload === "string"
+    ? payload : modeMainText(payload, payload && payload.conversation_mode ? payload.conversation_mode : modoConversaAtual);
+  var langPrincipal = typeof payload === "string"
+    ? "en" : modeMainLang(payload, payload && payload.conversation_mode ? payload.conversation_mode : modoConversaAtual);
+  if (!principal) return null;
   falaTutoraToken += 1;
   var token = falaTutoraToken;
   falaTutoraEmAndamento = true;
@@ -645,15 +769,10 @@ async function tocarTutor(replyEn, explanationPt) {
   sincronizarBotaoEnviar();
   definirPillEstado("bloqueadoFala");
   try {
-    var dados = await fetchTtsReply(replyEn, explanationPt, controller);
-    if (token !== falaTutoraToken) return dados;
-    if (dados && dados.en_audio_url) {
-      await tocarAudio(dados.en_audio_url, token);
-    } else {
-      falaTutoraEmAndamento = false;
-      sincronizarBotaoEnviar();
-    }
-    return dados;
+    var url = await buscarAudioDireto(principal, langPrincipal, controller);
+    if (token !== falaTutoraToken) return null;
+    await tocarAudio(url, token);
+    return url;
   } catch (e) {
     if (token !== falaTutoraToken) return null;
     falaTutoraEmAndamento = false;
@@ -662,6 +781,43 @@ async function tocarTutor(replyEn, explanationPt) {
   } finally {
     if (falaTutoraController === controller) falaTutoraController = null;
   }
+}
+
+/* R6: cartao da frase ensinada (phrase_en): EN em negrito + PT,
+ * [Ouvir em inglês] em voz EN e [Repetir] no padrao repeat_en. */
+function cartaoFrase(phraseEn) {
+  if (!phraseEn || !phraseEn.en) return null;
+  var cartao = elemento("div", "cartao-frase");
+  cartao.appendChild(elemento("p", null, "Para dizer em inglês:"));
+  var paragrafoFrase = elemento("p", null);
+  paragrafoFrase.appendChild(elemento("strong", null, phraseEn.en));
+  cartao.appendChild(paragrafoFrase);
+  if (phraseEn.pt) cartao.appendChild(elemento("p", null, phraseEn.pt));
+  var acoes = elemento("div", "acoes");
+  var btnOuvir = elemento("button", "secundario", "▶ Ouvir em inglês");
+  btnOuvir.type = "button";
+  btnOuvir.setAttribute("data-phrase-en", phraseEn.en);
+  btnOuvir.addEventListener("click", async function () {
+    try {
+      await tocarTextoEm(phraseEn.en, "en");
+    } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
+  });
+  acoes.appendChild(btnOuvir);
+  var btnRepetir = elemento("button", "secundario", "Repetir");
+  btnRepetir.type = "button";
+  btnRepetir.setAttribute("data-repeat-en", phraseEn.en);
+  btnRepetir.addEventListener("click", async function () {
+    try {
+      await tocarTextoEm(phraseEn.en, "en");
+    } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
+    var entrada = $("message-input");
+    if (entrada) entrada.focus();
+    var status = $("gravacao-status");
+    if (status) status.textContent = "Ouça a frase e repita em voz alta — grave ou escreva quando estiver pronto.";
+  });
+  acoes.appendChild(btnRepetir);
+  cartao.appendChild(acoes);
+  return cartao;
 }
 
 function cartaoCorrecao(correction, newVocab, repeatEn) {
@@ -732,14 +888,21 @@ function cartaoCorrecao(correction, newVocab, repeatEn) {
   return cartao;
 }
 
-function balaoTutor(replyEn, correction) {
-  var balao = elemento("div", "balao balao-tutor", replyEn);
+/* R6: balao = helper modeMainText(payload, modo); o botao de audio
+ * fala so o texto principal, na voz do idioma principal (segmentado).
+ * Aceita payload do chat (R6) ou string legada reply_en. */
+function balaoTutor(payload, correction) {
+  var obj = typeof payload === "string" ? { reply_en: payload } : (payload || {});
+  var modoBalao = obj.conversation_mode || modoConversaAtual;
+  var textoPrincipal = modeMainText(obj, modoBalao);
+  var balao = elemento("div", "balao balao-tutor", textoPrincipal);
   var acoes = elemento("div", "acoes");
   var btn = elemento("button", "secundario", "▶ Ouvir tutora");
   btn.type = "button";
+  btn.setAttribute("data-main-lang", modeMainLang(obj, modoBalao));
   btn.addEventListener("click", async function () {
     try {
-      await tocarTutor(replyEn, correction ? correction.explanation_pt : null);
+      await tocarTutor(obj);
     } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
   });
   acoes.appendChild(btn);
@@ -747,16 +910,24 @@ function balaoTutor(replyEn, correction) {
   return balao;
 }
 
+function renderizarRespostaTutora(payload) {
+  var lista = $("chat-messages");
+  if (!lista) return null;
+  var cartao = cartaoCorrecao(payload.correction, payload.new_vocab, payload.repeat_en);
+  if (cartao) lista.appendChild(cartao);
+  var frase = cartaoFrase(payload.phrase_en);
+  if (frase) lista.appendChild(frase);
+  var balao = balaoTutor(payload, payload.correction);
+  lista.appendChild(balao);
+  lista.scrollTop = lista.scrollHeight;
+  return balao;
+}
+
 function renderizarTurno(textoAluno, payload) {
   var lista = $("chat-messages");
   if (!lista) return null;
   lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
-  var cartao = cartaoCorrecao(payload.correction, payload.new_vocab, payload.repeat_en);
-  if (cartao) lista.appendChild(cartao);
-  var balao = balaoTutor(payload.reply_en, payload.correction);
-  lista.appendChild(balao);
-  lista.scrollTop = lista.scrollHeight;
-  return balao;
+  return renderizarRespostaTutora(payload);
 }
 
 function renderizarHistorico(mensagens) {
@@ -772,12 +943,31 @@ function renderizarHistorico(mensagens) {
         correction = typeof msg.correction_json === "string"
           ? safeParse(msg.correction_json) : msg.correction_json;
       }
+      /* R6: metadados do turno (reply_pt/phrase_en/main_lang) vem
+       * embutidos na correcao ou como JSON em text_pt_explicacao
+       * (sem correcao). Texto puro legado vira explicacao como antes. */
+      var metaHist = {};
       if (!correction && msg.text_pt_explicacao) {
-        correction = { original: null, corrected: "", explanation_pt: msg.text_pt_explicacao };
+        var metaParseada = safeParse(msg.text_pt_explicacao);
+        if (metaParseada && typeof metaParseada === "object"
+          && ("reply_pt" in metaParseada || "phrase_en" in metaParseada
+            || "main_lang" in metaParseada)) {
+          metaHist = metaParseada;
+        } else {
+          correction = { original: null, corrected: "", explanation_pt: msg.text_pt_explicacao };
+        }
       }
+      var payloadHist = {
+        reply_en: msg.text_en || "",
+        reply_pt: (correction && correction.reply_pt) || metaHist.reply_pt || null,
+        phrase_en: (correction && correction.phrase_en) || metaHist.phrase_en || null,
+        main_lang: (correction && correction.main_lang) || metaHist.main_lang || null,
+      };
       var cartao = cartaoCorrecao(correction, []);
       if (cartao) lista.appendChild(cartao);
-      lista.appendChild(balaoTutor(msg.text_en || "", correction));
+      var fraseHist = cartaoFrase(payloadHist.phrase_en);
+      if (fraseHist) lista.appendChild(fraseHist);
+      lista.appendChild(balaoTutor(payloadHist, correction));
     }
   });
 }
@@ -827,6 +1017,8 @@ async function enviarParaChat(texto, origem, signal, extras) {
   if (extras) {
     Object.keys(extras).forEach(function (k) { corpo[k] = extras[k]; });
   }
+  /* R6: todo turno declara o modo atual (o servidor persiste a troca). */
+  if (!corpo.conversation_mode) corpo.conversation_mode = modoConversaAtual;
   if (currentSessionId) corpo.session_id = currentSessionId;
   /* R2 #7: unidade escolhida no Plano entra no 1o envio e sai depois
    * do sucesso (cancelar/erro mantem o contexto p/ a nova tentativa). */
@@ -837,6 +1029,7 @@ async function enviarParaChat(texto, origem, signal, extras) {
   if (corpo.lesson_unit_id) contextoUnidadeId = corpo.lesson_unit_id;
   currentSessionId = dados.session_id;
   persistirSessaoSelecionada(currentSessionId);
+  if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
   renderizarTurno(limpo, dados);
   recolherPreChat();
   atualizarBotaoEncerrar();
@@ -850,7 +1043,7 @@ async function enviarParaChat(texto, origem, signal, extras) {
   var autoplay = registrarDecisaoAutoplay(origem);
   if (autoplay) {
     try {
-      await tocarTutor(dados.reply_en, dados.correction ? dados.correction.explanation_pt : null);
+      await tocarTutor(dados);
     } catch (e) {
       /* Navegador bloqueou o som automatico: o aluno toca no botao da bolha. */
       definirPillEstado("pronta");
@@ -1098,7 +1291,13 @@ async function transcreverBlob(blob, mime) {
   var extensao = (mime || "").indexOf("ogg") >= 0 ? "ogg" : "webm";
   var form = new FormData();
   form.append("file", blob, "audio." + extensao);
-  var caminho = "/api/stt?lang=en";
+  /* R6: idioma padrao AUTO (pt/en) — o seletor da conversa pode forcar
+   * pt ou en; sem seletor na pagina (plano), vale o automatico. */
+  var langStt = "auto";
+  var seletorLang = $("stt-lang-select");
+  if (seletorLang && seletorLang.value) langStt = seletorLang.value;
+  if (["auto", "pt", "en"].indexOf(langStt) < 0) langStt = "auto";
+  var caminho = "/api/stt?lang=" + encodeURIComponent(langStt);
   var seletor = $("stt-provider-select");
   var rotulo = $("stt-provider-label");
   var mostrarSeletor = rotulo && !rotulo.classList.contains("oculto");
@@ -1379,7 +1578,7 @@ async function comecarConversa() {
   if (btnComecar) btnComecar.disabled = true;
   mostrarErro("chat-erro", "");
   try {
-    var corpo = { message_en: "", opening: true, mode: modo };
+    var corpo = { message_en: "", opening: true, mode: modo, conversation_mode: modoConversaAtual };
     if (tema) corpo.topic = tema;
     if (cenario) corpo.scenario = cenario;
     var unidadeUsada = null;
@@ -1394,13 +1593,8 @@ async function comecarConversa() {
     }
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
-    var lista = $("chat-messages");
-    if (lista) {
-      var cartao = cartaoCorrecao(dados.correction, dados.new_vocab, dados.repeat_en);
-      if (cartao) lista.appendChild(cartao);
-      lista.appendChild(balaoTutor(dados.reply_en, dados.correction));
-      lista.scrollTop = lista.scrollHeight;
-    }
+    if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
+    renderizarRespostaTutora(dados);
     recolherPreChat();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
@@ -1408,7 +1602,7 @@ async function comecarConversa() {
     var autoplay = registrarDecisaoAutoplay("opening");
     if (autoplay) {
       try {
-        await tocarTutor(dados.reply_en, dados.correction ? dados.correction.explanation_pt : null);
+        await tocarTutor(dados);
       } catch (e) {
         definirPillEstado("pronta");
         avisarToqueParaOuvir();
@@ -1519,7 +1713,10 @@ async function initChat() {
   }
   await carregarSessoes();
   await carregarConfigStt();
-  carregarVozesPrefs();
+  var perfilModo = await carregarVozesPrefs();
+  /* R6: modo salvo volta ao seletor/copy em TODA abertura da conversa. */
+  aplicarCopiaModoConversa(
+    perfilModo && perfilModo.prefs ? perfilModo.prefs.conversation_mode : null);
   definirPillEstado("pronta");
   /* R3: pre-chat — query params dos cards da home pre-selecionam e NAO
    * auto-abrem a sessao anterior (a abertura cria uma nova). */
@@ -1539,6 +1736,13 @@ async function initChat() {
   if (!veioComParams && listaInit && listaInit.querySelector(".balao-tutor")) {
     recolherPreChat();
   }
+  /* R6: seletor segmentado de modo (visivel antes e durante a conversa);
+   * trocar persiste na hora e atualiza a copy imediatamente. */
+  document.querySelectorAll(".modo-conversa-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      salvarModoConversa(btn.getAttribute("data-conversation-mode"));
+    });
+  });
   var btnModoLivre = $("modo-livre-btn");
   if (btnModoLivre) btnModoLivre.addEventListener("click", function () { definirModoChat("free"); });
   var btnModoGuiada = $("modo-guiada-btn");
@@ -1887,6 +2091,8 @@ async function initConfiguracoes() {
     if (apoioEl) apoioEl.value = prefs.pt_support === false ? "0" : "1";
     var estiloEl = $("config-estilo");
     if (estiloEl && prefs.tutor_style) estiloEl.value = prefs.tutor_style;
+    var modoConvEl = $("config-modo-conversa");
+    if (modoConvEl && prefs.conversation_mode) modoConvEl.value = prefs.conversation_mode;
     var vozEnEl = $("config-voz-en");
     if (vozEnEl && prefs.voice_en) vozEnEl.value = prefs.voice_en;
     var vozPtEl = $("config-voz-pt");
@@ -1904,6 +2110,7 @@ async function initConfiguracoes() {
       var objEl2 = $("config-objetivo");
       var apoioEl2 = $("config-apoio-pt");
       var estiloEl2 = $("config-estilo");
+      var modoConvEl2 = $("config-modo-conversa");
       var vozEnEl2 = $("config-voz-en");
       var vozPtEl2 = $("config-voz-pt");
       var corpo = {};
@@ -1911,6 +2118,7 @@ async function initConfiguracoes() {
       if (objEl2 && objEl2.value) corpo.goal = objEl2.value;
       if (apoioEl2) corpo.pt_support = apoioEl2.value === "1";
       if (estiloEl2 && estiloEl2.value) corpo.tutor_style = estiloEl2.value;
+      if (modoConvEl2 && modoConvEl2.value) corpo.conversation_mode = modoConvEl2.value;
       /* Voz vazia = padrao da Mia: null EXPLICITO limpa a salva. */
       corpo.voice_en = vozEnEl2 && vozEnEl2.value ? vozEnEl2.value : null;
       corpo.voice_pt = vozPtEl2 && vozPtEl2.value ? vozPtEl2.value : null;
@@ -2583,6 +2791,8 @@ function coletarOnboarding() {
   if (apoioEl && apoioEl.value !== "") corpo.pt_support = apoioEl.value === "1";
   var nivelEl = $("onboarding-nivel");
   if (nivelEl && nivelEl.value) corpo.provisional_level = nivelEl.value;
+  var modoConvEl = $("onboarding-modo-conversa");
+  if (modoConvEl && modoConvEl.value) corpo.conversation_mode = modoConvEl.value;
   return corpo;
 }
 
@@ -2625,6 +2835,8 @@ async function initOnboarding() {
       if (apoioEl && prefs.pt_support !== undefined) {
         apoioEl.value = prefs.pt_support ? "1" : "0";
       }
+      var modoConvEl = $("onboarding-modo-conversa");
+      if (modoConvEl && prefs.conversation_mode) modoConvEl.value = prefs.conversation_mode;
     }
   } catch (e) { /* sem perfil: formulario em branco, tudo opcional */ }
 
@@ -2752,5 +2964,11 @@ if (typeof module !== "undefined" && module.exports) {
     registrarServiceWorker: registrarServiceWorker,
     deveMostrarAvisoContextoInseguro: deveMostrarAvisoContextoInseguro,
     textoProviderPrivacidade: textoProviderPrivacidade,
+    MODOS_CONVERSA: MODOS_CONVERSA,
+    ROTULOS_MODO_CONVERSA: ROTULOS_MODO_CONVERSA,
+    modoConversaValido: modoConversaValido,
+    copyModoConversa: copyModoConversa,
+    modeMainText: modeMainText,
+    modeMainLang: modeMainLang,
   };
 }

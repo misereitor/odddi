@@ -275,7 +275,10 @@ def test_chat_sse_tokens_and_done_payload_matches_json(client):
                 done_payload = data
             event = None
     assert done_payload is not None
-    assert "".join(tokens) == done_payload["reply_en"]
+    # R6: tokens sao do texto PRINCIPAL (reply_pt em aprender), nao do reply_en.
+    assert "".join(tokens) == done_payload["main_text"]
+    assert done_payload["main_lang"] == "pt"
+    assert done_payload["reply_pt"]
     # Payload final identico ao caminho JSON (exceto ids/sessao).
     for key in ("reply_en", "correction", "new_vocab"):
         assert done_payload[key] == j[key], key

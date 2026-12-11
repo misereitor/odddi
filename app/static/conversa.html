@@ -24,7 +24,13 @@
 </header>
 <main class="pagina-chat">
   <h1>Conversa com a Mia</h1>
-  <p>Escreva ou grave sua fala. A Mia responde em inglês e explica os erros em português.</p>
+  <p id="conversa-subtitulo">A Mia conversa em português e ensina as frases em inglês.</p>
+
+  <div class="linha-acoes" role="group" aria-label="Modo da conversa com a Mia">
+    <button type="button" class="secundario modo-conversa-btn selecionado" data-conversation-mode="aprender" id="modo-aprender-btn" aria-pressed="true">Aprender com ajuda em português</button>
+    <button type="button" class="secundario modo-conversa-btn" data-conversation-mode="praticar" id="modo-praticar-btn" aria-pressed="false">Praticar inglês com ajuda</button>
+    <button type="button" class="secundario modo-conversa-btn" data-conversation-mode="imersao" id="modo-imersao-btn" aria-pressed="false">Imersão em inglês</button>
+  </div>
 
   <div class="linha-acoes">
     <label for="lista-sessoes">Conversa:</label>
@@ -117,14 +123,21 @@
       <button type="button" id="btn-interromper-fala" class="secundario oculto">Interromper</button>
     </div>
     <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
-    <label for="message-input">Sua mensagem em inglês</label>
+    <label for="message-input" id="message-label">Sua mensagem em português ou inglês</label>
     <div class="linha-acoes">
-      <textarea id="message-input" rows="2" placeholder="Escreva em inglês…"></textarea>
+      <textarea id="message-input" rows="2" placeholder="O que você quer dizer? Fale ou escreva em português ou inglês — sem vergonha."></textarea>
     </div>
     <div class="linha-acoes">
       <button type="button" id="mic-btn" aria-label="Gravar áudio">🎤 Gravar</button>
       <button type="button" id="mic-cancel-btn" class="perigo oculto">Cancelar gravação</button>
       <span id="gravacao-status" class="aviso" role="status" aria-live="polite"></span>
+      <label for="stt-lang-select">Idioma da transcrição:
+        <select id="stt-lang-select">
+          <option value="auto" selected>Automático (pt/en)</option>
+          <option value="pt">Português</option>
+          <option value="en">English</option>
+        </select>
+      </label>
       <label for="stt-provider-select" id="stt-provider-label" class="oculto">Transcrição:
         <select id="stt-provider-select">
           <option value="local">Local</option>

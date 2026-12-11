@@ -399,6 +399,8 @@ class TTSRequest(BaseModel):
     # R3 (aditivo): voz escolhida pelo aluno; validada na allowlist.
     voice_en: str | None = None
     voice_pt: str | None = None
+    # R6 (aditivo): alias generico {voice} p/ o idioma pedido.
+    voice: str | None = None
 
 
 class ReplyRequest(BaseModel):
@@ -407,6 +409,8 @@ class ReplyRequest(BaseModel):
     # R3 (aditivo): vozes escolhidas pelo aluno; validadas na allowlist.
     voice_en: str | None = None
     voice_pt: str | None = None
+    # R6 (aditivo): alias generico (EN aqui; PT segue voice_pt/prefs).
+    voice: str | None = None
 
 
 @router.get("/tts/voices")
@@ -424,8 +428,10 @@ def tts_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """Sintetiza 1 texto no idioma pedido -> wav (cache em volume)."""
-    # R3: voz explicita invalida = 400 antes de qualquer sintese.
+    # R3/R6: voz explicita invalida = 400 antes de qualquer sintese.
     explicit = payload.voice_en if payload.lang == "en" else payload.voice_pt
+    if not explicit and payload.voice:
+        explicit = payload.voice
     validate_explicit_voice(payload.lang, explicit)
     text = _validate_text(payload.text)
     if not is_enabled():
@@ -467,10 +473,11 @@ def tts_reply_endpoint(
     current_user: dict = Depends(get_current_user),
 ):
     """Composto p/ a UI: 2 urls tocaveis separadamente (EN + PT)."""
-    # R3: explicitas validadas (400) mesmo com o TTS desligado.
-    validate_explicit_voice("en", payload.voice_en)
+    # R3/R6: explicitas validadas (400) mesmo com o TTS desligado.
+    voice_en_explicita = payload.voice_en or payload.voice
+    validate_explicit_voice("en", voice_en_explicita)
     validate_explicit_voice("pt", payload.voice_pt)
-    en_voice = resolve_voice("en", payload.voice_en, current_user.get("id"))
+    en_voice = resolve_voice("en", voice_en_explicita, current_user.get("id"))
     pt_voice = resolve_voice("pt", payload.voice_pt, current_user.get("id"))
     if not is_enabled():
         return {
