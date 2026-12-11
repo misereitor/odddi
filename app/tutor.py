@@ -66,9 +66,13 @@ Contratos (governados pelo plano):
     salvas ANTES de streamar — os dois caminhos persistem igual.
 """
 
+import contextlib
 import json
 import os
 import re
+import sqlite3
+import threading
+import time
 import unicodedata
 import urllib.error
 import urllib.request
@@ -1157,11 +1161,68 @@ def _payload_deduplicado(user_id, session_id, par) -> dict:
     }
 
 
+# R7-fix: serializa SOMENTE o mesmo (user, sessao, client_turn_id) do
+# lookup de dedupe ate o save. Dois POSTs concorrentes do mesmo turno
+# (burlando o lock da UI): o segundo espera, re-checa o banco e sai
+# deduplicado SEM chamar o LLM de novo. Turnos diferentes (outra
+# chave) seguem em paralelo. Refcount + remocao evitam vazamento de
+# locks por turno uuid.
+_R7_TURN_LOCKS = {}
+_R7_TURN_LOCKS_GUARD = threading.Lock()
+
+
+@contextlib.contextmanager
+def _client_turn_lock(chave):
+    with _R7_TURN_LOCKS_GUARD:
+        entrada = _R7_TURN_LOCKS.get(chave)
+        if entrada is None:
+            entrada = [threading.Lock(), 0]
+            _R7_TURN_LOCKS[chave] = entrada
+        entrada[1] += 1
+    try:
+        with entrada[0]:
+            yield
+    finally:
+        with _R7_TURN_LOCKS_GUARD:
+            entrada[1] -= 1
+            if entrada[1] <= 0:
+                _R7_TURN_LOCKS.pop(chave, None)
+
+
+def _dedupe_hit(user_id, session_id, client_turn_id):
+    """Payload deduplicado se o par aluno+tutora ja esta salvo."""
+    par = db.find_turn_by_client_id(user_id, session_id, client_turn_id)
+    if par is not None and par[1] is not None:
+        return _payload_deduplicado(user_id, session_id, par)
+    return None
+
+
+def _dedupe_hit_wait(user_id, session_id, client_turn_id, tentativas=50):
+    """Espera breve pelo par do vencedor apos um IntegrityError de
+    corrida (outro processo/worker salvou entre o lookup e o save).
+    Sem linha do aluno = nao era a nossa corrida -> None (o erro
+    original propaga); aluno sem tutora ainda = segue esperando."""
+    for _ in range(tentativas):
+        hit = _dedupe_hit(user_id, session_id, client_turn_id)
+        if hit is not None:
+            return hit
+        par = db.find_turn_by_client_id(user_id, session_id, client_turn_id)
+        if par is None:
+            return None
+        time.sleep(0.1)
+    return _dedupe_hit(user_id, session_id, client_turn_id)
+
+
 def _process_chat(user_id: int, payload: ChatRequest) -> dict:
     """Chat completo (vale p/ JSON e SSE): valida, chama o LLM, salva
-    aluno+tutora, grava new_vocab e devolve o payload final unico."""
-    # Ordem: sessao existente (404) -> unidade (422) -> criar sessao.
-    # Assim um 422 nunca deixa sessao orfa recem-criada para tras.
+    aluno+tutora, grava new_vocab e devolve o payload final unico.
+
+    R7-fix (corrida): com session_id + client_turn_id, o trecho
+    lookup->LLM->save roda sob lock por (user, sessao, turno) e o save
+    e atomico (db.add_message_pair); quem perde a corrida devolve o
+    payload deduplicado (200), nunca 500 por UNIQUE."""
+    # Ordem: sessao existente (404) -> dedupe -> unidade (422) ->
+    # criar sessao. Assim um 422 nunca deixa sessao orfa p/ tras.
     session_id = None
     if payload.session_id is not None:
         session = db.get_session(user_id, payload.session_id)
@@ -1175,10 +1236,24 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
     # fluxo segue o normal (1o turno: o cliente guarda o session_id
     # da 1a resposta e so entao retries deduplicam no servidor).
     if session_id is not None and payload.client_turn_id and not payload.opening:
-        par = db.find_turn_by_client_id(user_id, session_id, payload.client_turn_id)
-        if par is not None and par[1] is not None:
-            return _payload_deduplicado(user_id, session_id, par)
+        hit = _dedupe_hit(user_id, session_id, payload.client_turn_id)
+        if hit is not None:
+            return hit
+        with _client_turn_lock((user_id, session_id, payload.client_turn_id)):
+            hit = _dedupe_hit(user_id, session_id, payload.client_turn_id)
+            if hit is not None:
+                return hit
+            return _process_chat_fresh(user_id, payload, session_id)
+    return _process_chat_fresh(user_id, payload, session_id)
 
+
+def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
+    """Corpo pos-dedupe do chat (validacoes, LLM, save do par).
+
+    session_id ja resolvido pelo wrapper (None = criar apos o LLM).
+    Direto daqui (sem o lock) um IntegrityError unico no save vira
+    dedupe via _dedupe_hit_wait — comportamento testado a parte.
+    """
     unit = None
     if payload.lesson_unit_id is not None:
         unit = _ALL_UNITS.get(payload.lesson_unit_id)
@@ -1319,26 +1394,29 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
             },
             ensure_ascii=False,
         )
-    user_row = None
-    if not payload.opening:
-        # R7: grava o client_turn_id junto da fala do aluno (turnos
-        # normais e retries da continua); abertura nao tem fala do
-        # aluno salva, portanto nao carrega turno.
-        user_row = db.add_message(
-            session_id, user_id, "user", payload.message_en,
-            client_turn_id=payload.client_turn_id,
+    # R7/R7-fix: par aluno+tutora numa transacao so (db.add_message_pair);
+    # text_en da tutora e NOT NULL (legado): reply_en quando existe;
+    # senao o texto principal (PT em aprender/override). Abertura nao
+    # tem fala do aluno salva, portanto nao carrega turno.
+    try:
+        user_row, assistant_row = db.add_message_pair(
+            session_id,
+            user_id,
+            None if payload.opening else payload.message_en,
+            reply_en if reply_en is not None else main_text,
+            correction=correction,
+            text_pt_explicacao=texto_pt_salvo,
+            client_turn_id=None if payload.opening else payload.client_turn_id,
         )
-    assistant_row = db.add_message(
-        session_id,
-        user_id,
-        "assistant",
-        # text_en e NOT NULL (legado): reply_en quando existe; senao o
-        # texto principal (PT em aprender/override). Fala antiga e o
-        # resumo seguem lendo esta coluna como antes.
-        reply_en if reply_en is not None else main_text,
-        correction=correction,
-        text_pt_explicacao=texto_pt_salvo,
-    )
+    except sqlite3.IntegrityError:
+        # Corrida (lock burlado por outro processo/worker): o par
+        # vencedor ja existe e o nosso rollback nao gravou nada —
+        # devolve o desfecho dele deduplicado, nunca 500.
+        if payload.client_turn_id and not payload.opening:
+            hit = _dedupe_hit_wait(user_id, session_id, payload.client_turn_id)
+            if hit is not None:
+                return hit
+        raise
     for item in result["new_vocab"]:
         try:
             db.upsert_vocab(

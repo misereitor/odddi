@@ -501,6 +501,12 @@ def list_sessions(user_id: int):
         ).fetchall()
 
 
+def _correction_json_value(correction):
+    if correction is None or isinstance(correction, str):
+        return correction
+    return json.dumps(correction, ensure_ascii=False)
+
+
 def add_message(session_id, user_id, role, text_en, correction=None, text_pt_explicacao=None, client_turn_id=None):
     """Insere mensagem na learning_session do user e toca atualizado_em.
 
@@ -509,10 +515,7 @@ def add_message(session_id, user_id, role, text_en, correction=None, text_pt_exp
     client_turn_id (R7): id do turno no cliente, so na msg do aluno;
     o indice unico parcial barra duplicado na mesma sessao.
     """
-    if correction is None or isinstance(correction, str):
-        correction_json = correction
-    else:
-        correction_json = json.dumps(correction, ensure_ascii=False)
+    correction_json = _correction_json_value(correction)
     now = utcnow_iso()
     with get_connection() as conn:
         owned = conn.execute(
@@ -536,6 +539,60 @@ def add_message(session_id, user_id, role, text_en, correction=None, text_pt_exp
             f"SELECT {_MESSAGE_COLS} FROM messages WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
+
+
+def add_message_pair(session_id, user_id, user_text_en, assistant_text_en,
+                     correction=None, text_pt_explicacao=None, client_turn_id=None):
+    """Insere aluno+tutora do turno numa UNICA transacao (R7-fix).
+
+    user_text_en None = abertura (so a msg da tutora, como antes).
+    Atomicidade: ou o par inteiro commita ou nada fica — um POST
+    concorrente com o mesmo client_turn_id estoura o indice unico
+    parcial no insert do aluno e a transacao inteira faz rollback
+    (sqlite3.IntegrityError propagado p/ a rota tratar como dedupe);
+    nunca sobra aluno orfao nem tutora duplicada. Devolve
+    (user_row|None, assistant_row). LookupError se a sessao nao e
+    do user (router -> 404), sem gravar nada.
+    """
+    correction_json = _correction_json_value(correction)
+    now = utcnow_iso()
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM learning_sessions WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        ).fetchone()
+        if owned is None:
+            raise LookupError("sessao nao encontrada para este usuario")
+        user_row = None
+        if user_text_en is not None:
+            cur_user = conn.execute(
+                "INSERT INTO messages (session_id, user_id, role, text_en,"
+                " text_pt_explicacao, correction_json, client_turn_id, criado_em)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (session_id, user_id, "user", user_text_en, None, None,
+                 client_turn_id, now),
+            )
+            user_row = conn.execute(
+                f"SELECT {_MESSAGE_COLS} FROM messages WHERE id = ?",
+                (cur_user.lastrowid,),
+            ).fetchone()
+        cur_assistant = conn.execute(
+            "INSERT INTO messages (session_id, user_id, role, text_en,"
+            " text_pt_explicacao, correction_json, client_turn_id, criado_em)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (session_id, user_id, "assistant", assistant_text_en,
+             text_pt_explicacao, correction_json, None, now),
+        )
+        conn.execute(
+            "UPDATE learning_sessions SET atualizado_em = ?"
+            " WHERE id = ? AND user_id = ?",
+            (now, session_id, user_id),
+        )
+        assistant_row = conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages WHERE id = ?",
+            (cur_assistant.lastrowid,),
+        ).fetchone()
+        return (user_row, assistant_row)
 
 
 def find_turn_by_client_id(user_id: int, session_id: int, client_turn_id: str):

@@ -115,3 +115,20 @@ HIGIENE: stack apenas 127.0.0.1:3100 (projeto ingles-ia-local do worktree,
 volumes compartilhados, v8->v9 ao subir); portas 3000/443/8000, nginx, WAHA e
 ollama.service do host intocados; llm do projeto parado e religado no item 9.
 Sem merge (commit so no worktree).
+
+ADDENDUM R7-fix (corrida do mesmo turno, achado do verifier)
+- Dois POSTs concorrentes burlando o lock da UI estouravam
+  IntegrityError UNIQUE(session_id,client_turn_id) no insert do aluno
+  (500 sem duplicar linha). Correcao em duas camadas:
+  1) tutor._client_turn_lock serializa (user,sessao,turn_id) do
+     re-lookup ate o save — o perdedor deduplica ANTES do LLM (mock=1).
+  2) db.add_message_pair grava aluno+tutora numa transacao so; se o
+     insert estourar UNIQUE mesmo assim (outro processo), o catch em
+     _process_chat_fresh faz rollback limpo e devolve
+     _dedupe_hit_wait (espera breve pelo par vencedor) com
+     deduplicated:true/200. Sequential identico (51 testes tutor/R6/R7).
+- Testes novos: test_concurrent_same_turn_both_200_llm_once (barreira +
+  2 clientes: ambos 200, 1 deduplicado, ids iguais, mock +1, 4 msgs com
+  1 linha do turno) — 5/5 repeticoes sem flake; e
+  test_fresh_save_race_integrityerror_returns_dedupe (bypass do lock via
+  _process_chat_fresh: IntegrityError interno -> deduplicado, rows==2).

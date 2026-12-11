@@ -15,7 +15,9 @@ import sqlite3
 import struct
 import subprocess
 import sys
+import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -23,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import pytest
 from fastapi.testclient import TestClient
 
-from app import auth, db, tts
+from app import auth, db, tutor, tts
 from app.main import app
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -194,6 +196,77 @@ def test_chat_without_client_turn_id_unchanged(client, mock_llm):
     assert not body.get("deduplicated")
     msgs = client.get(f"/api/sessions/{body['session_id']}/messages").json()
     assert msgs[0]["client_turn_id"] is None
+
+
+def test_concurrent_same_turn_both_200_llm_once(client, mock_llm):
+    """R7-fix: 2 POSTs simultaneos (clientes separados, barreira) com o
+    mesmo (session_id, client_turn_id) burlando o lock da UI: ambos
+    200, exatamente UM deduplicado, LLM chamado 1x no turno, e o banco
+    fica com um par so (setup + turno = 4 msgs)."""
+    _register(client)
+    setup = client.post("/api/chat", json={"message_en": "setup inicial"})
+    sid = setup.json()["session_id"]
+    antes = mock_llm.request_count
+    barreira = threading.Barrier(2)
+
+    def post_turno(c):
+        login = c.post(
+            "/api/auth/login",
+            json={"email": "ana@example.com", "senha": "senha-forte-1"},
+        )
+        assert login.status_code == 200, login.text
+        barreira.wait(timeout=15)
+        return c.post(
+            "/api/chat",
+            json={
+                "message_en": "quero correr junto",
+                "session_id": sid,
+                "client_turn_id": "corrida-1",
+            },
+        )
+
+    with TestClient(app) as c1, TestClient(app) as c2:
+        with ThreadPoolExecutor(max_workers=2) as ex:
+            futuros = [ex.submit(post_turno, c) for c in (c1, c2)]
+            respostas = [f.result(timeout=90) for f in futuros]
+    assert [r.status_code for r in respostas] == [200, 200], [r.text for r in respostas]
+    corpos = [r.json() for r in respostas]
+    assert len([b for b in corpos if b.get("deduplicated")]) == 1
+    assert corpos[0]["user_message_id"] == corpos[1]["user_message_id"]
+    assert corpos[0]["assistant_message_id"] == corpos[1]["assistant_message_id"]
+    assert corpos[0]["main_text"] == corpos[1]["main_text"]
+    assert mock_llm.request_count == antes + 1, "corrida nao pode repetir o LLM"
+    msgs = client.get(f"/api/sessions/{sid}/messages").json()
+    assert len(msgs) == 4
+    do_turno = [m for m in msgs if m.get("client_turn_id") == "corrida-1"]
+    assert len(do_turno) == 1 and do_turno[0]["role"] == "user"
+
+
+def test_fresh_save_race_integrityerror_returns_dedupe(client, mock_llm):
+    """R7-fix (rede do catch): chamando _process_chat_fresh direto
+    (sem o lock do wrapper), o 2o save estoura o UNIQUE parcial no
+    insert atomico do par e devolve o desfecho deduplicado — sem
+    IntegrityError, sem linha nova."""
+    user = _register(client)
+    r1 = client.post(
+        "/api/chat",
+        json={"message_en": "oi corrida", "client_turn_id": "corrida-direta"},
+    )
+    assert r1.status_code == 200, r1.text
+    b1 = r1.json()
+    sid = b1["session_id"]
+    antes = mock_llm.request_count
+    payload = tutor.ChatRequest(
+        message_en="oi corrida", session_id=sid,
+        client_turn_id="corrida-direta",
+    )
+    out = tutor._process_chat_fresh(user["id"], payload, sid)
+    assert out.get("deduplicated") is True
+    assert out["user_message_id"] == b1["user_message_id"]
+    assert out["assistant_message_id"] == b1["assistant_message_id"]
+    assert mock_llm.request_count == antes + 1  # fresh chamou o LLM antes do save
+    msgs = client.get(f"/api/sessions/{sid}/messages").json()
+    assert len(msgs) == 2
 
 
 # -------------------------------------------------------------- migracao
