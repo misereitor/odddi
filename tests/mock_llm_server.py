@@ -43,15 +43,46 @@ def _last_user_text(messages):
     return ""
 
 
+def _system_text(messages):
+    return "\n".join(
+        str(m.get("content", "")) for m in (messages or []) if m.get("role") == "system"
+    )
+
+
+def _modo_do_prompt(messages):
+    """R6: modo (e override) declarados no system prompt capturado."""
+    sistema = _system_text(messages)
+    modo = "aprender"
+    for candidato in ("aprender", "praticar", "imersao"):
+        if f"CONVERSATION MODE: {candidato}" in sistema:
+            modo = candidato
+            break
+    override = "OVERRIDE RULE: reply_pt is REQUIRED" in sistema
+    return modo, override
+
+
 def valid_payload(messages):
-    """Payload JSON do tutor (string nao; dict) p/ o modo valid."""
+    """Payload JSON do tutor (string nao; dict) p/ o modo valid.
+
+    R6: responde conforme o modo no prompt — aprender devolve
+    reply_pt principal + phrase_en; praticar/imersao devolvem
+    reply_en principal; override devolve reply_pt obrigatorio."""
     user_text = _last_user_text(messages)
+    modo, override = _modo_do_prompt(messages)
     new_vocab = [
         {"en": "went", "pt": "foi", "example_en": "I went to school yesterday."}
     ]
     if "i go yesterday" in user_text.lower():
-        return {
+        payload = {
             "reply_en": "Oh, you went to school yesterday! What did you study?",
+            "reply_pt": (
+                "Você quis dizer que foi ontem — em inglês: "
+                "\"I went yesterday to school.\" O que você estudou ontem?"
+            ),
+            "phrase_en": {
+                "en": "I went yesterday to school.",
+                "pt": "Eu fui ontem para a escola.",
+            },
             "correction": {
                 "original": user_text.strip(),
                 "corrected": "I went yesterday to school.",
@@ -65,8 +96,72 @@ def valid_payload(messages):
             "new_vocab": new_vocab,
             "level_suggestion": "A1",
         }
+        if modo == "imersao" and not override:
+            payload["reply_pt"] = None
+            payload["phrase_en"] = None
+        elif modo == "praticar" and not override:
+            payload["phrase_en"] = None
+        return payload
+    if override:
+        return {
+            "reply_en": None,
+            "reply_pt": (
+                "Claro, explico em português: vamos por partes, sem "
+                "pressa. Repita a frase devagar e me diga o que não "
+                "ficou claro."
+            ),
+            "phrase_en": None,
+            "correction": None,
+            "repeat_en": None,
+            "new_vocab": new_vocab,
+            "level_suggestion": "A1",
+        }
+    if modo == "aprender":
+        if user_text.startswith("[Start the conversation"):
+            return {
+                "reply_en": "Hello! What do you want to learn today?",
+                "reply_pt": (
+                    "Olá! Que bom conversar com você. O que você quer "
+                    "aprender ou dizer em inglês hoje?"
+                ),
+                "phrase_en": {
+                    "en": "What do you want to learn today?",
+                    "pt": "O que você quer aprender hoje?",
+                },
+                "correction": None,
+                "repeat_en": None,
+                "new_vocab": new_vocab,
+                "level_suggestion": "A1",
+            }
+        return {
+            "reply_en": "Tell me more about your day.",
+            "reply_pt": (
+                "Que bom! Me conta um pouco mais do seu dia — o que "
+                "você fez hoje?"
+            ),
+            "phrase_en": {
+                "en": "Tell me more about your day.",
+                "pt": "Me conta um pouco mais do seu dia.",
+            },
+            "correction": None,
+            "repeat_en": None,
+            "new_vocab": new_vocab,
+            "level_suggestion": "A1",
+        }
+    if modo == "praticar":
+        return {
+            "reply_en": "Great! Tell me more about your day.",
+            "reply_pt": None,
+            "phrase_en": None,
+            "correction": None,
+            "repeat_en": None,
+            "new_vocab": new_vocab,
+            "level_suggestion": "A1",
+        }
     return {
         "reply_en": "Great! Tell me more about your day.",
+        "reply_pt": None,
+        "phrase_en": None,
         "correction": None,
         "repeat_en": None,
         "new_vocab": new_vocab,

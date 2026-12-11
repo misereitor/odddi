@@ -420,7 +420,7 @@ def test_migration_v6_to_v7_voices_idempotent(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
         row = conn.execute(
             "SELECT display_name, goal, tutor_style, voice_en, voice_pt FROM user_prefs WHERE user_id = 1"
         ).fetchone()

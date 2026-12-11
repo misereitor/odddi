@@ -5,8 +5,13 @@ Contratos (governados pelo plano):
 (a) Persona: tutora de conversa em ingles simples no nivel do aluno.
     Nome configuravel via env TUTOR_NAME (default "Mia"). Corrige SEM
     interromper a conversa e explica o erro em PT-BR (1-3 frases, nunca
-    aula longa de gramatica). reply_en NUNCA em portugues; PT so vai
-    nos campos pt (correction.explanation_pt, new_vocab[].pt).
+    aula longa de gramatica). R6: o idioma PRINCIPAL segue o modo
+    persistido do aluno (conversation_mode, default 'aprender'):
+    aprender = reply_pt principal em PT-BR e frase_en ensinando a dizer
+    em ingles; praticar = reply_en principal com reply_pt de ajuda;
+    imersao = reply_en principal, PT so na correcao. Pedido explicito
+    de portugues no turno ("explique em português", "não entendi")
+    forca reply_pt principal naquele turno, sem trocar o modo salvo.
 
 (b) LLM client stdlib (urllib, sem dependencia nova): POST
     {LLM_BASE_URL:-http://llm:11434}/api/chat com
@@ -14,11 +19,15 @@ Contratos (governados pelo plano):
      think: false, options: {num_predict: 1024}} (latencia R1, medido)
     (shape Ollama; ver docs/model-decision.md). A `content` da resposta
     deve ser JSON estrito:
-    {"reply_en": str,
+    {"reply_en": str|null, "reply_pt": str|null,
+     "phrase_en": {"en": str, "pt": str}|null,
      "correction": {"original": str|null, "corrected": str,
                     "explanation_pt": str} | null,
+     "repeat_en": str|null,
      "new_vocab": [{"en","pt","example_en"}],
      "level_suggestion": "A1..C1"}
+    Campos novos (R6) sao aditivos e tolerantes: ausentes/invalidos
+    viram null, nunca quebram o chat; basta UM dos dois replies.
     JSON invalido = 1 retry curto re-perguntando JSON estrito. Persistindo
     o erro: fallback seguro — reply_en = texto cru (strip), correction
     null, new_vocab []. NUNCA 500 por saida invalida do LLM.
@@ -60,6 +69,7 @@ Contratos (governados pelo plano):
 import json
 import os
 import re
+import unicodedata
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -75,6 +85,61 @@ router = APIRouter(prefix="/api", tags=["tutor"])
 
 LEVELS = ("A1", "A2", "B1", "B2", "C1")
 DEFAULT_LEVEL = "A1"  # default documentado sem placement (plano l.130)
+
+# R6: modo de conversa persistido por aluno (user_prefs.conversation_mode,
+# default aprender p/ todos). O prompt de CADA turno incorpora o modo.
+CONVERSATION_MODES = ("aprender", "praticar", "imersao")
+DEFAULT_CONVERSATION_MODE = "aprender"
+
+# R6 OVERRIDE: pedido explicito de ajuda em portugues neste turno.
+# Comparacao normalizada (sem acentos, minuscula) — ver pediu_portugues.
+_PEDIDOS_PORTUGUES = (
+    "em portugues",
+    "em pt-br",
+    "em pt br",
+    "nao entendi",
+    "nao sei dizer",
+    "como se diz",
+    "como fala",
+    "como falo",
+    "como dizer",
+    "me ajuda",
+    "me ajude",
+    "me explica",
+    "explique em portugues",
+    "explica em portugues",
+    "explica pra mim",
+    "explique pra mim",
+    "explica em pt",
+    "traduz",
+    "traducao",
+    "portugues, por favor",
+    "por favor em portugues",
+)
+
+
+def _normalizar_texto(texto) -> str:
+    """minuscula + sem acentos (NFD sem marcas) p/ comparar pedidos PT."""
+    bruto = unicodedata.normalize("NFD", str(texto or "").lower())
+    return "".join(c for c in bruto if unicodedata.category(c) != "Mn")
+
+
+def pediu_portugues(texto) -> bool:
+    """True se o aluno pediu ajuda/explicacao em portugues neste turno.
+
+    Cobre as variantes do spec normalizadas: "em português",
+    "não entendi", "me ajuda", "explique em português" e similares.
+    So muda o prompt DESTE turno (reply_pt principal); o modo salvo
+    nao muda."""
+    if not texto or not str(texto).strip():
+        return False
+    normalizado = _normalizar_texto(texto)
+    return any(pedido in normalizado for pedido in _PEDIDOS_PORTUGUES)
+
+
+def modo_conversa_valido(valor) -> str:
+    """Modo valido ou o default aprender (leitura tolerante de prefs)."""
+    return valor if valor in CONVERSATION_MODES else DEFAULT_CONVERSATION_MODE
 DEFAULT_META_DIA_MIN = 15
 LLM_TIMEOUT_SECONDS = 60
 # Latencia (R1): gemma4 pensando consome a geracao inteira medido (905
@@ -247,17 +312,34 @@ def _extract_json_object(raw: str):
 def parse_tutor_payload(raw: str):
     """Valida a saida do LLM no schema do plano; None se invalida.
 
-    Regras: reply_en str nao-vazia (strip); correction null ou dict com
-    corrected/explanation_pt str (original None/str); new_vocab lista —
-    itens invalidos sao descartados (nunca quebram o chat);
-    level_suggestion ausente vira None (e ignorado: nao muda o nivel).
+    Regras R6 (aditivas/tolerantes): reply_en e reply_pt sao str|null —
+    basta UM deles nao-vazio (aprender vive so de reply_pt); phrase_en
+    ausente/invalida vira None sem invalidar o resto. correction null
+    ou dict com corrected/explanation_pt str (original None/str);
+    new_vocab lista — itens invalidos sao descartados (nunca quebram o
+    chat); level_suggestion ausente vira None (e ignorado: nao muda o
+    nivel). Saida pre-R6 (so reply_en) continua valida.
     """
     obj = _extract_json_object(raw)
     if obj is None:
         return None
     reply_en = obj.get("reply_en")
-    if not isinstance(reply_en, str) or not reply_en.strip():
+    reply_en = reply_en.strip() if isinstance(reply_en, str) and reply_en.strip() else None
+    reply_pt = obj.get("reply_pt")
+    reply_pt = reply_pt.strip() if isinstance(reply_pt, str) and reply_pt.strip() else None
+    if reply_en is None and reply_pt is None:
         return None
+    # R6: frase ensinada {en, pt}; qualquer desvio vira None tolerante.
+    phrase_en = None
+    frase_bruta = obj.get("phrase_en")
+    if isinstance(frase_bruta, dict):
+        fen = frase_bruta.get("en")
+        fpt = frase_bruta.get("pt")
+        if (
+            isinstance(fen, str) and fen.strip()
+            and isinstance(fpt, str) and fpt.strip()
+        ):
+            phrase_en = {"en": fen.strip(), "pt": fpt.strip()}
     correction = obj.get("correction")
     if correction is not None:
         if not isinstance(correction, dict):
@@ -307,7 +389,9 @@ def parse_tutor_payload(raw: str):
     else:
         repeat_en = repeat_en.strip()
     return {
-        "reply_en": reply_en.strip(),
+        "reply_en": reply_en,
+        "reply_pt": reply_pt,
+        "phrase_en": phrase_en,
         "correction": correction,
         "new_vocab": new_vocab,
         "level_suggestion": level_suggestion,
@@ -335,11 +419,14 @@ def call_tutor_llm(messages):
             "content": (
                 "Your last reply was not valid JSON. Reply again with "
                 "ONLY a single valid JSON object in exactly this shape: "
-                '{"reply_en": string, "correction": {"original": string|null,'
+                '{"reply_en": string|null, "reply_pt": string|null,'
+                ' "phrase_en": {"en": string, "pt": string} or null,'
+                ' "correction": {"original": string|null,'
                 ' "corrected": string, "explanation_pt": string} or null,'
                 ' "repeat_en": string|null,'
                 ' "new_vocab": [{"en": string, "pt": string,'
                 ' "example_en": string}], "level_suggestion": "A1"}'
+                ' At least one of reply_en/reply_pt must be a non-empty string.'
             ),
         },
     ]
@@ -352,6 +439,8 @@ def call_tutor_llm(messages):
         fallback_text = "Sorry, could you say that again?"
     return {
         "reply_en": fallback_text,
+        "reply_pt": None,
+        "phrase_en": None,
         "correction": None,
         "new_vocab": [],
         "level_suggestion": None,
@@ -369,32 +458,41 @@ def build_system_prompt(
     tutor_style=None,
     pt_support=None,
     opening=False,
+    conversation_mode=None,
+    force_pt=False,
 ) -> str:
-    """Prompt do sistema (R3 aditivo, assinatura antiga compativel).
+    """Prompt do sistema (R3 aditivo; R6 ganha modo de conversa).
 
     Pedagogia: resposta curta (1-3 frases), uma pergunta por vez,
-    tema/cenario quando guiado, nivel adaptado (A1 simples com ajuda
-    em PT na explanation_pt; C1 EN-first), estilo acolhedora|direta
-    (direta = objetiva e respeitosa, nunca agressiva) e pt_support=0
-    com PT minimo (explanation_pt continua curta)."""
+    tema/cenario quando guiado, nivel adaptado, estilo acolhedora|
+    direta (direta = objetiva e respeitosa, nunca agressiva),
+    pt_support (1 = muito apoio em PT, 0 = pouco, exceto que aprender
+    e pedido explicito de PT sao sempre liderados em portugues) e o
+    conversation_mode DESTE turno: aprender (reply_pt principal +
+    phrase_en ensinando ingles), praticar (reply_en principal, PT de
+    ajuda) ou imersao (reply_en, PT so na correcao). force_pt e o
+    OVERRIDE R6: o aluno pediu portugues neste turno — reply_pt
+    principal obrigatorio, sem mudar o modo salvo."""
     estilo = tutor_style if tutor_style in ("acolhedora", "direta") else "acolhedora"
     apoio_pt = True if pt_support is None else bool(pt_support)
+    modo_conv = modo_conversa_valido(conversation_mode)
     linhas = [
         f"You are {tutor_name()}, a friendly English conversation tutor for a Brazilian student.",
-        f"The student's level is {nivel}. Speak simple, clear English at exactly this level.",
-        "CRITICAL: your reply_en must ALWAYS be in English, NEVER in Portuguese.",
+        f"The student's level is {nivel}. Speak simple, clear language at exactly this level.",
         "Keep the conversation natural and do not interrupt it to lecture.",
         "Keep every reply short (1-3 sentences) and ask mostly one question at a time.",
     ]
     if nivel == "A1":
         linhas.append(
-            "Level A1: use very short, simple English sentences. "
-            "Put Brazilian Portuguese help only in explanation_pt."
+            "Level A1: use very short, simple sentences. In aprender "
+            "mode keep the Portuguese simple too; in English modes keep "
+            "English phrases very short."
         )
     elif nivel == "C1":
         linhas.append(
-            "Level C1: English first. Keep the conversation in English "
-            "and use Portuguese only in short explanation_pt when needed."
+            "Level C1: English first in praticar/imersao modes; in "
+            "aprender mode the Portuguese reply can be natural and "
+            "precise, with English phrases at C1 level."
         )
     else:
         linhas.append(
@@ -413,15 +511,46 @@ def build_system_prompt(
         )
     if not apoio_pt:
         linhas.append(
-            "PT support is OFF (pt_support=0): use minimal Portuguese. "
-            "explanation_pt stays short and in Portuguese only when a "
-            "correction really needs it; the conversation stays in English."
+            "PT support is OFF (pt_support=0): pouco apoio — use little "
+            "Portuguese scaffolding: short help only when needed and "
+            "explanation_pt short. EXCEPTION: aprender mode and explicit "
+            "Portuguese requests are ALWAYS led in Portuguese (reply_pt "
+            "main), even with pt_support=0."
         )
     else:
         linhas.append(
-            "PT support is ON: explanation_pt may help in Brazilian "
-            "Portuguese, short and clear."
+            "PT support is ON (pt_support=1): muito apoio — generous "
+            "Brazilian Portuguese scaffolding: explain, translate and "
+            "give examples in Portuguese when it helps the student."
         )
+    # R6: instrucoes do modo DESTE turno (sempre, nao so na abertura).
+    if modo_conv == "aprender":
+        linhas += [
+            "CONVERSATION MODE: aprender (Aprender com ajuda em português) — the DEFAULT mode.",
+            "MAIN REPLY LANGUAGE: reply_pt. Your main reply must be reply_pt: a full, natural Brazilian Portuguese conversational reply, short and warm, ending with ONE question or ONE small exercise.",
+            "Teaching: when the student wants to say something (they wrote in Portuguese) or a useful chunk fits, teach how to say it in English: phrase_en = {\"en\": a natural English sentence, \"pt\": its Portuguese meaning}; present the phrase inside reply_pt and invite the student to repeat it aloud (repita comigo / tente repetir).",
+            "reply_en in this mode may be a short English practice line or null — the student does NOT depend on reply_en here. If the student wrote in English with a mistake, still correct it (correction field) and CONTINUE the conversation in Portuguese (reply_pt).",
+            "If the student writes in Portuguese, answer in Portuguese and teach the English phrase. Never demand English-only.",
+        ]
+    elif modo_conv == "praticar":
+        linhas += [
+            "CONVERSATION MODE: praticar (Praticar inglês com ajuda).",
+            "MAIN REPLY LANGUAGE: reply_en. Your main reply is reply_en: short English at the student's level, mostly one question at a time.",
+            "reply_pt in this mode is help only: a translation or short explanation when the student struggles, writes in Portuguese or makes a mistake; otherwise null or very short.",
+            "phrase_en is optional when teaching a useful English chunk. Corrections keep explanation_pt in Portuguese.",
+        ]
+    else:  # imersao
+        linhas += [
+            "CONVERSATION MODE: imersao (Imersão em inglês).",
+            "MAIN REPLY LANGUAGE: reply_en. Your main reply is reply_en in English at the student's level.",
+            "Portuguese ONLY in explanation_pt when correcting a mistake, or when the student explicitly asks for help in Portuguese. Otherwise reply_pt must be null.",
+            "phrase_en is optional when teaching a useful English chunk.",
+        ]
+    if force_pt:
+        linhas += [
+            "OVERRIDE: the student explicitly asked for Portuguese this turn (\"explique em português\" / \"não entendi\" / help in Portuguese). Ignore the mode's main language FOR THIS TURN ONLY.",
+            "OVERRIDE RULE: reply_pt is REQUIRED and is the main reply this turn, in natural Brazilian Portuguese, explaining fully in Portuguese. reply_en may be null or a short practice line. Do not change the saved mode: next turn returns to the mode above unless the student asks for Portuguese again.",
+        ]
     if mode == "guided" or scenario:
         cenario = SCENARIOS.get(scenario) if scenario else None
         if cenario:
@@ -446,15 +575,39 @@ def build_system_prompt(
             "with a short greeting and your first question. Do not wait "
             "for the student to speak first."
         )
+        if modo_conv == "aprender" and not force_pt:
+            linhas.append(
+                "Opening in aprender mode: greet warmly in Portuguese in "
+                "reply_pt and invite the student to say what they want to "
+                "learn (\"O que você quer aprender ou dizer em inglês?\"). "
+                "Do NOT open with an English-only demand."
+            )
+        elif modo_conv == "praticar":
+            linhas.append(
+                "Opening in praticar mode: greet in English in reply_en "
+                "(short, level-fit) and offer Portuguese help if needed."
+            )
+        elif modo_conv == "imersao" and not force_pt:
+            linhas.append(
+                "Opening in imersao mode: greet in English in reply_en "
+                "and ask your first question in English."
+            )
     linhas += [
         "If the student made a mistake, correct it gently in the \"correction\" field "
         "(original, corrected) and explain the mistake in Brazilian Portuguese in "
-        "explanation_pt using only 1-3 short sentences. If there is no mistake, "
+        "explanation_pt using only 1-3 short sentences. explanation_pt is ALWAYS "
+        "in Brazilian Portuguese, in every mode. If there is no mistake, "
         "correction must be null. Never explain grammar at length.",
         "repeat_en: when (and only when) you corrected something, put a short "
         "phrase in English for the student to listen and repeat; otherwise null.",
+        "phrase_en: {\"en\": natural English sentence, \"pt\": Portuguese meaning} "
+        "when teaching how to say something; otherwise null.",
+        "reply_en/reply_pt follow the MAIN REPLY LANGUAGE of the mode above "
+        "(or the OVERRIDE rule). At least one of them must be a non-empty string.",
         "Reply with ONLY a single strict JSON object, no markdown, no extra text:",
-        '{"reply_en": string, "correction": {"original": string|null, '
+        '{"reply_en": string|null, "reply_pt": string|null, '
+        '"phrase_en": {"en": string, "pt": string}|null, '
+        '"correction": {"original": string|null, '
         '"corrected": string, "explanation_pt": string} | null, '
         '"repeat_en": string|null, '
         '"new_vocab": [{"en": string, "pt": string, "example_en": string}], '
@@ -472,8 +625,8 @@ def build_system_prompt(
         words = ", ".join(due_words)
         linhas.append(
             f"SRS review words due today: {words}. "
-            "Use 2-3 of these words naturally in your reply_en when it fits "
-            "the conversation (use 2-3 due SRS words naturally)."
+            "Use 2-3 of these words naturally in your main reply when it "
+            "fits the conversation (use 2-3 due SRS words naturally)."
         )
     return "\n".join(linhas)
 
@@ -486,18 +639,53 @@ def _user_nivel(user_id: int) -> str:
     return nivel if nivel in LEVELS else DEFAULT_LEVEL
 
 
-def _user_prefs_tutor(user_id: int) -> tuple[str, bool]:
-    """(estilo, pt_support) salvos para o prompt; defaults R2 na ausencia."""
+def _user_prefs_tutor(user_id: int) -> tuple[str, bool, str]:
+    """(estilo, pt_support, conversation_mode) salvos p/ o prompt.
+
+    Defaults R2/R6 na ausencia: acolhedora, pt_support=True e
+    conversation_mode='aprender' (o padrao R6 p/ todo aluno)."""
     try:
         prefs = db.get_user_prefs(user_id)
     except Exception:
         prefs = None
     if prefs is None:
-        return "acolhedora", True
+        return "acolhedora", True, DEFAULT_CONVERSATION_MODE
     d = dict(prefs)
     estilo = d.get("tutor_style") if d.get("tutor_style") in ("acolhedora", "direta") else "acolhedora"
     apoio = bool(d.get("pt_support")) if d.get("pt_support") is not None else True
-    return estilo, apoio
+    return estilo, apoio, modo_conversa_valido(d.get("conversation_mode"))
+
+
+def _texto_historico_tutora(row) -> str:
+    """Texto da tutora no historico p/ o LLM: o reply PRINCIPAL guardado.
+
+    R6: turnos aprender/override guardam reply_pt+main_lang embutidos
+    (correction_json quando ha correcao; metadados JSON em
+    text_pt_explicacao quando nao ha). Sem metadados (turno legado),
+    vale text_en como antes."""
+    d = dict(row)
+    texto_en = d.get("text_en") or ""
+    meta = {}
+    bruto_corr = d.get("correction_json")
+    if bruto_corr:
+        try:
+            corr = json.loads(bruto_corr) if isinstance(bruto_corr, str) else bruto_corr
+        except (TypeError, ValueError):
+            corr = None
+        if isinstance(corr, dict):
+            meta = corr
+    if not meta.get("main_lang"):
+        bruto_pt = d.get("text_pt_explicacao")
+        if bruto_pt:
+            try:
+                parsed_pt = json.loads(bruto_pt)
+            except (TypeError, ValueError):
+                parsed_pt = None
+            if isinstance(parsed_pt, dict):
+                meta = parsed_pt
+    if meta.get("main_lang") == "pt" and isinstance(meta.get("reply_pt"), str) and meta["reply_pt"].strip():
+        return meta["reply_pt"].strip()
+    return texto_en
 
 
 def score_placement(answers) -> int:
@@ -582,6 +770,9 @@ class ChatRequest(BaseModel):
     mode: str | None = None
     scenario: str | None = None
     opening: bool = False
+    # R6 (aditivo): modo de conversa deste turno. Se vier e diferir do
+    # salvo, persiste em user_prefs (troca no meio da conversa pela UI).
+    conversation_mode: str | None = None
 
     @field_validator("message_en", mode="before")
     @classmethod
@@ -610,6 +801,18 @@ class ChatRequest(BaseModel):
         if v not in ("free", "guided"):
             raise ValueError("mode deve ser 'free' ou 'guided'")
         return v
+
+    @field_validator("conversation_mode", mode="before")
+    @classmethod
+    def check_conversation_mode(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        texto = str(v).strip()
+        if texto not in CONVERSATION_MODES:
+            raise ValueError(
+                "conversation_mode deve ser 'aprender', 'praticar' ou 'imersao'"
+            )
+        return texto
 
     @field_validator("scenario", mode="before")
     @classmethod
@@ -799,9 +1002,18 @@ def _build_chat_messages(
     mode=None,
     scenario=None,
     opening=False,
+    conversation_mode=None,
 ):
     nivel = _user_nivel(user_id)
-    estilo, apoio_pt = _user_prefs_tutor(user_id)
+    estilo, apoio_pt, modo_salvo = _user_prefs_tutor(user_id)
+    # R6: modo DESTE turno — o do payload (troca no meio da conversa)
+    # ou o salvo; override de pedido em portugues so em turno normal.
+    modo_turno = (
+        conversation_mode
+        if conversation_mode in CONVERSATION_MODES
+        else modo_salvo
+    )
+    force_pt = (not opening) and pediu_portugues(message_en)
     messages = [
         {
             "role": "system",
@@ -815,6 +1027,8 @@ def _build_chat_messages(
                 tutor_style=estilo,
                 pt_support=apoio_pt,
                 opening=opening,
+                conversation_mode=modo_turno,
+                force_pt=force_pt,
             ),
         }
     ]
@@ -825,8 +1039,12 @@ def _build_chat_messages(
         except LookupError:
             _not_found()
     for row in history[-10:]:
-        role = "user" if row["role"] == "user" else "assistant"
-        messages.append({"role": role, "content": row["text_en"]})
+        if row["role"] == "user":
+            messages.append({"role": "user", "content": row["text_en"]})
+        else:
+            messages.append(
+                {"role": "assistant", "content": _texto_historico_tutora(row)}
+            )
     if opening:
         # Abertura R3: instrucao sintetica no lugar da fala do aluno —
         # a tutora gera a primeira mensagem (nada do aluno e salvo).
@@ -916,6 +1134,7 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         mode=payload.mode,
         scenario=payload.scenario,
         opening=payload.opening,
+        conversation_mode=payload.conversation_mode,
     )
     try:
         result = call_tutor_llm(messages)
@@ -944,14 +1163,59 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
             session = db.create_session(user_id, payload.message_en[:40])
         session_id = session["id"]
 
+    # R6: modo efetivo deste turno + persistencia da troca vinda no
+    # payload DEPOIS de resposta valida do LLM (502 nao grava nada).
+    _, _, modo_salvo = _user_prefs_tutor(user_id)
+    modo_turno = (
+        payload.conversation_mode
+        if payload.conversation_mode in CONVERSATION_MODES
+        else modo_salvo
+    )
+    if payload.conversation_mode and payload.conversation_mode != modo_salvo:
+        db.upsert_user_prefs(user_id, conversation_mode=payload.conversation_mode)
+    force_pt = (not payload.opening) and pediu_portugues(payload.message_en)
+    reply_en = result.get("reply_en")
+    reply_pt = result.get("reply_pt")
+    phrase_en = result.get("phrase_en")
+    # Idioma PRINCIPAL deste turno: aprender/override -> PT; demais EN.
+    # Se o lado preferido veio null, o outro lado vira o principal.
+    quer_pt = modo_turno == "aprender" or force_pt
+    if quer_pt and reply_pt:
+        main_lang, main_text = "pt", reply_pt
+    elif not quer_pt and reply_en:
+        main_lang, main_text = "en", reply_en
+    elif reply_pt:
+        main_lang, main_text = "pt", reply_pt
+    else:
+        main_lang, main_text = "en", reply_en or ""
+
     correction = result["correction"]
     explanation_pt = correction["explanation_pt"] if correction else None
-    # R3: repeat_en tambem EMBUTIDO na correcao salva (historico e
-    # pratica de frases leem correction_json); so quando presente.
+    # R3+R6: repeat_en/reply_pt/phrase_en/main_lang EMBUTIDOS na
+    # correcao salva (historico le correction_json); so quando presentes.
     repeat_en = result.get("repeat_en")
-    if correction is not None and repeat_en:
+    if correction is not None:
         correction = dict(correction)
-        correction["repeat_en"] = repeat_en
+        if repeat_en:
+            correction["repeat_en"] = repeat_en
+        if reply_pt:
+            correction["reply_pt"] = reply_pt
+        if phrase_en:
+            correction["phrase_en"] = phrase_en
+        correction["main_lang"] = main_lang
+    # Sem correcao, reply_pt/phrase/main_lang (quando ha PT ou frase)
+    # vao como metadados JSON em text_pt_explicacao — o historico e o
+    # prompt dos proximos turnos releem daqui, sem inflar correcoes.
+    texto_pt_salvo = explanation_pt
+    if correction is None and (reply_pt or phrase_en):
+        texto_pt_salvo = json.dumps(
+            {
+                "reply_pt": reply_pt,
+                "phrase_en": phrase_en,
+                "main_lang": main_lang,
+            },
+            ensure_ascii=False,
+        )
     user_row = None
     if not payload.opening:
         user_row = db.add_message(
@@ -961,9 +1225,12 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
         session_id,
         user_id,
         "assistant",
-        result["reply_en"],
+        # text_en e NOT NULL (legado): reply_en quando existe; senao o
+        # texto principal (PT em aprender/override). Fala antiga e o
+        # resumo seguem lendo esta coluna como antes.
+        reply_en if reply_en is not None else main_text,
         correction=correction,
-        text_pt_explicacao=explanation_pt,
+        text_pt_explicacao=texto_pt_salvo,
     )
     for item in result["new_vocab"]:
         try:
@@ -977,18 +1244,29 @@ def _process_chat(user_id: int, payload: ChatRequest) -> dict:
             continue
     return {
         "session_id": session_id,
-        "reply_en": result["reply_en"],
+        "reply_en": reply_en,
+        "reply_pt": reply_pt,
+        "phrase_en": phrase_en,
         "correction": correction,
         "repeat_en": repeat_en,
         "new_vocab": result["new_vocab"],
+        "conversation_mode": modo_turno,
+        "main_lang": main_lang,
+        "main_text": main_text,
         "user_message_id": user_row["id"] if user_row is not None else None,
         "assistant_message_id": assistant_row["id"],
     }
 
 
 def _sse_events(payload: dict):
-    reply_en = payload["reply_en"]
-    words = reply_en.split(" ")
+    # R6: tokens do texto PRINCIPAL do turno (PT em aprender/override).
+    principal = payload.get("main_text")
+    if not principal:
+        if payload.get("main_lang") == "pt":
+            principal = payload.get("reply_pt") or payload.get("reply_en") or ""
+        else:
+            principal = payload.get("reply_en") or payload.get("reply_pt") or ""
+    words = principal.split(" ")
     tokens = [w + " " for w in words[:-1]] + ([words[-1]] if words else [])
     for token in tokens:
         if token == "":

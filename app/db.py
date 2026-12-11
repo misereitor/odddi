@@ -13,6 +13,9 @@ na LAN. Migrations versionadas via PRAGMA user_version:
     existentes ficam com level_source NULL (nada de placement fake).
   v7 (R3): user_prefs ganha voice_en/voice_pt (vozes escolhidas pelo
     aluno, NULL = padrao do servidor). Dados existentes preservados.
+  v8 (R6): user_prefs ganha conversation_mode TEXT NOT NULL DEFAULT
+    'aprender' (modo de conversa padrao: aprender|praticar|imersao).
+    Usuarios existentes nascem em 'aprender' pela migracao.
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -43,7 +46,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 7
+SCHEMA_USER_VERSION = 8
 
 
 def db_path() -> str:
@@ -204,7 +207,8 @@ _V6_TABLES_DDL = [
         tutor_style TEXT DEFAULT 'acolhedora',
         onboarding_done INTEGER DEFAULT 0,
         voice_en TEXT,
-        voice_pt TEXT
+        voice_pt TEXT,
+        conversation_mode TEXT NOT NULL DEFAULT 'aprender'
     )
     """
 ]
@@ -213,6 +217,16 @@ _V6_TABLES_DDL = [
 _V7_USER_PREFS_COLUMNS = [
     ("voice_en", "ALTER TABLE user_prefs ADD COLUMN voice_en TEXT"),
     ("voice_pt", "ALTER TABLE user_prefs ADD COLUMN voice_pt TEXT"),
+]
+
+# R6 (v8): modo de conversa padrao do aluno. NOT NULL com default:
+# toda linha existente nasce 'aprender' na migracao.
+_V8_USER_PREFS_COLUMNS = [
+    (
+        "conversation_mode",
+        "ALTER TABLE user_prefs ADD COLUMN conversation_mode"
+        " TEXT NOT NULL DEFAULT 'aprender'",
+    ),
 ]
 
 _V6_USER_LEARNING_COLUMNS = [
@@ -224,6 +238,10 @@ _V6_USER_LEARNING_COLUMNS = [
 ]
 
 _USER_PREFS_COLS = (
+    "user_id, display_name, goal, familiarity, pt_support, tutor_style,"
+    " onboarding_done, voice_en, voice_pt, conversation_mode"
+)
+_USER_PREFS_COLS_V7 = (
     "user_id, display_name, goal, familiarity, pt_support, tutor_style,"
     " onboarding_done, voice_en, voice_pt"
 )
@@ -252,6 +270,8 @@ def init_db() -> None:
       v5 ficam intactos e com level_source NULL.
     - v7 (R3): ALTER user_prefs (voice_en/voice_pt) SO se faltar;
       dados v6 ficam intactos (vozes NULL = padrao do servidor).
+    - v8 (R6): ALTER user_prefs (conversation_mode NOT NULL DEFAULT
+      'aprender') SO se faltar; dados v7 intactos, todos em aprender.
     users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
@@ -300,6 +320,9 @@ def init_db() -> None:
             r["name"] for r in conn.execute("PRAGMA table_info(user_prefs)")
         }
         for nome_coluna, ddl_alter in _V7_USER_PREFS_COLUMNS:
+            if nome_coluna not in colunas_prefs:
+                conn.execute(ddl_alter)
+        for nome_coluna, ddl_alter in _V8_USER_PREFS_COLUMNS:
             if nome_coluna not in colunas_prefs:
                 conn.execute(ddl_alter)
         if current <= SCHEMA_USER_VERSION:
@@ -685,12 +708,14 @@ def set_user_learning(
 
 
 def _prefs_cols_present(conn) -> str:
-    """Colunas de user_prefs disponiveis (v6 sem vozes / v7 com vozes)."""
+    """Colunas de user_prefs disponiveis (v6 / v7 com vozes / v8 com modo)."""
     cols = {
         r["name"] for r in conn.execute("PRAGMA table_info(user_prefs)")
     }
-    if {"voice_en", "voice_pt"} <= cols:
+    if "conversation_mode" in cols and {"voice_en", "voice_pt"} <= cols:
         return _USER_PREFS_COLS
+    if {"voice_en", "voice_pt"} <= cols:
+        return _USER_PREFS_COLS_V7
     return _USER_PREFS_COLS_V6
 
 
@@ -725,15 +750,17 @@ def upsert_user_prefs(
     onboarding_done=None,
     voice_en=_PRESERVE,
     voice_pt=_PRESERVE,
+    conversation_mode=None,
 ):
     """Grava (upsert) prefs do user e devolve a linha atualizada.
 
     Campo None = PRESERVA o valor existente (ou o DEFAULT na 1a
     gravacao: pt_support=1, tutor_style='acolhedora',
-    onboarding_done=0). Excecao R3: voice_en/voice_pt usam a sentinela
-    _PRESERVE — omitir preserva, passar None LIMPA (volta ao padrao do
-    servidor). Requer init_db() ja rodado (v7; garante as colunas de
-    voz se chamado sobre um banco v6 ainda nao migrado).
+    onboarding_done=0, conversation_mode='aprender'). Excecao R3:
+    voice_en/voice_pt usam a sentinela _PRESERVE — omitir preserva,
+    passar None LIMPA (volta ao padrao do servidor). Requer init_db()
+    ja rodado (v8; garante as colunas de voz/modo se chamado sobre um
+    banco v6/v7 ainda nao migrado).
     """
     with get_connection() as conn:
         colunas = {
@@ -742,6 +769,11 @@ def upsert_user_prefs(
         for nome_coluna, ddl_alter in _V7_USER_PREFS_COLUMNS:
             if nome_coluna not in colunas:
                 conn.execute(ddl_alter)
+                colunas.add(nome_coluna)
+        for nome_coluna, ddl_alter in _V8_USER_PREFS_COLUMNS:
+            if nome_coluna not in colunas:
+                conn.execute(ddl_alter)
+                colunas.add(nome_coluna)
         existing = conn.execute(
             f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
             (user_id,),
@@ -769,17 +801,20 @@ def upsert_user_prefs(
         feito = _pick(onboarding_done, "onboarding_done", 0)
         voz_en = _pick_voice(voice_en, "voice_en")
         voz_pt = _pick_voice(voice_pt, "voice_pt")
+        modo_conv = _pick(conversation_mode, "conversation_mode", "aprender")
         conn.execute(
             "INSERT INTO user_prefs (user_id, display_name, goal, familiarity,"
-            " pt_support, tutor_style, onboarding_done, voice_en, voice_pt)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+            " pt_support, tutor_style, onboarding_done, voice_en, voice_pt,"
+            " conversation_mode)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (user_id) DO UPDATE SET"
             " display_name = excluded.display_name, goal = excluded.goal,"
             " familiarity = excluded.familiarity,"
             " pt_support = excluded.pt_support,"
             " tutor_style = excluded.tutor_style,"
             " onboarding_done = excluded.onboarding_done,"
-            " voice_en = excluded.voice_en, voice_pt = excluded.voice_pt",
+            " voice_en = excluded.voice_en, voice_pt = excluded.voice_pt,"
+            " conversation_mode = excluded.conversation_mode",
             (
                 user_id,
                 nome,
@@ -790,6 +825,7 @@ def upsert_user_prefs(
                 int(feito),
                 voz_en,
                 voz_pt,
+                modo_conv,
             ),
         )
         return conn.execute(

@@ -59,3 +59,31 @@ nas ondas anteriores). Resumo executável em
 - Acesso Android: `docs/android.md` (Opções A/B/C e limitações),
   ponteiro em `docs/runbook.md`, avisos em `.env.example`.
   Nenhuma mudança de bind: `BIND_ADDR` segue `127.0.0.1`.
+
+## R6 — português primeiro por padrão, modos persistidos (2026-12-11)
+
+Rodada com modelo real (gemma4:12b no container), conta nova sem
+nível, stack em `127.0.0.1:3100`. Resumo executável em
+`.omo/evidence/task-R6-redesign.txt`. Suítes: host `203 passed`;
+container `196 passed, 7 skipped` (node ausente na imagem).
+
+| # | Aceitação | Estado | Evidência real |
+|---|---|---|---|
+| 1 | Abertura aprender em PT | **FEITO** | reply_pt: "Olá! Que bom ter você aqui. Eu sou a Mia e vou te ajudar a praticar seu inglês. O que você quer aprender ou dizer em inglês hoje sobre o seu dia a dia?" (`main_lang=pt`, `reply_en=null`) |
+| 2 | Pedido em PT vira frase ensinada | **FEITO** | "Quero aprender a pedir um café em inglês" → PT principal + `phrase_en` "I would like a coffee, please." / "Eu gostaria de um café, por favor." + convite "Tente repetir essa frase!" |
+| 3 | "Não entendi, explique em português" em PT na hora | **FEITO** | reply_pt explicando "I would like" = "Eu gostaria", principal no turno (override não muda o modo salvo) |
+| 4 | Erro em EN corrigido com explicação PT | **FEITO** | "I work with system" → corrected "I work with systems", explanation_pt sobre o plural, e a conversa segue em PT |
+| 5 | Troca de modo no meio + reabrir | **FEITO** | API: imersão → reply_en principal gravado no perfil; volta aprender → PT. UI/Playwright: seletor segmentado troca subtítulo/placeholder na hora, bolha muda de idioma nos dois sentidos; após reload o seletor continua em aprender, o histórico PT fica e o próximo turno segue em PT |
+| 6 | Voz segmentada (STT PT + TTS por idioma) | **FEITO** | Fixture pt02 com `lang=auto` → "Eu gostaria de um copo de água, por favor." (pt, conf. 0,898) → tutora responde em PT com phrase_en. `/api/tts lang=en` → RIFF com `x-tts-voice: af_heart`; `lang=pt` → RIFF com `x-tts-voice: pf_dora`. Na UI: botão da frase posta `lang=en`, botão da bolha em aprender posta `lang=pt` |
+
+Limitações honestas do R6:
+
+- **Fala misturando PT/EN na transcrição**: o whisper automático
+  escolhe o idioma dominante da gravação; frases seguidas em
+  idiomas diferentes podem sair todas num idioma só. A página de
+  privacidade documenta isso e o seletor "Automático (pt/en)" da
+  conversa permite forçar `pt` ou `en`.
+- **TTS segmentado por turno**: cada botão sintetiza um trecho
+  num idioma só (bolha principal, frase ensinada, correção ou
+  explicação) — nunca o texto misto inteiro numa voz só. O
+  autoplay fala só o texto principal do turno.

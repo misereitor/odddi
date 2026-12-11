@@ -32,6 +32,9 @@ FAMILIARITIES = ("nunca_estudei", "um_pouco", "consigo_conversar")
 # R3: estilo da tutora — acolhedora ou direta (objetiva, com respeito).
 # Nunca uma opcao agressiva.
 TUTOR_STYLES = ("acolhedora", "direta")
+# R6: modo de conversa persistido por aluno (default aprender).
+CONVERSATION_MODES = ("aprender", "praticar", "imersao")
+DEFAULT_CONVERSATION_MODE = "aprender"
 
 
 class ReviewRequest(BaseModel):
@@ -51,6 +54,8 @@ class OnboardingRequest(BaseModel):
     # R3 (aditivo): vozes escolhidas; validadas contra a allowlist do TTS.
     voice_en: str | None = None
     voice_pt: str | None = None
+    # R6 (aditivo): modo de conversa; fora do conjunto = 422.
+    conversation_mode: str | None = None
 
     @field_validator("display_name", "tutor_style", "voice_en", "voice_pt", mode="before")
     @classmethod
@@ -80,6 +85,18 @@ class OnboardingRequest(BaseModel):
         if v not in tts.VOICE_IDS_EN:
             raise ValueError("voice_en fora da lista de vozes de inglês disponíveis")
         return v
+
+    @field_validator("conversation_mode", mode="before")
+    @classmethod
+    def _check_conversation_mode(cls, v):
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        texto = str(v).strip()
+        if texto not in CONVERSATION_MODES:
+            raise ValueError(
+                f"conversation_mode deve ser um de {CONVERSATION_MODES}"
+            )
+        return texto
 
     @field_validator("voice_pt")
     @classmethod
@@ -129,8 +146,10 @@ def _prefs_dict(row) -> dict:
             "onboarding_done": False,
             "voice_en": None,
             "voice_pt": None,
+            "conversation_mode": DEFAULT_CONVERSATION_MODE,
         }
     d = dict(row)
+    modo = d.get("conversation_mode")
     return {
         "display_name": d.get("display_name"),
         "goal": d.get("goal"),
@@ -140,6 +159,7 @@ def _prefs_dict(row) -> dict:
         "onboarding_done": bool(d.get("onboarding_done")),
         "voice_en": d.get("voice_en"),
         "voice_pt": d.get("voice_pt"),
+        "conversation_mode": modo if modo in CONVERSATION_MODES else DEFAULT_CONVERSATION_MODE,
     }
 
 
@@ -314,6 +334,7 @@ def learning_onboarding(
         pt_support=payload.pt_support,
         tutor_style=payload.tutor_style,
         onboarding_done=1,
+        conversation_mode=payload.conversation_mode,
         **voz_kwargs,
     )
     if payload.provisional_level:
