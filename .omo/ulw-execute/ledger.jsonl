@@ -21,3 +21,4 @@
 {"event":"final-wave-passed","plan":"ingles-ia-local","F1":"APPROVE (re-audit ses_d99b545faffeQclDQwZD8X9Gin)","F2":"APPROVE","F3":"APPROVE","F4":"APPROVE","head":"9c7af80+"}
 {"event":"redesign-goal","plan":"ingles-ia-local-v2-redesign","goal":"corrigir 10 problemas observados + redesign mobile-first conversa por voz estilo chamada, onboarding, atividades, placement valido, progresso real, acesso Android documentado; verificar E2E real","baseline_head":"cd48961"}
 {"event":"redesign-R1-confirmed","verdict":"confirmed","confidence":0.85,"commit":"6c7df0c","evidence":"129 passed; warm chat 3.6s think:false; playwright fold/draft/cancel ok; cold first chat still 502@60s"}
+{"event":"redesign-R2-confirmed","verdict":"confirmed","confidence":"high","commit":"7a66877","evidence":"142 passed; placement 400 incomplete; v5->v6 idempotent; warmup cold first chat 2.4-8.7s; playwright onboarding/home/conversa"}
