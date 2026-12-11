@@ -9,10 +9,11 @@
       "session_ids": [
         "senpi:ses_d9a870a7bffeD8R48bVLjTK514"
       ],
-      "status": "active",
+      "status": "completed",
       "worktree_path": null,
       "started_at": "2026-12-11T14:41:20.136490+00:00",
-      "current_wave": "final-verification"
+      "current_wave": "final-verification-passed",
+      "completed_at": "2026-12-11T18:15:05.063092+00:00"
     }
   }
 }

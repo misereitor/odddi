@@ -209,10 +209,10 @@ Seguranca de concorrencia: uma sessao de GPU por vez nos benches (Todos 1,10) �
 ## Final verification wave
 > Runs in parallel after ALL todos. ALL must APPROVE. Surface results and wait for the user's explicit okay before declaring complete.
 
-- [ ] F1. Plan compliance audit
-- [ ] F2. Code quality review
-- [ ] F3. Real manual QA
-- [ ] F4. Ideal-state fidelity
+- [x] F1. Plan compliance audit
+- [x] F2. Code quality review
+- [x] F3. Real manual QA
+- [x] F4. Ideal-state fidelity
 
 ## Commit strategy
 Repo proprio em /opt/odddi (git init no Todo 2; hoje nao e repo git). Um commit por todo, na linha Commit de cada todo, em branch main local — sem remote, sem push, sem PR nesta entrega. Nunca commitar: .env, tokens/chaves, arquivos de modelo/pesos (volumes Docker), audios temporarios, nem o diretorio .omo/evidence/ inteiro (os resumos .txt de evidencia ficam fora do git; apenas bench-todo1.json, bench-docker.json, stt-wer.json e prod-audit.json sao versionados por serem numeros de decisao — adicionar ao .gitignore o resto de .omo/evidence/). Audios de fixture pequenos em tests/fixtures/audio/ podem ser versionados se <5MB total.
