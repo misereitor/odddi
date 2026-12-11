@@ -209,6 +209,18 @@ def test_chat_creates_session_title_first_40_chars(client):
     assert sessions[0]["titulo"] == msg[:40]
 
 
+def test_llm_payload_disables_thinking_and_caps_predict(client, mock_llm):
+    # Latencia R1: think=false + num_predict cap no payload Ollama;
+    # o contrato JSON do tutor continua identico (chat 200 abaixo).
+    _register(client)
+    resp = client.post("/api/chat", json={"message_en": "Hello there"})
+    assert resp.status_code == 200, resp.text
+    captured = json.loads(_log_text(mock_llm))
+    assert captured.get("think") is False
+    assert captured.get("options", {}).get("num_predict") == tutor.LLM_NUM_PREDICT
+    assert tutor.LLM_TIMEOUT_SECONDS == 60
+
+
 def test_prompt_contains_due_srs_word_and_instruction(client, mock_llm):
     ana = _register(client)
     # Palavra SRS vencida unica e reconhecivel no prompt capturado.

@@ -10,7 +10,8 @@ Contratos (governados pelo plano):
 
 (b) LLM client stdlib (urllib, sem dependencia nova): POST
     {LLM_BASE_URL:-http://llm:11434}/api/chat com
-    {model: {TUTOR_MODEL:-gemma4:12b}, messages: [...], stream: false}
+    {model: {TUTOR_MODEL:-gemma4:12b}, messages: [...], stream: false,
+     think: false, options: {num_predict: 1024}} (latencia R1, medido)
     (shape Ollama; ver docs/model-decision.md). A `content` da resposta
     deve ser JSON estrito:
     {"reply_en": str,
@@ -76,6 +77,12 @@ LEVELS = ("A1", "A2", "B1", "B2", "C1")
 DEFAULT_LEVEL = "A1"  # default documentado sem placement (plano l.130)
 DEFAULT_META_DIA_MIN = 15
 LLM_TIMEOUT_SECONDS = 60
+# Latencia (R1): gemma4 pensando consome a geracao inteira medido (905
+# tokens / ~24s no probe direto vs 156 / ~4s com think desligado) sem
+# melhorar o JSON do tutor. O teto e so anti-runaway em 1024: 512 ja
+# truncou 1 de 6 chats reais (fallback em JSON cru); respostas uteis
+# param sozinhas em ~150-400 tokens, entao 1024 nao custa tempo.
+LLM_NUM_PREDICT = 1024
 
 _CURRICULUM_PATH = Path(__file__).resolve().parent / "curriculum.json"
 CURRICULUM = json.loads(_CURRICULUM_PATH.read_text(encoding="utf-8"))
@@ -119,6 +126,8 @@ def _call_llm_once(messages) -> str:
         "model": tutor_model(),
         "messages": messages,
         "stream": False,
+        "think": False,
+        "options": {"num_predict": LLM_NUM_PREDICT},
     }
     req = urllib.request.Request(
         llm_base_url() + "/api/chat",

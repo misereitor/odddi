@@ -175,6 +175,14 @@ def test_static_assets_served(client):
 
 
 def test_no_external_refs_in_static_files():
+    # R1: localStorage guarda SO rascunho de texto, autoplay e sessao
+    # selecionada (chaves tutora.* abaixo) — nunca token/credencial.
+    chaves_permitidas = {
+        "tutora.rascunhoMensagem.v1",
+        "tutora.rascunhoTranscricao.v1",
+        "tutora.autoplay.v1",
+        "tutora.sessaoSelecionada.v1",
+    }
     arquivos = sorted(STATIC_DIR.glob("*"))
     assert arquivos, "app/static vazio"
     for path in arquivos:
@@ -183,8 +191,12 @@ def test_no_external_refs_in_static_files():
         conteudo = path.read_text(encoding="utf-8")
         assert "http://" not in conteudo, f"ref externa em {path.name}"
         assert "https://" not in conteudo, f"ref externa em {path.name}"
-        assert "localStorage" not in conteudo, f"token em storage em {path.name}"
-        assert "sessionStorage" not in conteudo, f"token em storage em {path.name}"
+        assert "sessionStorage" not in conteudo, f"storage de sessao em {path.name}"
+        import re
+
+        for chave in re.findall(r'"(tutora\.[^"]+)"', conteudo):
+            assert chave in chaves_permitidas, f"chave de storage nao permitida {chave} em {path.name}"
+            assert "token" not in chave, f"token em storage em {path.name}"
 
 
 def test_frontend_css_mobile_rules():
@@ -245,11 +257,14 @@ assert.strictEqual(m.sttNeedsConfirmation({confidence: 0.75, needs_confirmation:
 assert.strictEqual(m.canSendTranscript({transcript: "Hello", confidence: 0.9, needs_confirmation: false, confirmed: false}), true);
 // texto vazio nunca envia.
 assert.strictEqual(m.canSendTranscript({transcript: "   ", confidence: 0.99, confirmed: true}), false);
-// autoplay: ligado apos voz, desligado apos texto; toggle off sempre off.
+// autoplay R1: um estado so — ligado toca voz E texto; off nunca toca.
 assert.strictEqual(m.shouldAutoplayTutor("voice", true), true);
-assert.strictEqual(m.shouldAutoplayTutor("text", true), false);
+assert.strictEqual(m.shouldAutoplayTutor("text", true), true);
 assert.strictEqual(m.shouldAutoplayTutor("voice", false), false);
-assert.strictEqual(m.shouldAutoplayTutor({source: "voice", toggleOn: true}), true);
+assert.strictEqual(m.shouldAutoplayTutor("text", false), false);
+assert.strictEqual(m.shouldAutoplayTutor({source: "text", toggleOn: true}), true);
+assert.strictEqual(m.autoplayDecisionText("text", true), "A tutora vai falar as respostas em voz alta.");
+assert.strictEqual(m.autoplayDecisionText("voice", false), "A tutora responde só por texto. Toque no áudio para ouvir.");
 console.log("NODE_PURE_OK");
 """
     run = subprocess.run(
@@ -257,6 +272,111 @@ console.log("NODE_PURE_OK");
     )
     assert run.returncode == 0, run.stderr + run.stdout
     assert "NODE_PURE_OK" in run.stdout
+
+
+def test_node_r1_draft_autoplay_and_session_helpers():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+function fakeStorage() {
+  const d = {};
+  return {
+    getItem: (k) => (k in d ? d[k] : null),
+    setItem: (k, v) => { d[k] = String(v); },
+    removeItem: (k) => { delete d[k]; },
+  };
+}
+const s = fakeStorage();
+assert.strictEqual(m.salvarTextoArmazenado(s, m.RASCUNHO_MENSAGEM_CHAVE, "hello draft"), true);
+assert.strictEqual(m.lerTextoArmazenado(s, m.RASCUNHO_MENSAGEM_CHAVE), "hello draft");
+m.salvarTextoArmazenado(s, m.RASCUNHO_MENSAGEM_CHAVE, "   ");
+assert.strictEqual(m.lerTextoArmazenado(s, m.RASCUNHO_MENSAGEM_CHAVE), "");
+assert.strictEqual(m.lerAutoplayEm(s), true);
+m.salvarAutoplayEm(s, false);
+assert.strictEqual(m.lerAutoplayEm(s), false);
+m.salvarAutoplayEm(s, true);
+assert.strictEqual(m.lerAutoplayEm(s), true);
+m.salvarTextoArmazenado(s, m.SESSAO_SELECIONADA_CHAVE, "17");
+assert.strictEqual(m.lerSessaoSelecionadaEm(s), 17);
+m.salvarTextoArmazenado(s, m.SESSAO_SELECIONADA_CHAVE, "");
+assert.strictEqual(m.lerSessaoSelecionadaEm(s), null);
+// Transcricao restaurada mantem a gate: baixa confianca exige confirmar.
+m.salvarRascunhoTranscricaoEm(s, {transcript: "I go school", confidence: 0.5, needs_confirmation: true, confirmed: false});
+const p = m.parseRascunhoTranscricao(m.lerTextoArmazenado(s, m.RASCUNHO_TRANSCRICAO_CHAVE));
+assert.strictEqual(p.transcript, "I go school");
+assert.strictEqual(p.needs_confirmation, true);
+assert.strictEqual(m.canSendTranscript(p), false);
+p.confirmed = true;
+assert.strictEqual(m.canSendTranscript(p), true);
+assert.deepStrictEqual(m.parseRascunhoTranscricao("plain text"),
+  {transcript: "plain text", confidence: null, needs_confirmation: false, confirmed: false});
+assert.strictEqual(m.parseRascunhoTranscricao(""), null);
+console.log("NODE_R1_OK");
+"""
+    run = subprocess.run(
+        [node, "-e", script, app_js], capture_output=True, text=True, timeout=60
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_R1_OK" in run.stdout
+
+
+def test_r1_no_jargon_and_plain_autoplay_copy():
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for nome in ("index.html", "plano.html", "progresso.html"):
+        html = (STATIC_DIR / nome).read_text(encoding="utf-8")
+        for jargao in ("decisão registrada", "turno de voz", "desligado após texto",
+                       "desligado pelo botão"):
+            assert jargao not in html, f"{jargao!r} em {nome}"
+            assert jargao not in js, f"{jargao!r} no app.js"
+    assert "A tutora vai falar as respostas em voz alta." in js
+    assert "A tutora responde só por texto. Toque no áudio para ouvir." in js
+    assert "A tutora vai falar as respostas em voz alta." in (
+        STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert "autoplay-toggle" in js and ".addEventListener" in js
+
+
+def test_r1_transcript_panel_hidden_and_chat_layout():
+    import re
+
+    html = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    painel = re.search(r'<section[^>]*id="painel-transcricao"[^>]*>', html)
+    assert painel and "oculto" in painel.group(0), "painel deve nascer oculto"
+    for marcador in ("chat-pendente", "chat-cancelar-btn", "chat-retry-btn",
+                     "Tentar de novo", "Cancelar envio", "rascunho-aviso",
+                     "gravacao-status"):
+        assert marcador in html, marcador
+    css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
+    assert "100dvh" in css
+    assert "overflow-y: auto" in css
+    assert "position: sticky" in css
+    assert "safe-area-inset-bottom" in css
+    assert "pulso-gravacao" in css
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for marcador in ("AbortController", "chat-cancelar-btn", "chat-retry-btn",
+                     "tentarEnviarMensagem", "Toque para ouvir a tutora",
+                     "Pedindo permissão do microfone", "127.0.0.1:3100"):
+        assert marcador in js, marcador
+
+
+def test_r1_plano_progresso_loading_empty_error_states():
+    plano = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    progresso = (STATIC_DIR / "progresso.html").read_text(encoding="utf-8")
+    for html in (plano, progresso):
+        assert "Carregando..." in html
+        assert ">—<" not in html and ">—</dd>" not in html
+    assert "plano-retry-btn" in plano and "progresso-retry-btn" in plano
+    assert "progresso-retry-btn" in progresso
+    assert plano.count("Tentar de novo") >= 2
+    assert progresso.count("Tentar de novo") >= 1
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for marcador in ("renderProgressoCarregando", "renderPlanoCarregando",
+                     "renderProgressoIndisponivel", "renderPlanoIndisponivel",
+                     "Nenhuma unidade disponível neste nível ainda."):
+        assert marcador in js, marcador
 
 
 # -------------------------------------------------------------- E2E HTTP

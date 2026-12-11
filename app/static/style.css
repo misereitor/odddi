@@ -32,6 +32,24 @@ header.topo a, header.topo button {
   cursor: pointer;
 }
 main { max-width: 860px; margin: 0 auto; padding: 16px; }
+/* Chat em tela cheia (R1 #4): pagina nao rola; so as mensagens rolam. */
+body:has(> main.pagina-chat) {
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+body:has(> main.pagina-chat) > header.topo { flex: 0 0 auto; }
+main.pagina-chat {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 0;
+}
+main.pagina-chat h1 { margin: 4px 0 6px; font-size: 1.35rem; }
 button, select, input, textarea { font-size: 1rem; }
 button {
   min-height: 44px;
@@ -67,7 +85,30 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
 .oculto { display: none !important; }
 
 /* Chat */
-#chat-messages { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; }
+#chat-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 10px 0;
+  flex: 1 1 auto;
+  min-height: 60px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+#painel-transcricao { flex: 0 1 auto; max-height: 42dvh; overflow-y: auto; margin: 8px 0; }
+.balao-pendente { opacity: .7; font-style: italic; }
+.chat-pendente {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: #e8eefc;
+  border: 1px solid #2b5aa6;
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.vazio { color: #55647a; list-style: none; }
 .balao { max-width: 85%; padding: 10px 14px; border-radius: 14px; overflow-wrap: anywhere; }
 .balao-aluno { align-self: flex-end; background: #dbeafe; border-bottom-right-radius: 4px; }
 .balao-tutor { align-self: flex-start; background: #fff; border: 1px solid #d5dde8; border-bottom-left-radius: 4px; }
@@ -81,7 +122,18 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
 }
 .cartao-correcao h3 { margin: 0 0 6px; font-size: 1rem; }
 .cartao-correcao .acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
-.composer { display: flex; flex-direction: column; gap: 10px; }
+.composer {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  position: sticky;
+  bottom: 0;
+  flex: 0 0 auto;
+  margin: 8px 0 0;
+  z-index: 5;
+  padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  box-shadow: 0 -4px 16px rgba(31, 58, 95, .12);
+}
 .linha-acoes { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .linha-acoes textarea { flex: 1 1 220px; }
 #transcript-box.needs-confirmation {
@@ -97,7 +149,9 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
   font-size: .9rem;
 }
 .selo-confianca.baixa { background: #fff3cd; border-color: #d9a400; }
-#mic-btn.gravando { background: #9b1c1c; border-color: #9b1c1c; }
+#mic-btn.gravando { background: #9b1c1c; border-color: #9b1c1c; animation: pulso-gravacao 1s ease-in-out infinite; }
+#mic-btn.pedindo-permissao { background: #6b4e00; border-color: #6b4e00; }
+@keyframes pulso-gravacao { 50% { opacity: .55; } }
 .rotulo-autoplay { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .rotulo-autoplay input[type="checkbox"] { width: 22px; height: 22px; }
 
