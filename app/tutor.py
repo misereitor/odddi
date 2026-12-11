@@ -65,7 +65,7 @@ import urllib.request
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
 from app import db
@@ -357,6 +357,23 @@ def score_placement(answers) -> int:
     return score
 
 
+def placement_missing_indexes(answers) -> list:
+    """Indices (0-based, na ordem de PLACEMENT_TASKS) sem resposta: id
+    ausente/desconhecido ou valor nao-string/vazio apos strip. Toda
+    tarefa precisa de resposta — choice nao selecionada e written em
+    branco NAO pontuam nem salvam nivel (R2 #2: fim do B1=4 padrao)."""
+    by_id = {}
+    for ans in answers or []:
+        if isinstance(ans, dict) and isinstance(ans.get("id"), str):
+            by_id[ans["id"]] = ans.get("value")
+    missing = []
+    for i, task in enumerate(PLACEMENT_TASKS):
+        value = by_id.get(task["id"])
+        if not isinstance(value, str) or not value.strip():
+            missing.append(i)
+    return missing
+
+
 def nivel_for_score(score: int) -> str:
     for lo, hi, nivel in PLACEMENT_BANDS:
         if lo <= score <= hi:
@@ -396,9 +413,26 @@ class ChatRequest(BaseModel):
 
 @router.post("/learning/placement")
 def placement(payload: PlacementRequest, current_user: dict = Depends(get_current_user)):
+    missing = placement_missing_indexes(payload.answers)
+    if missing:
+        return JSONResponse(
+            status_code=400,
+            content={
+                "detail": (
+                    "Responda todas as perguntas do teste de nível "
+                    "antes de enviar."
+                ),
+                "missing": missing,
+            },
+        )
     score = score_placement(payload.answers)
     nivel = nivel_for_score(score)
-    row = db.set_user_learning(current_user["id"], nivel)
+    row = db.set_user_learning(
+        current_user["id"],
+        nivel,
+        level_source="placement",
+        placement_taken_at=db.utcnow_iso(),
+    )
     return {
         "nivel": nivel,
         "score": score,
@@ -408,7 +442,12 @@ def placement(payload: PlacementRequest, current_user: dict = Depends(get_curren
 
 @router.patch("/learning/level")
 def patch_level(payload: LevelPatchRequest, current_user: dict = Depends(get_current_user)):
-    row = db.set_user_learning(current_user["id"], payload.nivel, payload.meta_dia_min)
+    row = db.set_user_learning(
+        current_user["id"],
+        payload.nivel,
+        payload.meta_dia_min,
+        level_source="manual",
+    )
     return {"nivel": payload.nivel, "meta_dia_min": int(row["meta_dia_min"])}
 
 

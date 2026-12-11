@@ -1,4 +1,7 @@
+import json
+import logging
 import os
+import threading
 import urllib.request
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -10,6 +13,70 @@ from fastapi.staticfiles import StaticFiles
 from app import auth, db, learning, stt, tts, tutor
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
+# Logger do uvicorn (INFO visivel no log do container); o logger do
+# modulo ficaria preso no WARNING default e o warmup sumiria do log.
+logger = logging.getLogger("uvicorn.error")
+
+# R2 (f): warmup do LLM no startup — o 1o chat a frio estourava o
+# timeout de 60s do tutor (502). Timeout generoso: o load a frio do
+# gemma4:12b do bind :ro ja mediu ~68s (Todo 10).
+WARMUP_TIMEOUT_SECONDS = 180
+
+
+def warmup_model_name() -> str:
+    return (
+        os.environ.get("LLM_MODEL")
+        or os.environ.get("TUTOR_MODEL")
+        or "gemma4:12b"
+    )
+
+
+def warmup_enabled() -> bool:
+    return os.environ.get("LLM_WARMUP", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+        "off",
+    )
+
+
+def warmup_llm_once(timeout: float = WARMUP_TIMEOUT_SECONDS) -> bool:
+    """POST /api/generate 'hi' p/ carregar o modelo. Nunca levanta:
+    LLM fora do ar so vira log (o chat segue respondendo 502 amigavel)."""
+    model = warmup_model_name()
+    base = os.environ.get("LLM_BASE_URL", "http://llm:11434").rstrip("/")
+    payload = {
+        "model": model,
+        "prompt": "hi",
+        "stream": False,
+        "keep_alive": "30m",
+    }
+    req = urllib.request.Request(
+        base + "/api/generate",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            resp.read()
+            status = resp.status
+        logger.info("warmup LLM ok: modelo=%s status=%s", model, status)
+        return True
+    except Exception as exc:  # noqa: BLE001 — warmup nunca derruba a app
+        logger.warning("warmup LLM falhou (modelo=%s): %s", model, exc)
+        return False
+
+
+def spawn_llm_warmup() -> None:
+    """Thread daemon de warmup: nunca bloqueia o startup."""
+    if not warmup_enabled():
+        logger.info("warmup LLM desligado (LLM_WARMUP)")
+        return
+    threading.Thread(
+        target=warmup_llm_once, daemon=True, name="llm-warmup"
+    ).start()
+    logger.info("warmup LLM iniciado em segundo plano")
 
 
 @asynccontextmanager
@@ -18,6 +85,8 @@ async def lifespan(_app: FastAPI):
     # Todo 8: teto do cache de TTS (default 500 MB) aplicado no startup,
     # best-effort — falha de limpeza nunca derruba a app.
     tts.cleanup_cache()
+    # R2 (f): aquece o modelo em background p/ o 1o chat nao estourar.
+    spawn_llm_warmup()
     yield
 
 
@@ -49,8 +118,18 @@ def pagina_login():
 
 
 @app.get("/")
-def pagina_chat(request: Request):
+def pagina_inicio(request: Request):
     return _pagina_protegida(request, "index.html")
+
+
+@app.get("/conversa")
+def pagina_conversa(request: Request):
+    return _pagina_protegida(request, "conversa.html")
+
+
+@app.get("/onboarding")
+def pagina_onboarding(request: Request):
+    return _pagina_protegida(request, "onboarding.html")
 
 
 @app.get("/plano")

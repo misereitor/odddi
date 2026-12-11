@@ -8,6 +8,9 @@ na LAN. Migrations versionadas via PRAGMA user_version:
   v3 (Todo 5 plano-exato): learning_sessions/messages/vocab/attempts
   v4 (Todo 4): user_learning (nivel CEFR + meta diaria do aluno)
   v5 (Todo 7): api_usage (log local de chamadas STT via API, sem conteudo)
+  v6 (R2): user_learning ganha level_source/placement_taken_at (verdade
+    da origem do nivel) + user_prefs (onboarding/preferencias). Linhas
+    existentes ficam com level_source NULL (nada de placement fake).
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -38,7 +41,7 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 5
+SCHEMA_USER_VERSION = 6
 
 
 def db_path() -> str:
@@ -179,7 +182,41 @@ _V5_TABLES_DDL = [
     """
 ]
 
-_LEARNING_PROFILE_COLS = "user_id, nivel, meta_dia_min, criado_em, atualizado_em"
+# R2 (v6): level_source ('placement'|'manual'|'onboarding'|NULL) e
+# placement_taken_at tornam a origem do nivel explicita; NULL = nunca
+# medido/escolhido (nunca fingir placement p/ usuario existente).
+_LEARNING_PROFILE_COLS = (
+    "user_id, nivel, meta_dia_min, criado_em, atualizado_em,"
+    " level_source, placement_taken_at"
+)
+
+# R2 (v6): preferencias/onboarding por usuario (1 linha por user).
+_V6_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS user_prefs (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        display_name TEXT,
+        goal TEXT,
+        familiarity TEXT,
+        pt_support INTEGER DEFAULT 1,
+        tutor_style TEXT DEFAULT 'acolhedora',
+        onboarding_done INTEGER DEFAULT 0
+    )
+    """
+]
+
+_V6_USER_LEARNING_COLUMNS = [
+    ("level_source", "ALTER TABLE user_learning ADD COLUMN level_source TEXT"),
+    (
+        "placement_taken_at",
+        "ALTER TABLE user_learning ADD COLUMN placement_taken_at TEXT",
+    ),
+]
+
+_USER_PREFS_COLS = (
+    "user_id, display_name, goal, familiarity, pt_support, tutor_style,"
+    " onboarding_done"
+)
 
 _V2_TABLES_TO_DROP = ["corrections", "messages", "vocab_items", "conversations"]
 
@@ -196,6 +233,9 @@ def init_db() -> None:
     - v4: cria api_usage (v5) via CREATE IF NOT EXISTS (no-op; nao
       apaga nada).
     - v5: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
+    - v6 (R2): cria user_prefs + ALTER user_learning
+      (level_source/placement_taken_at) SO se a coluna faltar; dados
+      v5 ficam intactos e com level_source NULL.
     users/sessions (auth) nunca sao alterados.
     """
     with get_connection() as conn:
@@ -232,6 +272,14 @@ def init_db() -> None:
             conn.execute(ddl)
         for ddl in _V5_TABLES_DDL:
             conn.execute(ddl)
+        for ddl in _V6_TABLES_DDL:
+            conn.execute(ddl)
+        colunas_ul = {
+            r["name"] for r in conn.execute("PRAGMA table_info(user_learning)")
+        }
+        for nome_coluna, ddl_alter in _V6_USER_LEARNING_COLUMNS:
+            if nome_coluna not in colunas_ul:
+                conn.execute(ddl_alter)
         if current <= SCHEMA_USER_VERSION:
             conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
 
@@ -556,32 +604,136 @@ def get_user_learning(user_id: int):
         ).fetchone()
 
 
-def set_user_learning(user_id: int, nivel: str, meta_dia_min=None):
+def set_user_learning(
+    user_id: int,
+    nivel: str,
+    meta_dia_min=None,
+    level_source=None,
+    placement_taken_at=None,
+):
     """Grava (upsert) nivel/meta do user e devolve a linha atualizada.
 
     meta_dia_min None: preserva a meta existente (ou o DEFAULT 15 na
     primeira gravacao). criado_em so na primeira gravacao;
     atualizado_em sempre toca. Requer init_db() ja rodado (a rota de
     auth/lifespan garante a tabela v4).
+
+    R2/v6 — origem do nivel:
+    - level_source None: PRESERVA a origem existente (NULL p/ linha
+      nova ou legada v5: nunca fingir placement).
+    - level_source='placement': grava a origem e, se
+      placement_taken_at for None, carimba placement_taken_at=now.
+    - 'manual'/'onboarding': troca a origem mas PRESERVA um
+      placement_taken_at anterior (o teste continua tendo sido feito).
     """
     now = utcnow_iso()
     with get_connection() as conn:
         existing = conn.execute(
-            "SELECT meta_dia_min FROM user_learning WHERE user_id = ?", (user_id,)
+            "SELECT meta_dia_min, level_source, placement_taken_at"
+            " FROM user_learning WHERE user_id = ?",
+            (user_id,),
         ).fetchone()
         meta = meta_dia_min
         if meta is None:
             meta = int(existing["meta_dia_min"]) if existing is not None else 15
+        fonte = level_source
+        if fonte is None:
+            fonte = existing["level_source"] if existing is not None else None
+        carimbo = placement_taken_at
+        if carimbo is None:
+            if level_source == "placement":
+                carimbo = now
+            elif existing is not None:
+                carimbo = existing["placement_taken_at"]
         conn.execute(
             "INSERT INTO user_learning (user_id, nivel, meta_dia_min,"
-            " criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)"
+            " criado_em, atualizado_em, level_source, placement_taken_at)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)"
             " ON CONFLICT (user_id) DO UPDATE SET"
             " nivel = excluded.nivel, meta_dia_min = excluded.meta_dia_min,"
-            " atualizado_em = excluded.atualizado_em",
-            (user_id, nivel, int(meta), now, now),
+            " atualizado_em = excluded.atualizado_em,"
+            " level_source = excluded.level_source,"
+            " placement_taken_at = excluded.placement_taken_at",
+            (user_id, nivel, int(meta), now, now, fonte, carimbo),
         )
         return conn.execute(
             f"SELECT {_LEARNING_PROFILE_COLS} FROM user_learning WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def get_user_prefs(user_id: int):
+    """Linha de user_prefs (v6) do user ou None. Leitura tolerante:
+    sem a tabela (banco pre-v6 nao migrado) retorna None."""
+    with get_connection() as conn:
+        exists = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'user_prefs'"
+        ).fetchone()
+        if exists is None:
+            return None
+        return conn.execute(
+            f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def upsert_user_prefs(
+    user_id: int,
+    display_name=None,
+    goal=None,
+    familiarity=None,
+    pt_support=None,
+    tutor_style=None,
+    onboarding_done=None,
+):
+    """Grava (upsert) prefs do user e devolve a linha atualizada.
+
+    Campo None = PRESERVA o valor existente (ou o DEFAULT na 1a
+    gravacao: pt_support=1, tutor_style='acolhedora',
+    onboarding_done=0). Requer init_db() ja rodado (v6).
+    """
+    with get_connection() as conn:
+        existing = conn.execute(
+            f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+        def _pick(novo, coluna, padrao):
+            if novo is not None:
+                return novo
+            if existing is not None:
+                return existing[coluna]
+            return padrao
+
+        nome = _pick(display_name, "display_name", None)
+        meta_goal = _pick(goal, "goal", None)
+        fam = _pick(familiarity, "familiarity", None)
+        pt = _pick(pt_support, "pt_support", 1)
+        estilo = _pick(tutor_style, "tutor_style", "acolhedora")
+        feito = _pick(onboarding_done, "onboarding_done", 0)
+        conn.execute(
+            "INSERT INTO user_prefs (user_id, display_name, goal, familiarity,"
+            " pt_support, tutor_style, onboarding_done)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)"
+            " ON CONFLICT (user_id) DO UPDATE SET"
+            " display_name = excluded.display_name, goal = excluded.goal,"
+            " familiarity = excluded.familiarity,"
+            " pt_support = excluded.pt_support,"
+            " tutor_style = excluded.tutor_style,"
+            " onboarding_done = excluded.onboarding_done",
+            (
+                user_id,
+                nome,
+                meta_goal,
+                fam,
+                int(pt),
+                estilo,
+                int(feito),
+            ),
+        )
+        return conn.execute(
+            f"SELECT {_USER_PREFS_COLS} FROM user_prefs WHERE user_id = ?",
             (user_id,),
         ).fetchone()
 

@@ -35,6 +35,13 @@ docker compose up -d
 curl -s http://127.0.0.1:3100/health
 ```
 
+Paginas (R2): `/` = início, `/conversa` = chat com a tutora,
+`/onboarding` = boas-vindas do primeiro acesso (login sem onboarding
+concluído é mandado para lá). No startup o app aquece o modelo em
+background (`warmup LLM` nos logs; timeout 180s, nunca bloqueia a
+subida) para o primeiro chat não estourar o timeout a frio.
+Desligar só para testes: `LLM_WARMUP=0`.
+
 ## 2. Conta p/ convidado (registro aberto na LAN) e fechar convites
 
 Com `ALLOW_REGISTRATION=1` (padrao do `.env.example`), qualquer pessoa na

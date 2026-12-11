@@ -296,7 +296,7 @@ def test_init_db_idempotent_preserves_data_version5(client, db_file):
     assert len(client.get("/api/vocab/due").json()) == 1
     conn = sqlite3.connect(str(db_file))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
     finally:
         conn.close()
 
@@ -337,7 +337,7 @@ def test_migration_v2_to_v3_drops_old_tables_keeps_users(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     try:
         tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
         assert {"learning_sessions", "messages", "vocab", "attempts", "users", "sessions", "user_learning", "api_usage"} <= tables
         assert not ({"conversations", "corrections", "vocab_items"} & tables)
@@ -351,6 +351,127 @@ def test_migration_v2_to_v3_drops_old_tables_keeps_users(tmp_path, monkeypatch):
     db.init_db()
     conn = sqlite3.connect(str(path))
     try:
+        assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
+    finally:
+        conn.close()
+
+
+# ---------------------------------------------------------------- R2 perfil
+
+
+def test_profile_fresh_user_null_level(client):
+    _register(client)
+    perfil = client.get("/api/learning/profile").json()
+    assert perfil["nivel"] is None
+    assert perfil["level_source"] is None
+    assert perfil["placement_taken"] is False
+    assert perfil["prefs"]["onboarding_done"] is False
+    assert perfil["prefs"]["pt_support"] is True
+    assert perfil["prefs"]["tutor_style"] == "acolhedora"
+    assert client.get("/api/learning/profile").status_code == 200
+    client.post("/api/auth/logout")
+    assert client.get("/api/learning/profile").status_code == 401
+    assert client.post("/api/learning/onboarding", json={}).status_code == 401
+
+
+def test_onboarding_skip_all_and_provisional_level(client):
+    ana = _register(client)
+    # Skip-all: tudo opcional, so marca onboarding_done.
+    resp = client.post("/api/learning/onboarding", json={})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["prefs"]["onboarding_done"] is True
+    assert resp.json()["nivel"] is None
+    # Completo com nivel provisorio: origem onboarding.
+    resp2 = client.post(
+        "/api/learning/onboarding",
+        json={
+            "display_name": "Ana Maria",
+            "goal": "viagem",
+            "familiarity": "um_pouco",
+            "pt_support": False,
+            "provisional_level": "A2",
+        },
+    )
+    assert resp2.status_code == 200, resp2.text
+    body = resp2.json()
+    assert body["nivel"] == "A2"
+    assert body["level_source"] == "onboarding"
+    assert body["placement_taken"] is False
+    assert body["prefs"] == {
+        "display_name": "Ana Maria",
+        "goal": "viagem",
+        "familiarity": "um_pouco",
+        "pt_support": False,
+        "tutor_style": "acolhedora",
+        "onboarding_done": True,
+    }
+    row = db.get_user_learning(ana["id"])
+    assert row["level_source"] == "onboarding" and not row["placement_taken_at"]
+    # PATCH manual troca a origem p/ manual.
+    assert client.patch("/api/learning/level", json={"nivel": "B1"}).status_code == 200
+    perfil = client.get("/api/learning/profile").json()
+    assert (perfil["nivel"], perfil["level_source"]) == ("B1", "manual")
+
+
+def test_onboarding_invalid_values_422(client):
+    _register(client)
+    for payload in (
+        {"goal": "xyz"},
+        {"familiarity": "fluente"},
+        {"provisional_level": "Z9"},
+        {"provisional_level": "a1"},
+    ):
+        assert (
+            client.post("/api/learning/onboarding", json=payload).status_code == 422
+        ), payload
+
+
+def test_migration_v5_to_v6_preserves_data_idempotent(tmp_path, monkeypatch):
+    path = tmp_path / "v5.db"
+    conn = sqlite3.connect(str(path))
+    try:
+        conn.executescript(
+            """
+            CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE
+                COLLATE NOCASE, nome TEXT NOT NULL, senha_hash TEXT NOT NULL,
+                criado_em TEXT NOT NULL);
+            CREATE TABLE sessions (token_hash TEXT PRIMARY KEY, user_id INTEGER NOT NULL
+                REFERENCES users(id) ON DELETE CASCADE, criado_em TEXT NOT NULL,
+                expira_em TEXT NOT NULL);
+            CREATE TABLE user_learning (user_id INTEGER PRIMARY KEY
+                REFERENCES users(id) ON DELETE CASCADE, nivel TEXT NOT NULL,
+                meta_dia_min INTEGER NOT NULL DEFAULT 15, criado_em TEXT NOT NULL,
+                atualizado_em TEXT NOT NULL);
+            INSERT INTO users VALUES (1, 'velha@example.com', 'Velha', 'hash',
+                '2026-01-01T00:00:00+00:00');
+            INSERT INTO user_learning VALUES (1, 'A2', 20,
+                '2026-01-01T00:00:00+00:00', '2026-01-02T00:00:00+00:00');
+            PRAGMA user_version = 5;
+            """
+        )
+        conn.commit()
+    finally:
+        conn.close()
+    monkeypatch.setenv("DB_PATH", str(path))
+    db.init_db()
+    db.init_db()  # idempotente na 2a chamada
+    conn = sqlite3.connect(str(path))
+    conn.row_factory = sqlite3.Row
+    try:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        row = conn.execute(
+            "SELECT nivel, meta_dia_min, level_source, placement_taken_at"
+            " FROM user_learning WHERE user_id = 1"
+        ).fetchone()
+        # Dado v5 intacto e SEM placement fake: origem NULL.
+        assert (row["nivel"], row["meta_dia_min"]) == ("A2", 20)
+        assert row["level_source"] is None
+        assert row["placement_taken_at"] is None
+        cols_prefs = {r[1] for r in conn.execute("PRAGMA table_info(user_prefs)")}
+        assert {
+            "user_id", "display_name", "goal", "familiarity", "pt_support",
+            "tutor_style", "onboarding_done",
+        } <= cols_prefs
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
     finally:
         conn.close()

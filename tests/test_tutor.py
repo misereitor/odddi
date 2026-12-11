@@ -38,6 +38,7 @@ def db_file(tmp_path, monkeypatch):
     path = tmp_path / "test.db"
     monkeypatch.setenv("DB_PATH", str(path))
     monkeypatch.setenv("ALLOW_REGISTRATION", "1")
+    monkeypatch.setenv("LLM_WARMUP", "0")  # contagem do mock nao pode sofrer com warmup
     monkeypatch.delenv("TUTOR_NAME", raising=False)
     db.init_db()
     auth.reset_rate_limits()
@@ -310,6 +311,55 @@ def test_placement_zero_score_a1_and_unknown_ids_ignored(client):
     assert resp.status_code == 200, resp.text
     assert resp.json()["score"] == 0
     assert resp.json()["nivel"] == "A1"
+
+
+def test_placement_incomplete_400_missing_and_no_level_saved(client):
+    ana = _register(client)
+    # So as 6 choice defaults do bug antigo (4 certas) + written vazias.
+    answers = [
+        {"id": t["id"], "value": t["answer"]}
+        for t in CURRICULUM["placement"]
+        if t["kind"] == "choice"
+    ] + [
+        {"id": "p7", "value": "   "},
+        {"id": "p8", "value": ""},
+    ]
+    resp = client.post("/api/learning/placement", json={"answers": answers})
+    assert resp.status_code == 400, resp.text
+    body = resp.json()
+    assert body["missing"] == [6, 7]
+    assert body["detail"]
+    # Nada salvo: nivel continua null no perfil/progresso.
+    assert client.get("/api/learning/profile").json()["nivel"] is None
+    assert client.get("/api/progress").json()["nivel"] is None
+    assert tutor.placement_missing_indexes([]) == list(range(8))
+    assert tutor.placement_missing_indexes(_perfect_answers()) == []
+
+
+def test_placement_complete_sets_source_placement(client):
+    ana = _register(client)
+    resp = client.post("/api/learning/placement", json={"answers": _perfect_answers()})
+    assert resp.status_code == 200, resp.text
+    perfil = client.get("/api/learning/profile").json()
+    assert perfil["nivel"] == "C1"
+    assert perfil["level_source"] == "placement"
+    assert perfil["placement_taken"] is True
+    row = db.get_user_learning(ana["id"])
+    assert row["level_source"] == "placement" and row["placement_taken_at"]
+
+
+def test_warmup_posts_generate_and_never_raises(client, mock_llm, monkeypatch):
+    # R2 (f): warmup manda /api/generate com keep_alive e nunca levanta.
+    from app import main
+
+    monkeypatch.setenv("LLM_MODEL", "mock-model")
+    assert main.warmup_llm_once(timeout=5) is True
+    captured = json.loads(_log_text(mock_llm))
+    assert captured["model"] == "mock-model"
+    assert captured["prompt"] == "hi"
+    assert captured["keep_alive"] == "30m"
+    monkeypatch.setenv("LLM_BASE_URL", "http://127.0.0.1:1")
+    assert main.warmup_llm_once(timeout=2) is False  # LLM down: so loga
 
 
 def test_placement_bands_and_written_scoring_unit():
