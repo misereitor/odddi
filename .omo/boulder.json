@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "active_work_id": "ingles-ia-local",
+  "works": {
+    "ingles-ia-local": {
+      "work_id": "ingles-ia-local",
+      "active_plan": ".omo/plans/ingles-ia-local.md",
+      "plan_name": "ingles-ia-local",
+      "session_ids": [
+        "senpi:ses_d9a870a7bffeD8R48bVLjTK514"
+      ],
+      "status": "active",
+      "worktree_path": "/opt/odddi-wt/ingles-ia-local-wave1",
+      "started_at": "2026-12-11T14:41:20.136490+00:00"
+    }
+  }
+}
