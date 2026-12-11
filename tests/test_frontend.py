@@ -177,6 +177,56 @@ def test_static_assets_served(client):
         assert marker in resp.text
 
 
+def test_r5_enviar_bloqueado_durante_fala_tem_feedback_visivel():
+    """R5: clicar/Enter em Enviar com a tutora falando nao cai em silencio.
+
+    O pill mostra o aviso de Interromper, o botao Enviar fica marcado como
+    bloqueado durante a sintese/o audio e Interromper libera na hora (pill
+    volta para Pronta). A trava de duplo envio continua intacta.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
+    for marcador in (
+        "A tutora ainda está falando — toque em Interromper para falar agora.",
+        "bloqueadoFala",
+        "falaTutoraEmAndamento",
+        "sincronizarBotaoEnviar",
+        'setAttribute("aria-disabled"',
+        "bloqueado-fala",
+        "mostrarFeedbackFalaBloqueada",
+        "avisarEnvioBloqueado()",
+        "if (envioEmAndamento || falaTutoraEmAndamento)",
+        "falaTutoraController.abort()",
+        'definirPillEstado(tinhaFala ? "pronta" : "pausada")',
+        'ev.key === "Enter"',
+        # trava de duplo envio preservada (R5 nao enfraquece o guard):
+        "if (btnEnviar) btnEnviar.disabled = true;",
+    ):
+        assert marcador in js, marcador
+    assert "button.bloqueado-fala" in css
+
+
+def test_r5_node_pill_bloqueado_fala_texto():
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+assert.strictEqual(
+  m.textoEstadoPill("bloqueadoFala"),
+  "A tutora ainda está falando — toque em Interromper para falar agora."
+);
+assert.strictEqual(m.PILL_TEXTOS.bloqueadoFala, m.textoEstadoPill("bloqueadoFala"));
+assert.strictEqual(m.textoEstadoPill("pronta"), "Pronta para ouvir");
+console.log("NODE_R5_OK");
+"""
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True, text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_R5_OK" in run.stdout
+
+
 # ------------------------------------------------- zero externo / regras
 
 

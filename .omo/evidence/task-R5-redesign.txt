@@ -1,0 +1,66 @@
+Redesign R5 — executor evidence (worktree ingles-ia-local-redesign5, base main 01968ae)
+
+BUG (QA final, reviewer ses_d994a16b4ffeOTNouzOMxsdvAD)
+Clicar Enviar com a abertura/fala da tutora em andamento (sintese Kokoro em
+tocarTutor ou audio tocando) batia no guard envioEmAndamento (~app.js:805) e
+era descartado em silencio: sem feedback, sem POST (rascunho ficava, mas sem
+aviso). Janela real: sintese fria do Kokoro pode levar ~20s.
+
+CORRECAO (frontend-only, diff minimo em app/static/app.js + 1 regra CSS)
+- Novo estado falaTutoraEmAndamento (+token e AbortController): ligado em
+  tocarTutor (sintese) e tocarAudio (playback); desligado no fim do audio
+  (ended/error/play-rejeitado), quando nao ha url/erro de sintese, ou no
+  Interromper.
+- Novo pill bloqueadoFala: "A tutora ainda está falando — toque em
+  Interromper para falar agora." Persistente durante a sintese (o timer do
+  estado pendente nao sobrescreve mais o pill nesse trecho) e reexibido por
+  4s a cada tentativa de envio (botao, Enter, transcricao, retry, Comecar) —
+  nunca silencioso. Tentativa com envio de LLM em andamento (sem fala) mostra
+  "A tutora ainda está respondendo — aguarde o envio atual terminar."
+- Enviar marcado como bloqueado durante a fala: sincronizarBotaoEnviar() poe
+  aria-disabled=true + classe bloqueado-fala (CSS: opacity .45/not-allowed,
+  igual ao :disabled) SEM o atributo disabled nativo, para clique/Enter
+  continuarem chegando ao guard e gerando o feedback acima. O disabled nativo
+  do POST em andamento (trava de duplo envio) nao mudou.
+- Guard unico em tentarEnviarMensagem: `if (envioEmAndamento ||
+  falaTutoraEmAndamento) { avisarEnvioBloqueado(); return null; }` — a trava
+  nao foi enfraquecida; so ganhou feedback visivel. Rascunho nao e tocado.
+- Interromper durante a sintese: incrementa o token (a resposta tardia nao
+  toca), aborta o POST /api/tts/reply (fetchTtsReply aceita signal), limpa a
+  flag/feedback, re-habilita Enviar (aria-disabled=false) e pill volta para
+  "Pronta para ouvir" (antes: "Pausada" mesmo interrompendo a sintese).
+  Durante o playback: pausa o Audio e libera do mesmo jeito. O fluxo de
+  abertura (comecarConversa) destrava pelo finally apos o abort propagar.
+- Interromper agora aparece tambem durante a sintese (definirPillEstado mostra
+  o botao em falando|bloqueadoFala|fala em andamento) — antes so no playback.
+- Enter (sem Shift) no #message-input vira porta de envio explicita, pelo mesmo
+  guard (antes Enter so inseria quebra de linha e nao havia handler).
+- Fluxo normal intacto: draft/retry/cancel/gate de transcricao/autoplay de
+  abertura sem mudanca de comportamento alem do feedback/botao acima.
+
+TESTES
+- Host: python3 -m pytest tests/ -q -> 185 passed (2 novos em
+  tests/test_frontend.py: test_r5_enviar_bloqueado_durante_fala_tem_feedback_visivel
+  com marcadores estaticos do guard-feedback + aria-disabled/classe/botao +
+  abort + Enter + trava preservada; test_r5_node_pill_bloqueado_fala_texto via
+  node sobre textoEstadoPill/PILL_TEXTOS). node --check app/static/app.js OK.
+
+QA LIVE (Playwright, compose so 127.0.0.1:3100, down sem -v ao final)
+Metodo honesto: rota /api/tts/reply atrasada 30s no Playwright para alargar a
+janela de sintese (LLM/Kokoro reais apos o delay). Script
+/tmp/opencode/qa_r5_pw.py -> 16/16 PASS:
+register -> onboarding skip -> /conversa -> chip Viagem -> Comecar -> pill
+"A tutora ainda está falando — toque em Interromper para falar agora."
+persistente na sintese; Enviar com aria-disabled=true + classe
+bloqueado-fala; Interromper visivel na sintese; clique no Enviar (Playwright
+recusa clique normal em elemento aria-disabled — usado el.click(), que em
+navegador real equivale ao clique do usuario pois aria-disabled nao bloqueia
+o evento) e Enter real -> pill mantem o feedback, rascunho intacto, nada
+enviado (0 balao-aluno); Interromper -> pill "Pronta para ouvir" +
+aria-disabled=false; Enter -> turno do aluno + resposta da tutora reais.
+Screenshots /tmp/opencode/r5-blocked.png e r5-after-send.png. Logs do app sem
+Traceback/erro 500. Stack derrubada SEM -v (3100 off confirmado); portas
+3000/443/8000, nginx, WAHA e ollama do host intocados.
+
+NAO FEITO: merge (commit so no worktree), backend/schema, mudanca no fluxo de
+envio alem do feedback.

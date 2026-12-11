@@ -277,6 +277,8 @@ var PILL_TEXTOS = {
   falando: "Mia falando",
   pausada: "Pausada",
   gravacaoParada: "Gravação parada — envie ou apague",
+  /* R5: envio tentado com a fala da tutora em andamento (sintese ou audio). */
+  bloqueadoFala: "A tutora ainda está falando — toque em Interromper para falar agora.",
 };
 
 function formatarDuracaoPill(segundos) {
@@ -498,6 +500,15 @@ var cronometroGravacao = null;
 var gravacaoInicioMs = 0;
 var envioEmAndamento = null;
 var ultimaFalhaEnvio = null;
+/* R5: fala da tutora em andamento (sintese em tocarTutor ou audio tocando).
+ * Enquanto ativa, Enviar fica marcado como bloqueado (aria-disabled + classe)
+ * e qualquer tentativa de envio mostra o feedback no pill — nunca em silencio.
+ * O token invalida a sintese se o aluno tocar em Interromper no meio dela. */
+var falaTutoraEmAndamento = false;
+var falaTutoraToken = 0;
+var falaTutoraController = null;
+var falaFeedbackVisivel = false;
+var pillFeedbackTimer = null;
 
 function elemento(tag, classe, texto) {
   var el = document.createElement(tag);
@@ -521,45 +532,136 @@ async function carregarVozesPrefs() {
   } catch (e) { return null; }
 }
 
-async function fetchTtsReply(replyEn, explanationPt) {
+async function fetchTtsReply(replyEn, explanationPt, controller) {
   var corpo = {
     reply_en: replyEn || "",
     explanation_pt: explanationPt || null,
   };
   if (vozesPrefs.voice_en) corpo.voice_en = vozesPrefs.voice_en;
   if (vozesPrefs.voice_pt) corpo.voice_pt = vozesPrefs.voice_pt;
-  return apiJson("/api/tts/reply", "POST", corpo);
+  var opcoes = controller && controller.signal ? { signal: controller.signal } : undefined;
+  return apiJson("/api/tts/reply", "POST", corpo, opcoes);
 }
 
-function tocarAudio(url) {
+/* R5: Enviar marcado como bloqueado enquanto a tutora fala (sintese ou audio)
+ * ou enquanto ha envio em andamento. Usa aria-disabled + classe (nao o atributo
+ * disabled) para o clique/Enter continuar chegando ao guard e mostrar o
+ * feedback no pill — o aviso nunca e silencioso. O rascunho fica intacto. */
+function sincronizarBotaoEnviar() {
+  var btn = $("send-btn");
+  if (!btn) return;
+  var bloqueado = !!(falaTutoraEmAndamento || envioEmAndamento);
+  btn.setAttribute("aria-disabled", bloqueado ? "true" : "false");
+  btn.classList.toggle("bloqueado-fala", !!falaTutoraEmAndamento);
+}
+
+function agendarRestauracaoPill() {
+  if (pillFeedbackTimer) clearTimeout(pillFeedbackTimer);
+  pillFeedbackTimer = setTimeout(function () {
+    pillFeedbackTimer = null;
+    falaFeedbackVisivel = false;
+    if (falaTutoraEmAndamento) {
+      definirPillEstado(audioAtual ? "falando" : "bloqueadoFala");
+    } else if (!isRecording && !envioEmAndamento) {
+      definirPillEstado("pronta");
+    }
+  }, 4000);
+}
+
+function mostrarFeedbackFalaBloqueada() {
+  falaFeedbackVisivel = true;
+  definirPillEstado("bloqueadoFala");
+  agendarRestauracaoPill();
+}
+
+/* Guard de envio (R5): toda tentativa com envio/fala em andamento avisa na
+ * hora. A trava envioEmAndamento nao muda — so ganha feedback visivel. */
+function avisarEnvioBloqueado() {
+  if (falaTutoraEmAndamento) {
+    mostrarFeedbackFalaBloqueada();
+  } else {
+    falaFeedbackVisivel = true;
+    definirPillEstado("erro", "A tutora ainda está respondendo — aguarde o envio atual terminar.");
+    agendarRestauracaoPill();
+  }
+}
+
+function tocarAudio(url, token) {
   var audio = new Audio(url);
   audioAtual = audio;
-  definirPillEstado("falando");
+  var meuToken = typeof token === "number" ? token : falaTutoraToken;
+  falaTutoraEmAndamento = true;
+  sincronizarBotaoEnviar();
+  if (!falaFeedbackVisivel) definirPillEstado("falando");
+  var encerrado = false;
   var fim = function () {
+    if (encerrado) return;
+    encerrado = true;
     if (audioAtual === audio) audioAtual = null;
+    if (meuToken === falaTutoraToken) {
+      falaTutoraEmAndamento = false;
+      sincronizarBotaoEnviar();
+    }
     var btn = $("btn-interromper-fala");
     if (btn) btn.classList.add("oculto");
-    if (!isRecording && !envioEmAndamento) definirPillEstado("pronta");
+    if (meuToken === falaTutoraToken && !isRecording && !envioEmAndamento) {
+      definirPillEstado("pronta");
+    }
   };
   audio.addEventListener("ended", fim);
   audio.addEventListener("error", fim);
-  return audio.play();
+  var reproducao = audio.play();
+  if (reproducao && reproducao.catch) reproducao.catch(function () { fim(); });
+  return reproducao;
 }
 
 function interromperFala() {
+  var tinhaFala = falaTutoraEmAndamento || !!audioAtual;
+  /* Invalida a sintese em curso e aborta o pedido de TTS: Enviar libera ja. */
+  falaTutoraToken += 1;
+  if (falaTutoraController) {
+    try { falaTutoraController.abort(); } catch (e) { /* controller ja encerrado */ }
+    falaTutoraController = null;
+  }
   if (audioAtual) {
     try { audioAtual.pause(); } catch (e) { /* sem audio tocando */ }
     audioAtual = null;
   }
+  falaTutoraEmAndamento = false;
+  falaFeedbackVisivel = false;
+  if (pillFeedbackTimer) { clearTimeout(pillFeedbackTimer); pillFeedbackTimer = null; }
+  sincronizarBotaoEnviar();
   var btn = $("btn-interromper-fala");
   if (btn) btn.classList.add("oculto");
-  definirPillEstado("pausada");
+  definirPillEstado(tinhaFala ? "pronta" : "pausada");
 }
 
 async function tocarTutor(replyEn, explanationPt) {
-  var dados = await fetchTtsReply(replyEn, explanationPt);
-  if (dados && dados.en_audio_url) await tocarAudio(dados.en_audio_url);
-  return dados;
+  falaTutoraToken += 1;
+  var token = falaTutoraToken;
+  falaTutoraEmAndamento = true;
+  var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  falaTutoraController = controller;
+  sincronizarBotaoEnviar();
+  definirPillEstado("bloqueadoFala");
+  try {
+    var dados = await fetchTtsReply(replyEn, explanationPt, controller);
+    if (token !== falaTutoraToken) return dados;
+    if (dados && dados.en_audio_url) {
+      await tocarAudio(dados.en_audio_url, token);
+    } else {
+      falaTutoraEmAndamento = false;
+      sincronizarBotaoEnviar();
+    }
+    return dados;
+  } catch (e) {
+    if (token !== falaTutoraToken) return null;
+    falaTutoraEmAndamento = false;
+    sincronizarBotaoEnviar();
+    throw e;
+  } finally {
+    if (falaTutoraController === controller) falaTutoraController = null;
+  }
 }
 
 function cartaoCorrecao(correction, newVocab, repeatEn) {
@@ -779,7 +881,11 @@ function iniciarEstadoPendente(texto) {
       rotulo.textContent = "Enviando… " + seg
         + "s — a tutora pode levar alguns segundos.";
     }
-    definirPillEstado("processando", seg);
+    /* R5: durante a sintese da fala, o pill mostra o aviso de Interromper
+     * (persistente); o feedback de uma tentativa nao e sobrescrito. */
+    if (!falaFeedbackVisivel) {
+      definirPillEstado(falaTutoraEmAndamento ? "bloqueadoFala" : "processando", seg);
+    }
   }
   atualizar();
   return { bolha: bolha, timer: setInterval(atualizar, 250) };
@@ -802,7 +908,12 @@ async function tentarEnviarMensagem(texto, origem, tipo) {
     mostrarErro("chat-erro", "Escreva ou grave uma mensagem antes de enviar.");
     return null;
   }
-  if (envioEmAndamento) return null;
+  /* R5: tentativa com envio ou fala da tutora em andamento avisa no pill
+   * na hora (nunca em silencio); o rascunho nao e tocado. */
+  if (envioEmAndamento || falaTutoraEmAndamento) {
+    avisarEnvioBloqueado();
+    return null;
+  }
   if (tipo === "voice") {
     salvarRascunhoTranscricaoEm(armazenamentoLocal(), transcriptState);
   } else {
@@ -844,8 +955,9 @@ async function tentarEnviarMensagem(texto, origem, tipo) {
     encerrarEstadoPendente(pendente);
     envioEmAndamento = null;
     if (btnEnviar) btnEnviar.disabled = false;
+    sincronizarBotaoEnviar();
     var erroChat = $("chat-erro");
-    if (!audioAtual && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
+    if (!audioAtual && !falaTutoraEmAndamento && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
     renderTranscriptState();
   }
 }
@@ -909,7 +1021,8 @@ function definirPillEstado(estado, extra) {
   if (!el) return;
   el.textContent = textoEstadoPill(estado, extra);
   var btn = $("btn-interromper-fala");
-  if (btn) btn.classList.toggle("oculto", estado !== "falando");
+  /* R5: Interromper tambem aparece durante a sintese (bloqueadoFala). */
+  if (btn) btn.classList.toggle("oculto", !(estado === "falando" || estado === "bloqueadoFala" || falaTutoraEmAndamento));
 }
 
 /* R3: unidade vinculada a esta sessao (so na sessao da pagina) e o
@@ -1235,7 +1348,10 @@ function aplicarQueryPreChat() {
 /* Abertura R3: opening=true, message_en vazia; a tutora fala primeiro.
  * Sessao so existe apos o LLM responder (mesma regra do chat normal). */
 async function comecarConversa() {
-  if (envioEmAndamento) return;
+  if (envioEmAndamento || falaTutoraEmAndamento) {
+    avisarEnvioBloqueado();
+    return;
+  }
   mostrarErro("pre-chat-erro", "");
   var modo = modoChatAtual;
   var temaEl = $("topico-personalizado");
@@ -1310,8 +1426,9 @@ async function comecarConversa() {
     encerrarEstadoPendente(pendenteUi);
     envioEmAndamento = null;
     if (btnComecar) btnComecar.disabled = false;
+    sincronizarBotaoEnviar();
     var erroChat = $("chat-erro");
-    if (!audioAtual && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
+    if (!audioAtual && !falaTutoraEmAndamento && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
   }
 }
 
@@ -1539,6 +1656,18 @@ async function initChat() {
   if (btnEnviar) {
     btnEnviar.addEventListener("click", async function () {
       await tentarEnviarMensagem($("message-input").value, "text", "text");
+    });
+  }
+
+  /* R5: Enter (sem Shift) e outra porta de envio — passa pelo mesmo guard
+   * de tentarEnviarMensagem, com o mesmo feedback visivel no pill. */
+  var entradaMensagem = $("message-input");
+  if (entradaMensagem) {
+    entradaMensagem.addEventListener("keydown", async function (ev) {
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        await tentarEnviarMensagem(entradaMensagem.value, "text", "text");
+      }
     });
   }
 
