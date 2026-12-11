@@ -1,0 +1,32 @@
+{
+  "description": "20 frases EN (referencia) + 5 PT-BR p/ eval STT (Todo 6). Audios sintetizados offline via edge-tts (vozes en-US-AvaNeural / pt-BR-AntonioNeural), convertidos p/ wav 16 kHz mono por ffmpeg. LIMITACAO: voz sintetizada != sotaque humano real (nem sotaque BR falando EN); este conjunto prova pipeline + WER sintetico, nao fluencia/acuracia com falantes reais.",
+  "voice_en": "en-US-AvaNeural",
+  "voice_pt": "pt-BR-AntonioNeural",
+  "cases": [
+    {"id": "en01", "lang": "en", "text": "Hello, how are you today?", "audio": "tests/fixtures/audio/en01.wav"},
+    {"id": "en02", "lang": "en", "text": "I would like a glass of water, please.", "audio": "tests/fixtures/audio/en02.wav"},
+    {"id": "en03", "lang": "en", "text": "My name is Ana and I am from Brazil.", "audio": "tests/fixtures/audio/en03.wav"},
+    {"id": "en04", "lang": "en", "text": "Where is the nearest bus station?", "audio": "tests/fixtures/audio/en04.wav"},
+    {"id": "en05", "lang": "en", "text": "I went to the market yesterday morning.", "audio": "tests/fixtures/audio/en05.wav"},
+    {"id": "en06", "lang": "en", "text": "She speaks English very well.", "audio": "tests/fixtures/audio/en06.wav"},
+    {"id": "en07", "lang": "en", "text": "Can you help me with this exercise?", "audio": "tests/fixtures/audio/en07.wav"},
+    {"id": "en08", "lang": "en", "text": "We are going to travel next week.", "audio": "tests/fixtures/audio/en08.wav"},
+    {"id": "en09", "lang": "en", "text": "The weather is very hot today.", "audio": "tests/fixtures/audio/en09.wav"},
+    {"id": "en10", "lang": "en", "text": "I need to buy a new pair of shoes.", "audio": "tests/fixtures/audio/en10.wav"},
+    {"id": "en11", "lang": "en", "text": "He works in a small office near the station.", "audio": "tests/fixtures/audio/en11.wav"},
+    {"id": "en12", "lang": "en", "text": "Please speak slowly, I am learning English.", "audio": "tests/fixtures/audio/en12.wav"},
+    {"id": "en13", "lang": "en", "text": "Yesterday I watched a movie with my friends.", "audio": "tests/fixtures/audio/en13.wav"},
+    {"id": "en14", "lang": "en", "text": "Do you have this book in English?", "audio": "tests/fixtures/audio/en14.wav"},
+    {"id": "en15", "lang": "en", "text": "My sister lives in a quiet neighborhood.", "audio": "tests/fixtures/audio/en15.wav"},
+    {"id": "en16", "lang": "en", "text": "I will call you when I arrive home.", "audio": "tests/fixtures/audio/en16.wav"},
+    {"id": "en17", "lang": "en", "text": "This restaurant has very good food.", "audio": "tests/fixtures/audio/en17.wav"},
+    {"id": "en18", "lang": "en", "text": "I am practicing my pronunciation every day.", "audio": "tests/fixtures/audio/en18.wav"},
+    {"id": "en19", "lang": "en", "text": "Can I pay with a credit card?", "audio": "tests/fixtures/audio/en19.wav"},
+    {"id": "en20", "lang": "en", "text": "Thank you very much for your help.", "audio": "tests/fixtures/audio/en20.wav"},
+    {"id": "pt01", "lang": "pt", "text": "Olá, como você está hoje?", "audio": "tests/fixtures/audio/pt01.wav"},
+    {"id": "pt02", "lang": "pt", "text": "Eu gostaria de um copo de água, por favor.", "audio": "tests/fixtures/audio/pt02.wav"},
+    {"id": "pt03", "lang": "pt", "text": "Meu nome é Ana e eu sou do Brasil.", "audio": "tests/fixtures/audio/pt03.wav"},
+    {"id": "pt04", "lang": "pt", "text": "Onde fica a estação de ônibus mais perto?", "audio": "tests/fixtures/audio/pt04.wav"},
+    {"id": "pt05", "lang": "pt", "text": "Eu fui ao mercado ontem de manhã.", "audio": "tests/fixtures/audio/pt05.wav"}
+  ]
+}

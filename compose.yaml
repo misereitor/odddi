@@ -29,6 +29,12 @@ services:
       TUTOR_MODEL: "${TUTOR_MODEL:-gemma4:12b}"
       ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-1}"
       DB_PATH: "${DB_PATH:-/data/db/app.db}"
+      # STT local (Todo 6): modelo large-v3-turbo cacheado SOMENTE no
+      # volume modelos_voz (/models/voice/hf). STT_DEVICE=auto|cuda|cpu
+      # (cpu forca CPU int8; cuda cai p/ cpu se falhar/OOM).
+      STT_MODEL_DIR: "${STT_MODEL_DIR:-/models/voice/hf}"
+      STT_MODEL: "${STT_MODEL:-large-v3-turbo}"
+      STT_DEVICE: "${STT_DEVICE:-auto}"
     volumes:
       - dados_db:/data/db
       - modelos_voz:/models/voice

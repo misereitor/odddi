@@ -3,3 +3,15 @@ uvicorn==0.49.0
 pydantic==2.12.3
 pytest==9.0.3
 httpx==0.28.1
+# STT local (Todo 6): faster-whisper pinado; python-multipart p/ UploadFile.
+# ctranslate2 (dep do faster-whisper) carrega cuBLAS/cuDNN em runtime: na
+# imagem slim eles vem das wheels nvidia-* abaixo; sem elas (ou sem GPU) o
+# engine cai automaticamente p/ cpu/int8 (ver app/stt.py).
+faster-whisper==1.2.1
+# av 19 removeu metadata_errors, que o faster-whisper 1.2.1 usa no
+# decode (provado em QA live: TypeError -> fallback -> 503); pinar a
+# ultima serie compativel.
+av==18.1.1
+python-multipart==0.0.21
+nvidia-cublas-cu12==12.8.4.1
+nvidia-cudnn-cu12==9.10.2.21
