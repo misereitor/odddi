@@ -1,0 +1,1995 @@
+{
+  "placement": [
+    {
+      "id": "p1",
+      "kind": "choice",
+      "prompt_en": "Choose the correct word: She ___ a student.",
+      "options": [
+        "is",
+        "are",
+        "am",
+        "be"
+      ],
+      "answer": "is"
+    },
+    {
+      "id": "p2",
+      "kind": "choice",
+      "prompt_en": "Choose the correct word: I ___ to school yesterday.",
+      "options": [
+        "go",
+        "went",
+        "goes",
+        "going"
+      ],
+      "answer": "went"
+    },
+    {
+      "id": "p3",
+      "kind": "choice",
+      "prompt_en": "Choose the correct word: Where ___ you live?",
+      "options": [
+        "do",
+        "does",
+        "are",
+        "is"
+      ],
+      "answer": "do"
+    },
+    {
+      "id": "p4",
+      "kind": "choice",
+      "prompt_en": "Choose the correct word: He has lived here ___ 2020.",
+      "options": [
+        "since",
+        "for",
+        "from",
+        "at"
+      ],
+      "answer": "since"
+    },
+    {
+      "id": "p5",
+      "kind": "choice",
+      "prompt_en": "Choose the correct sentence ending: If it rains tomorrow, we ___.",
+      "options": [
+        "will stay",
+        "would have stayed",
+        "stays",
+        "stayed"
+      ],
+      "answer": "will stay"
+    },
+    {
+      "id": "p6",
+      "kind": "choice",
+      "prompt_en": "Choose the correct word: The report ___ by the secretary yesterday.",
+      "options": [
+        "wrote",
+        "was written",
+        "writes",
+        "is write"
+      ],
+      "answer": "was written"
+    },
+    {
+      "id": "p7",
+      "kind": "written",
+      "prompt_en": "Write one sentence in English about yesterday. Use a past verb.",
+      "keywords": [
+        "yesterday",
+        "went",
+        "was"
+      ]
+    },
+    {
+      "id": "p8",
+      "kind": "written",
+      "prompt_en": "Write one sentence in English explaining why learning English is useful. Use 'although' or 'because'.",
+      "keywords": [
+        "because",
+        "although",
+        "useful",
+        "learn"
+      ]
+    }
+  ],
+  "units": {
+    "A1": [
+      {
+        "id": "A1-U1",
+        "titulo": "Cumprimentos e apresentações",
+        "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+        "vocabulario": [
+          {
+            "en": "hello",
+            "pt": "olá"
+          },
+          {
+            "en": "good morning",
+            "pt": "bom dia"
+          },
+          {
+            "en": "good night",
+            "pt": "boa noite"
+          },
+          {
+            "en": "please",
+            "pt": "por favor"
+          },
+          {
+            "en": "thank you",
+            "pt": "obrigado"
+          },
+          {
+            "en": "goodbye",
+            "pt": "tchau"
+          },
+          {
+            "en": "name",
+            "pt": "nome"
+          },
+          {
+            "en": "friend",
+            "pt": "amigo"
+          },
+          {
+            "en": "today",
+            "pt": "hoje"
+          },
+          {
+            "en": "tomorrow",
+            "pt": "amanhã"
+          },
+          {
+            "en": "yes",
+            "pt": "sim"
+          },
+          {
+            "en": "no",
+            "pt": "não"
+          }
+        ],
+        "topicos_conversa": [
+          "Saudar e se apresentar",
+          "Perguntar como a pessoa está",
+          "Despedir-se educadamente"
+        ],
+        "frases_modelo": [
+          "Hello, my name is Ana.",
+          "Nice to meet you.",
+          "How are you today?"
+        ]
+      },
+      {
+        "id": "A1-U2",
+        "titulo": "Família e casa",
+        "can_do": "Falar de família e das partes da casa",
+        "vocabulario": [
+          {
+            "en": "family",
+            "pt": "família"
+          },
+          {
+            "en": "mother",
+            "pt": "mãe"
+          },
+          {
+            "en": "father",
+            "pt": "pai"
+          },
+          {
+            "en": "sister",
+            "pt": "irmã"
+          },
+          {
+            "en": "brother",
+            "pt": "irmão"
+          },
+          {
+            "en": "house",
+            "pt": "casa"
+          },
+          {
+            "en": "room",
+            "pt": "quarto"
+          },
+          {
+            "en": "door",
+            "pt": "porta"
+          },
+          {
+            "en": "window",
+            "pt": "janela"
+          },
+          {
+            "en": "table",
+            "pt": "mesa"
+          },
+          {
+            "en": "chair",
+            "pt": "cadeira"
+          },
+          {
+            "en": "kitchen",
+            "pt": "cozinha"
+          }
+        ],
+        "topicos_conversa": [
+          "Apresentar a família",
+          "Descrever a casa",
+          "Apontar objetos da sala"
+        ],
+        "frases_modelo": [
+          "This is my sister.",
+          "The kitchen is big.",
+          "Where is the door?"
+        ]
+      },
+      {
+        "id": "A1-U3",
+        "titulo": "Comida do dia a dia",
+        "can_do": "Pedir comida e falar de gostos alimentares",
+        "vocabulario": [
+          {
+            "en": "food",
+            "pt": "comida"
+          },
+          {
+            "en": "bread",
+            "pt": "pão"
+          },
+          {
+            "en": "rice",
+            "pt": "arroz"
+          },
+          {
+            "en": "beans",
+            "pt": "feijão"
+          },
+          {
+            "en": "cheese",
+            "pt": "queijo"
+          },
+          {
+            "en": "fruit",
+            "pt": "fruta"
+          },
+          {
+            "en": "apple",
+            "pt": "maçã"
+          },
+          {
+            "en": "banana",
+            "pt": "banana"
+          },
+          {
+            "en": "coffee",
+            "pt": "café"
+          },
+          {
+            "en": "milk",
+            "pt": "leite"
+          },
+          {
+            "en": "breakfast",
+            "pt": "café da manhã"
+          },
+          {
+            "en": "lunch",
+            "pt": "almoço"
+          }
+        ],
+        "topicos_conversa": [
+          "Dizer o que come no café da manhã",
+          "Pedir água e café",
+          "Falar de frutas favoritas"
+        ],
+        "frases_modelo": [
+          "I like rice and beans.",
+          "Can I have some water, please?",
+          "I eat an apple every day."
+        ]
+      },
+      {
+        "id": "A1-U4",
+        "titulo": "Escola e trabalho",
+        "can_do": "Falar de escola, estudo e trabalho",
+        "vocabulario": [
+          {
+            "en": "school",
+            "pt": "escola"
+          },
+          {
+            "en": "teacher",
+            "pt": "professor"
+          },
+          {
+            "en": "student",
+            "pt": "aluno"
+          },
+          {
+            "en": "work",
+            "pt": "trabalho"
+          },
+          {
+            "en": "job",
+            "pt": "emprego"
+          },
+          {
+            "en": "office",
+            "pt": "escritório"
+          },
+          {
+            "en": "computer",
+            "pt": "computador"
+          },
+          {
+            "en": "phone",
+            "pt": "telefone"
+          },
+          {
+            "en": "pen",
+            "pt": "caneta"
+          },
+          {
+            "en": "paper",
+            "pt": "papel"
+          },
+          {
+            "en": "class",
+            "pt": "aula"
+          },
+          {
+            "en": "question",
+            "pt": "pergunta"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar onde estuda e trabalha",
+          "Pedir uma caneta emprestada",
+          "Perguntar sobre a aula"
+        ],
+        "frases_modelo": [
+          "I study at school.",
+          "She works in an office.",
+          "Can you repeat, please?"
+        ]
+      },
+      {
+        "id": "A1-U5",
+        "titulo": "Corpo e saúde",
+        "can_do": "Nomear partes do corpo e falar de saúde",
+        "vocabulario": [
+          {
+            "en": "body",
+            "pt": "corpo"
+          },
+          {
+            "en": "head",
+            "pt": "cabeça"
+          },
+          {
+            "en": "eye",
+            "pt": "olho"
+          },
+          {
+            "en": "hand",
+            "pt": "mão"
+          },
+          {
+            "en": "leg",
+            "pt": "perna"
+          },
+          {
+            "en": "foot",
+            "pt": "pé"
+          },
+          {
+            "en": "health",
+            "pt": "saúde"
+          },
+          {
+            "en": "doctor",
+            "pt": "médico"
+          },
+          {
+            "en": "hospital",
+            "pt": "hospital"
+          },
+          {
+            "en": "medicine",
+            "pt": "remédio"
+          },
+          {
+            "en": "pain",
+            "pt": "dor"
+          },
+          {
+            "en": "tired",
+            "pt": "cansado"
+          }
+        ],
+        "topicos_conversa": [
+          "Dizer onde dói",
+          "Descrever quando está cansado",
+          "Ir ao médico"
+        ],
+        "frases_modelo": [
+          "My head hurts.",
+          "I am very tired today.",
+          "I need to see a doctor."
+        ]
+      },
+      {
+        "id": "A1-U6",
+        "titulo": "Cidade e transporte",
+        "can_do": "Usar transporte e se orientar na cidade",
+        "vocabulario": [
+          {
+            "en": "city",
+            "pt": "cidade"
+          },
+          {
+            "en": "street",
+            "pt": "rua"
+          },
+          {
+            "en": "bus",
+            "pt": "ônibus"
+          },
+          {
+            "en": "car",
+            "pt": "carro"
+          },
+          {
+            "en": "train",
+            "pt": "trem"
+          },
+          {
+            "en": "bike",
+            "pt": "bicicleta"
+          },
+          {
+            "en": "ticket",
+            "pt": "passagem"
+          },
+          {
+            "en": "map",
+            "pt": "mapa"
+          },
+          {
+            "en": "shop",
+            "pt": "loja"
+          },
+          {
+            "en": "bank",
+            "pt": "banco"
+          },
+          {
+            "en": "hotel",
+            "pt": "hotel"
+          },
+          {
+            "en": "airport",
+            "pt": "aeroporto"
+          }
+        ],
+        "topicos_conversa": [
+          "Pedir um bilhete de ônibus",
+          "Perguntar onde fica o banco",
+          "Falar do trajeto até o trabalho"
+        ],
+        "frases_modelo": [
+          "Where is the bank?",
+          "One ticket, please.",
+          "I go to work by bus."
+        ]
+      },
+      {
+        "id": "A1-U7",
+        "titulo": "Tempo, clima e sentimentos",
+        "can_do": "Falar do dia, do clima e de como se sente",
+        "vocabulario": [
+          {
+            "en": "time",
+            "pt": "hora"
+          },
+          {
+            "en": "day",
+            "pt": "dia"
+          },
+          {
+            "en": "week",
+            "pt": "semana"
+          },
+          {
+            "en": "month",
+            "pt": "mês"
+          },
+          {
+            "en": "year",
+            "pt": "ano"
+          },
+          {
+            "en": "now",
+            "pt": "agora"
+          },
+          {
+            "en": "weather",
+            "pt": "clima"
+          },
+          {
+            "en": "sun",
+            "pt": "sol"
+          },
+          {
+            "en": "rain",
+            "pt": "chuva"
+          },
+          {
+            "en": "cold",
+            "pt": "frio"
+          },
+          {
+            "en": "hot",
+            "pt": "quente"
+          },
+          {
+            "en": "happy",
+            "pt": "feliz"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar do clima de hoje",
+          "Dizer que dia é hoje",
+          "Expressar que está feliz ou cansado"
+        ],
+        "frases_modelo": [
+          "Today is sunny.",
+          "It is cold today.",
+          "I am happy now."
+        ]
+      },
+      {
+        "id": "A1-U8",
+        "titulo": "Lazer e fim de semana",
+        "can_do": "Falar de gostos, lazer e planos de fim de semana",
+        "vocabulario": [
+          {
+            "en": "love",
+            "pt": "amar"
+          },
+          {
+            "en": "like",
+            "pt": "gostar"
+          },
+          {
+            "en": "music",
+            "pt": "música"
+          },
+          {
+            "en": "movie",
+            "pt": "filme"
+          },
+          {
+            "en": "soccer",
+            "pt": "futebol"
+          },
+          {
+            "en": "party",
+            "pt": "festa"
+          },
+          {
+            "en": "gift",
+            "pt": "presente"
+          },
+          {
+            "en": "free",
+            "pt": "livre"
+          },
+          {
+            "en": "plan",
+            "pt": "plano"
+          },
+          {
+            "en": "trip",
+            "pt": "viagem"
+          },
+          {
+            "en": "beach",
+            "pt": "praia"
+          },
+          {
+            "en": "weekend",
+            "pt": "fim de semana"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar de música e filmes favoritos",
+          "Convidar para uma festa",
+          "Planejar um fim de semana na praia"
+        ],
+        "frases_modelo": [
+          "I love music.",
+          "Do you like soccer?",
+          "My weekend plan is to go to the beach."
+        ]
+      }
+    ],
+    "A2": [
+      {
+        "id": "A2-U1",
+        "titulo": "Rotina diária",
+        "can_do": "Descrever a rotina diária em ordem",
+        "vocabulario": [
+          {
+            "en": "wake up",
+            "pt": "acordar"
+          },
+          {
+            "en": "get up",
+            "pt": "levantar"
+          },
+          {
+            "en": "shower",
+            "pt": "banho"
+          },
+          {
+            "en": "teeth",
+            "pt": "dentes"
+          },
+          {
+            "en": "dressed",
+            "pt": "vestido"
+          },
+          {
+            "en": "evening",
+            "pt": "noite"
+          },
+          {
+            "en": "sleep",
+            "pt": "dormir"
+          },
+          {
+            "en": "alarm clock",
+            "pt": "despertador"
+          },
+          {
+            "en": "usually",
+            "pt": "geralmente"
+          },
+          {
+            "en": "always",
+            "pt": "sempre"
+          },
+          {
+            "en": "never",
+            "pt": "nunca"
+          },
+          {
+            "en": "routine",
+            "pt": "rotina"
+          }
+        ],
+        "topicos_conversa": [
+          "Contar como é sua manhã",
+          "Falar de horários de acordar e dormir",
+          "Usar usually/always/never"
+        ],
+        "frases_modelo": [
+          "I usually wake up at six.",
+          "I never sleep late.",
+          "Every evening I read a book."
+        ]
+      },
+      {
+        "id": "A2-U2",
+        "titulo": "O passado simples",
+        "can_do": "Contar o que fez ontem e na semana passada",
+        "vocabulario": [
+          {
+            "en": "yesterday",
+            "pt": "ontem"
+          },
+          {
+            "en": "last week",
+            "pt": "semana passada"
+          },
+          {
+            "en": "went",
+            "pt": "foi"
+          },
+          {
+            "en": "bought",
+            "pt": "comprou"
+          },
+          {
+            "en": "saw",
+            "pt": "viu"
+          },
+          {
+            "en": "ate",
+            "pt": "comeu"
+          },
+          {
+            "en": "drank",
+            "pt": "bebeu"
+          },
+          {
+            "en": "visited",
+            "pt": "visitou"
+          },
+          {
+            "en": "watched",
+            "pt": "assistiu"
+          },
+          {
+            "en": "played",
+            "pt": "brincou"
+          },
+          {
+            "en": "traveled",
+            "pt": "viajou"
+          },
+          {
+            "en": "forgot",
+            "pt": "esqueceu"
+          }
+        ],
+        "topicos_conversa": [
+          "Contar o fim de semana",
+          "Dizer o que comprou e viu",
+          "Falar de uma viagem curta"
+        ],
+        "frases_modelo": [
+          "Yesterday I went to the beach.",
+          "Last week I bought a new phone.",
+          "I forgot my keys at home."
+        ]
+      },
+      {
+        "id": "A2-U3",
+        "titulo": "Compras e preços",
+        "can_do": "Comprar, perguntar preço e pagar",
+        "vocabulario": [
+          {
+            "en": "price",
+            "pt": "preço"
+          },
+          {
+            "en": "cheap",
+            "pt": "barato"
+          },
+          {
+            "en": "expensive",
+            "pt": "caro"
+          },
+          {
+            "en": "size",
+            "pt": "tamanho"
+          },
+          {
+            "en": "buy",
+            "pt": "comprar"
+          },
+          {
+            "en": "sell",
+            "pt": "vender"
+          },
+          {
+            "en": "money",
+            "pt": "dinheiro"
+          },
+          {
+            "en": "change",
+            "pt": "troco"
+          },
+          {
+            "en": "receipt",
+            "pt": "recibo"
+          },
+          {
+            "en": "discount",
+            "pt": "desconto"
+          },
+          {
+            "en": "store",
+            "pt": "loja"
+          },
+          {
+            "en": "pay",
+            "pt": "pagar"
+          }
+        ],
+        "topicos_conversa": [
+          "Perguntar o preço de um produto",
+          "Experimentar um tamanho",
+          "Pedir desconto e o recibo"
+        ],
+        "frases_modelo": [
+          "How much is this?",
+          "It is too expensive.",
+          "Can I pay by card?"
+        ]
+      },
+      {
+        "id": "A2-U4",
+        "titulo": "Natureza e estações",
+        "can_do": "Falar do clima, das estações e da natureza",
+        "vocabulario": [
+          {
+            "en": "sunny",
+            "pt": "ensolarado"
+          },
+          {
+            "en": "cloudy",
+            "pt": "nublado"
+          },
+          {
+            "en": "windy",
+            "pt": "ventoso"
+          },
+          {
+            "en": "snow",
+            "pt": "neve"
+          },
+          {
+            "en": "river",
+            "pt": "rio"
+          },
+          {
+            "en": "mountain",
+            "pt": "montanha"
+          },
+          {
+            "en": "tree",
+            "pt": "árvore"
+          },
+          {
+            "en": "flower",
+            "pt": "flor"
+          },
+          {
+            "en": "animal",
+            "pt": "animal"
+          },
+          {
+            "en": "garden",
+            "pt": "jardim"
+          },
+          {
+            "en": "season",
+            "pt": "estação"
+          },
+          {
+            "en": "spring",
+            "pt": "primavera"
+          }
+        ],
+        "topicos_conversa": [
+          "Descrever o tempo de hoje",
+          "Falar de uma caminhada no campo",
+          "Comparar estações do ano"
+        ],
+        "frases_modelo": [
+          "Today is cloudy and windy.",
+          "We saw a river near the mountain.",
+          "Spring is my favorite season."
+        ]
+      },
+      {
+        "id": "A2-U5",
+        "titulo": "Profissões e lugares da cidade",
+        "can_do": "Falar de profissões e lugares conhecidos",
+        "vocabulario": [
+          {
+            "en": "engineer",
+            "pt": "engenheiro"
+          },
+          {
+            "en": "farmer",
+            "pt": "agricultor"
+          },
+          {
+            "en": "artist",
+            "pt": "artista"
+          },
+          {
+            "en": "driver",
+            "pt": "motorista"
+          },
+          {
+            "en": "library",
+            "pt": "biblioteca"
+          },
+          {
+            "en": "museum",
+            "pt": "museu"
+          },
+          {
+            "en": "park",
+            "pt": "parque"
+          },
+          {
+            "en": "restaurant",
+            "pt": "restaurante"
+          },
+          {
+            "en": "market",
+            "pt": "mercado"
+          },
+          {
+            "en": "cinema",
+            "pt": "cinema"
+          },
+          {
+            "en": "office",
+            "pt": "escritório"
+          },
+          {
+            "en": "station",
+            "pt": "estação"
+          }
+        ],
+        "topicos_conversa": [
+          "Dizer o que cada pessoa faz",
+          "Sugerir um passeio no parque ou museu",
+          "Combinar de ir ao cinema"
+        ],
+        "frases_modelo": [
+          "My brother is an engineer.",
+          "Let's go to the museum on Sunday.",
+          "She works in a restaurant."
+        ]
+      },
+      {
+        "id": "A2-U6",
+        "titulo": "Hábitos saudáveis",
+        "can_do": "Falar de exercício, alimentação e bem-estar",
+        "vocabulario": [
+          {
+            "en": "healthy",
+            "pt": "saudável"
+          },
+          {
+            "en": "exercise",
+            "pt": "exercício"
+          },
+          {
+            "en": "dentist",
+            "pt": "dentista"
+          },
+          {
+            "en": "fever",
+            "pt": "febre"
+          },
+          {
+            "en": "headache",
+            "pt": "dor de cabeça"
+          },
+          {
+            "en": "stomach",
+            "pt": "estômago"
+          },
+          {
+            "en": "rest",
+            "pt": "descanso"
+          },
+          {
+            "en": "diet",
+            "pt": "dieta"
+          },
+          {
+            "en": "walk",
+            "pt": "caminhar"
+          },
+          {
+            "en": "run",
+            "pt": "correr"
+          },
+          {
+            "en": "swim",
+            "pt": "nadar"
+          },
+          {
+            "en": "strong",
+            "pt": "forte"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar de uma rotina de exercícios",
+          "Dizer que está com dor de cabeça",
+          "Planejar uma caminhada"
+        ],
+        "frases_modelo": [
+          "I walk every morning.",
+          "He has a headache today.",
+          "Swimming is good exercise."
+        ]
+      },
+      {
+        "id": "A2-U7",
+        "titulo": "Internet e mensagens",
+        "can_do": "Falar de celular, internet e redes sociais",
+        "vocabulario": [
+          {
+            "en": "internet",
+            "pt": "internet"
+          },
+          {
+            "en": "message",
+            "pt": "mensagem"
+          },
+          {
+            "en": "photo",
+            "pt": "foto"
+          },
+          {
+            "en": "video",
+            "pt": "vídeo"
+          },
+          {
+            "en": "call",
+            "pt": "ligar"
+          },
+          {
+            "en": "app",
+            "pt": "aplicativo"
+          },
+          {
+            "en": "password",
+            "pt": "senha"
+          },
+          {
+            "en": "online",
+            "pt": "online"
+          },
+          {
+            "en": "news",
+            "pt": "notícia"
+          },
+          {
+            "en": "email",
+            "pt": "e-mail"
+          },
+          {
+            "en": "screen",
+            "pt": "tela"
+          },
+          {
+            "en": "download",
+            "pt": "baixar"
+          }
+        ],
+        "topicos_conversa": [
+          "Enviar uma mensagem curta",
+          "Falar de uma foto ou vídeo",
+          "Pedir ajuda com um aplicativo"
+        ],
+        "frases_modelo": [
+          "Send me a message.",
+          "I downloaded a new app.",
+          "Call me when you are online."
+        ]
+      },
+      {
+        "id": "A2-U8",
+        "titulo": "Planos e futuro com will",
+        "can_do": "Falar de planos próximos e promessas",
+        "vocabulario": [
+          {
+            "en": "future",
+            "pt": "futuro"
+          },
+          {
+            "en": "plan",
+            "pt": "plano"
+          },
+          {
+            "en": "hope",
+            "pt": "esperar"
+          },
+          {
+            "en": "schedule",
+            "pt": "agenda"
+          },
+          {
+            "en": "appointment",
+            "pt": "compromisso"
+          },
+          {
+            "en": "maybe",
+            "pt": "talvez"
+          },
+          {
+            "en": "soon",
+            "pt": "em breve"
+          },
+          {
+            "en": "next week",
+            "pt": "próxima semana"
+          },
+          {
+            "en": "holiday",
+            "pt": "feriado"
+          },
+          {
+            "en": "visit",
+            "pt": "visitar"
+          },
+          {
+            "en": "promise",
+            "pt": "promessa"
+          },
+          {
+            "en": "trip",
+            "pt": "viagem"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar de planos para a próxima semana",
+          "Marcar um compromisso",
+          "Prometer visitar um amigo"
+        ],
+        "frases_modelo": [
+          "I will visit my friend next week.",
+          "Maybe we will travel soon.",
+          "I hope to see you tomorrow."
+        ]
+      }
+    ],
+    "B1": [
+      {
+        "id": "B1-U1",
+        "titulo": "Viagens e experiências",
+        "can_do": "Narrar viagens passadas e planejar a próxima",
+        "vocabulario": [
+          {
+            "en": "journey",
+            "pt": "jornada"
+          },
+          {
+            "en": "luggage",
+            "pt": "bagagem"
+          },
+          {
+            "en": "passport",
+            "pt": "passaporte"
+          },
+          {
+            "en": "abroad",
+            "pt": "no exterior"
+          },
+          {
+            "en": "sightseeing",
+            "pt": "turismo"
+          },
+          {
+            "en": "souvenir",
+            "pt": "lembrança"
+          },
+          {
+            "en": "reservation",
+            "pt": "reserva"
+          },
+          {
+            "en": "departure",
+            "pt": "partida"
+          }
+        ],
+        "topicos_conversa": [
+          "Contar uma viagem inesquecível",
+          "Planejar hospedagem e passeios"
+        ],
+        "frases_modelo": [
+          "Last year I traveled abroad.",
+          "I forgot my passport at home."
+        ]
+      },
+      {
+        "id": "B1-U2",
+        "titulo": "Trabalho e carreira",
+        "can_do": "Falar de experiências de trabalho e planos de carreira",
+        "vocabulario": [
+          {
+            "en": "meeting",
+            "pt": "reunião"
+          },
+          {
+            "en": "deadline",
+            "pt": "prazo"
+          },
+          {
+            "en": "experience",
+            "pt": "experiência"
+          },
+          {
+            "en": "skill",
+            "pt": "habilidade"
+          },
+          {
+            "en": "salary",
+            "pt": "salário"
+          },
+          {
+            "en": "boss",
+            "pt": "chefe"
+          },
+          {
+            "en": "colleague",
+            "pt": "colega"
+          },
+          {
+            "en": "interview",
+            "pt": "entrevista"
+          }
+        ],
+        "topicos_conversa": [
+          "Descrever seu trabalho atual",
+          "Preparar-se para uma entrevista"
+        ],
+        "frases_modelo": [
+          "I have ten years of experience.",
+          "The deadline is tomorrow."
+        ]
+      },
+      {
+        "id": "B1-U3",
+        "titulo": "Meio ambiente",
+        "can_do": "Discutir hábitos que protegem o ambiente",
+        "vocabulario": [
+          {
+            "en": "pollution",
+            "pt": "poluição"
+          },
+          {
+            "en": "recycle",
+            "pt": "reciclar"
+          },
+          {
+            "en": "energy",
+            "pt": "energia"
+          },
+          {
+            "en": "waste",
+            "pt": "lixo"
+          },
+          {
+            "en": "protect",
+            "pt": "proteger"
+          },
+          {
+            "en": "nature",
+            "pt": "natureza"
+          },
+          {
+            "en": "climate",
+            "pt": "clima"
+          },
+          {
+            "en": "resource",
+            "pt": "recurso"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar de reciclagem no bairro",
+          "Defender economia de energia"
+        ],
+        "frases_modelo": [
+          "We should recycle more.",
+          "Pollution is a serious problem."
+        ]
+      },
+      {
+        "id": "B1-U4",
+        "titulo": "Saúde e bem-estar",
+        "can_do": "Falar de estresse, sono e equilíbrio",
+        "vocabulario": [
+          {
+            "en": "anxiety",
+            "pt": "ansiedade"
+          },
+          {
+            "en": "stress",
+            "pt": "estresse"
+          },
+          {
+            "en": "relax",
+            "pt": "relaxar"
+          },
+          {
+            "en": "habit",
+            "pt": "hábito"
+          },
+          {
+            "en": "balance",
+            "pt": "equilíbrio"
+          },
+          {
+            "en": "mood",
+            "pt": "humor"
+          },
+          {
+            "en": "support",
+            "pt": "apoio"
+          },
+          {
+            "en": "healthy",
+            "pt": "saudável"
+          }
+        ],
+        "topicos_conversa": [
+          "Descrever uma semana estressante",
+          "Sugerir formas de relaxar"
+        ],
+        "frases_modelo": [
+          "Stress affects my sleep.",
+          "I try to relax every weekend."
+        ]
+      },
+      {
+        "id": "B1-U5",
+        "titulo": "Tecnologia e futuro",
+        "can_do": "Falar de aparelhos e do futuro digital",
+        "vocabulario": [
+          {
+            "en": "device",
+            "pt": "aparelho"
+          },
+          {
+            "en": "automatic",
+            "pt": "automático"
+          },
+          {
+            "en": "robot",
+            "pt": "robô"
+          },
+          {
+            "en": "software",
+            "pt": "software"
+          },
+          {
+            "en": "data",
+            "pt": "dados"
+          },
+          {
+            "en": "privacy",
+            "pt": "privacidade"
+          },
+          {
+            "en": "screen",
+            "pt": "tela"
+          },
+          {
+            "en": "online",
+            "pt": "online"
+          }
+        ],
+        "topicos_conversa": [
+          "Comparar aparelhos antigos e novos",
+          "Falar de privacidade na internet"
+        ],
+        "frases_modelo": [
+          "Robots will help in factories.",
+          "Your data is not private online."
+        ]
+      },
+      {
+        "id": "B1-U6",
+        "titulo": "Cultura e tradições",
+        "can_do": "Falar de costumes e tradições do seu país",
+        "vocabulario": [
+          {
+            "en": "custom",
+            "pt": "costume"
+          },
+          {
+            "en": "tradition",
+            "pt": "tradição"
+          },
+          {
+            "en": "festival",
+            "pt": "festival"
+          },
+          {
+            "en": "celebrate",
+            "pt": "celebrar"
+          },
+          {
+            "en": "language",
+            "pt": "língua"
+          },
+          {
+            "en": "accent",
+            "pt": "sotaque"
+          },
+          {
+            "en": "typical",
+            "pt": "típico"
+          },
+          {
+            "en": "foreign",
+            "pt": "estrangeiro"
+          }
+        ],
+        "topicos_conversa": [
+          "Descrever um festival brasileiro",
+          "Comparar costumes de países"
+        ],
+        "frases_modelo": [
+          "Carnival is a typical Brazilian festival.",
+          "His accent is difficult to understand."
+        ]
+      }
+    ],
+    "B2": [
+      {
+        "id": "B2-U1",
+        "titulo": "Opiniões e argumentos",
+        "can_do": "Defender uma opinião com conectores",
+        "vocabulario": [
+          {
+            "en": "argument",
+            "pt": "argumento"
+          },
+          {
+            "en": "evidence",
+            "pt": "evidência"
+          },
+          {
+            "en": "claim",
+            "pt": "afirmação"
+          },
+          {
+            "en": "agree",
+            "pt": "concordar"
+          },
+          {
+            "en": "disagree",
+            "pt": "discordar"
+          },
+          {
+            "en": "furthermore",
+            "pt": "além disso"
+          },
+          {
+            "en": "however",
+            "pt": "no entanto"
+          },
+          {
+            "en": "therefore",
+            "pt": "portanto"
+          }
+        ],
+        "topicos_conversa": [
+          "Debater um tema atual",
+          "Apresentar evidências a favor e contra"
+        ],
+        "frases_modelo": [
+          "However, the evidence is weak.",
+          "Therefore, I disagree with his claim."
+        ]
+      },
+      {
+        "id": "B2-U2",
+        "titulo": "Negócios e economia",
+        "can_do": "Falar de empresas, lucro e oportunidades",
+        "vocabulario": [
+          {
+            "en": "profit",
+            "pt": "lucro"
+          },
+          {
+            "en": "investment",
+            "pt": "investimento"
+          },
+          {
+            "en": "growth",
+            "pt": "crescimento"
+          },
+          {
+            "en": "compete",
+            "pt": "competir"
+          },
+          {
+            "en": "customer",
+            "pt": "cliente"
+          },
+          {
+            "en": "quality",
+            "pt": "qualidade"
+          },
+          {
+            "en": "opportunity",
+            "pt": "oportunidade"
+          },
+          {
+            "en": "business",
+            "pt": "negócios"
+          }
+        ],
+        "topicos_conversa": [
+          "Descrever uma empresa de sucesso",
+          "Falar de uma oportunidade de investimento"
+        ],
+        "frases_modelo": [
+          "Good quality increases profit.",
+          "They compete for new customers."
+        ]
+      },
+      {
+        "id": "B2-U3",
+        "titulo": "Ciência e descobertas",
+        "can_do": "Falar de pesquisas e resultados científicos",
+        "vocabulario": [
+          {
+            "en": "research",
+            "pt": "pesquisa"
+          },
+          {
+            "en": "experiment",
+            "pt": "experimento"
+          },
+          {
+            "en": "theory",
+            "pt": "teoria"
+          },
+          {
+            "en": "result",
+            "pt": "resultado"
+          },
+          {
+            "en": "discovery",
+            "pt": "descoberta"
+          },
+          {
+            "en": "scientist",
+            "pt": "cientista"
+          },
+          {
+            "en": "measure",
+            "pt": "medir"
+          },
+          {
+            "en": "universe",
+            "pt": "universo"
+          }
+        ],
+        "topicos_conversa": [
+          "Explicar um experimento simples",
+          "Falar de uma descoberta recente"
+        ],
+        "frases_modelo": [
+          "The results confirm the theory.",
+          "Scientists measured the distance."
+        ]
+      },
+      {
+        "id": "B2-U4",
+        "titulo": "Sociedade e direitos",
+        "can_do": "Discutir governo, leis e igualdade",
+        "vocabulario": [
+          {
+            "en": "society",
+            "pt": "sociedade"
+          },
+          {
+            "en": "government",
+            "pt": "governo"
+          },
+          {
+            "en": "law",
+            "pt": "lei"
+          },
+          {
+            "en": "freedom",
+            "pt": "liberdade"
+          },
+          {
+            "en": "equality",
+            "pt": "igualdade"
+          },
+          {
+            "en": "poverty",
+            "pt": "pobreza"
+          },
+          {
+            "en": "education",
+            "pt": "educação"
+          },
+          {
+            "en": "community",
+            "pt": "comunidade"
+          }
+        ],
+        "topicos_conversa": [
+          "Falar do papel da educação",
+          "Defender direitos da comunidade"
+        ],
+        "frases_modelo": [
+          "Education reduces poverty.",
+          "The law protects freedom of speech."
+        ]
+      },
+      {
+        "id": "B2-U5",
+        "titulo": "Arte e mídia",
+        "can_do": "Falar de livros, filmes e notícias com opinião",
+        "vocabulario": [
+          {
+            "en": "article",
+            "pt": "artigo"
+          },
+          {
+            "en": "headline",
+            "pt": "manchete"
+          },
+          {
+            "en": "critic",
+            "pt": "crítico"
+          },
+          {
+            "en": "novel",
+            "pt": "romance"
+          },
+          {
+            "en": "painting",
+            "pt": "pintura"
+          },
+          {
+            "en": "performance",
+            "pt": "apresentação"
+          },
+          {
+            "en": "audience",
+            "pt": "público"
+          },
+          {
+            "en": "creative",
+            "pt": "criativo"
+          }
+        ],
+        "topicos_conversa": [
+          "Comentar uma manchete de jornal",
+          "Recomendar um romance ou filme"
+        ],
+        "frases_modelo": [
+          "The critic loved the novel.",
+          "The audience was very creative."
+        ]
+      },
+      {
+        "id": "B2-U6",
+        "titulo": "Viagens complexas",
+        "can_do": "Planejar viagens longas com imprevistos",
+        "vocabulario": [
+          {
+            "en": "adventure",
+            "pt": "aventura"
+          },
+          {
+            "en": "destination",
+            "pt": "destino"
+          },
+          {
+            "en": "accommodation",
+            "pt": "acomodação"
+          },
+          {
+            "en": "itinerary",
+            "pt": "itinerário"
+          },
+          {
+            "en": "backpack",
+            "pt": "mochila"
+          },
+          {
+            "en": "overseas",
+            "pt": "ultramar"
+          },
+          {
+            "en": "delay",
+            "pt": "atraso"
+          },
+          {
+            "en": "border",
+            "pt": "fronteira"
+          }
+        ],
+        "topicos_conversa": [
+          "Montar um itinerário no exterior",
+          "Contar um atraso de viagem"
+        ],
+        "frases_modelo": [
+          "Our flight had a long delay.",
+          "The destination was overseas."
+        ]
+      }
+    ],
+    "C1": [
+      {
+        "id": "C1-U1",
+        "titulo": "Argumentação formal",
+        "can_do": "Sustentar teses com conectores formais",
+        "vocabulario": [
+          {
+            "en": "nevertheless",
+            "pt": "no entanto"
+          },
+          {
+            "en": "moreover",
+            "pt": "além disso"
+          },
+          {
+            "en": "consequently",
+            "pt": "consequentemente"
+          },
+          {
+            "en": "hypothesis",
+            "pt": "hipótese"
+          },
+          {
+            "en": "perspective",
+            "pt": "perspectiva"
+          },
+          {
+            "en": "whereas",
+            "pt": "enquanto"
+          },
+          {
+            "en": "roughly",
+            "pt": "aproximadamente"
+          },
+          {
+            "en": "bias",
+            "pt": "viés"
+          }
+        ],
+        "topicos_conversa": [
+          "Apresentar uma tese acadêmica",
+          "Contrapor perspectivas diferentes"
+        ],
+        "frases_modelo": [
+          "Nevertheless, the hypothesis remains valid.",
+          "Whereas others disagree, I remain neutral."
+        ]
+      },
+      {
+        "id": "C1-U2",
+        "titulo": "Economia global",
+        "can_do": "Analisar inflação, comércio e produtividade",
+        "vocabulario": [
+          {
+            "en": "economy",
+            "pt": "economia"
+          },
+          {
+            "en": "inflation",
+            "pt": "inflação"
+          },
+          {
+            "en": "trade",
+            "pt": "comércio"
+          },
+          {
+            "en": "industry",
+            "pt": "indústria"
+          },
+          {
+            "en": "productivity",
+            "pt": "produtividade"
+          },
+          {
+            "en": "wage",
+            "pt": "salário"
+          },
+          {
+            "en": "revenue",
+            "pt": "receita"
+          },
+          {
+            "en": "stability",
+            "pt": "estabilidade"
+          }
+        ],
+        "topicos_conversa": [
+          "Comentar notícias econômicas",
+          "Explicar o efeito da inflação"
+        ],
+        "frases_modelo": [
+          "Inflation reduced stability of wages.",
+          "Trade increased revenue significantly."
+        ]
+      },
+      {
+        "id": "C1-U3",
+        "titulo": "Ambiente e políticas públicas",
+        "can_do": "Parecer sobre políticas ambientais",
+        "vocabulario": [
+          {
+            "en": "sustainable",
+            "pt": "sustentável"
+          },
+          {
+            "en": "emission",
+            "pt": "emissão"
+          },
+          {
+            "en": "policy",
+            "pt": "política"
+          },
+          {
+            "en": "regulation",
+            "pt": "regulamentação"
+          },
+          {
+            "en": "impact",
+            "pt": "impacto"
+          },
+          {
+            "en": "environment",
+            "pt": "meio ambiente"
+          },
+          {
+            "en": "challenge",
+            "pt": "desafio"
+          },
+          {
+            "en": "resource",
+            "pt": "recurso"
+          }
+        ],
+        "topicos_conversa": [
+          "Discutir uma política ambiental",
+          "Avaliar o impacto de emissões"
+        ],
+        "frases_modelo": [
+          "A sustainable policy reduces emissions.",
+          "The impact is a serious challenge."
+        ]
+      },
+      {
+        "id": "C1-U4",
+        "titulo": "Discurso acadêmico",
+        "can_do": "Falar de métodos, dados e conclusões",
+        "vocabulario": [
+          {
+            "en": "academic",
+            "pt": "acadêmico"
+          },
+          {
+            "en": "analysis",
+            "pt": "análise"
+          },
+          {
+            "en": "concept",
+            "pt": "conceito"
+          },
+          {
+            "en": "phenomenon",
+            "pt": "fenômeno"
+          },
+          {
+            "en": "methodology",
+            "pt": "metodologia"
+          },
+          {
+            "en": "conclusion",
+            "pt": "conclusão"
+          },
+          {
+            "en": "approach",
+            "pt": "abordagem"
+          },
+          {
+            "en": "evidence",
+            "pt": "evidência"
+          }
+        ],
+        "topicos_conversa": [
+          "Descrever a metodologia de um estudo",
+          "Apresentar a conclusão de uma análise"
+        ],
+        "frases_modelo": [
+          "The methodology supports this approach.",
+          "The analysis leads to a clear conclusion."
+        ]
+      },
+      {
+        "id": "C1-U5",
+        "titulo": "Relações internacionais",
+        "can_do": "Falar de diplomacia, conflitos e tratados",
+        "vocabulario": [
+          {
+            "en": "diplomacy",
+            "pt": "diplomacia"
+          },
+          {
+            "en": "conflict",
+            "pt": "conflito"
+          },
+          {
+            "en": "treaty",
+            "pt": "tratado"
+          },
+          {
+            "en": "summit",
+            "pt": "cúpula"
+          },
+          {
+            "en": "migration",
+            "pt": "migração"
+          },
+          {
+            "en": "refugee",
+            "pt": "refugiado"
+          },
+          {
+            "en": "aid",
+            "pt": "ajuda"
+          },
+          {
+            "en": "negotiation",
+            "pt": "negociação"
+          }
+        ],
+        "topicos_conversa": [
+          "Comentar uma cúpula internacional",
+          "Descrever uma negociação de paz"
+        ],
+        "frases_modelo": [
+          "The treaty ended the conflict.",
+          "Negotiation is better than war."
+        ]
+      },
+      {
+        "id": "C1-U6",
+        "titulo": "Linguagem e cultura",
+        "can_do": "Discutir nuance, metáfora e identidade",
+        "vocabulario": [
+          {
+            "en": "nuance",
+            "pt": "nuance"
+          },
+          {
+            "en": "idiom",
+            "pt": "expressão idiomática"
+          },
+          {
+            "en": "metaphor",
+            "pt": "metáfora"
+          },
+          {
+            "en": "narrative",
+            "pt": "narrativa"
+          },
+          {
+            "en": "heritage",
+            "pt": "patrimônio"
+          },
+          {
+            "en": "identity",
+            "pt": "identidade"
+          },
+          {
+            "en": "perception",
+            "pt": "percepção"
+          },
+          {
+            "en": "fluency",
+            "pt": "fluência"
+          }
+        ],
+        "topicos_conversa": [
+          "Analisar uma metáfora em um texto",
+          "Falar de identidade e patrimônio"
+        ],
+        "frases_modelo": [
+          "The metaphor shapes our perception.",
+          "Fluency requires daily practice."
+        ]
+      }
+    ]
+  }
+}

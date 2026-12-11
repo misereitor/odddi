@@ -1,0 +1,672 @@
+"""Banco local: SQLite via sqlite3 da stdlib.
+
+Escolha registrada (Todo 3): sqlite3 stdlib em vez de SQLAlchemy — nao
+infla a imagem com ORM/dependencias e basta p/ SQLite em arquivo unico
+na LAN. Migrations versionadas via PRAGMA user_version:
+  v1 (Todo 3): users + sessions (auth, token opaco)
+  v2 (Todo 5 inicial, SUBSTITUIDA): conversations/corrections/vocab_items
+  v3 (Todo 5 plano-exato): learning_sessions/messages/vocab/attempts
+  v4 (Todo 4): user_learning (nivel CEFR + meta diaria do aluno)
+
+COLLISOES resolvidas (plano l.140 x Todo 3):
+- A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
+  chama-se `learning_sessions`. Os paths de API continuam /api/sessions.
+- Os helpers do plano tambem colidem em nome com os de auth neste
+  modulo: create_session/get_session. create_session(token_hash,
+  user_id, expira_em) e get_session(token_hash) sao de AUTH (Todo 3,
+  chamados por app/auth.py, que nao muda neste todo); create_session
+  (user_id, titulo) e get_session(user_id, session_id) sao da
+  LEARNING (Todo 5, importados pelo Todo 4). As funcoes publicas fazem
+  dispatch por aridade/tipo (ver abaixo) — assinaturas antigas e novas
+  continuam funcionando nas duas formas.
+
+Fase dev: bancos existentes sao residuo de QA descartavel (testes usam
+DB temporario); a migracao v2->v3 DROPa as tabelas v2 se presentes.
+users/sessions (auth) nunca sao tocados por nenhuma migracao.
+
+Path vem da env DB_PATH (default /data/db/app.db, volume dados_db do
+compose montado em /data/db). Todas as queries sao parametrizadas.
+
+Isolamento: toda query de tabela com dono filtra por user_id obtido da
+sessao (get_current_user em app/auth.py), nunca de payload do cliente.
+Anti-enumeracao: recurso de outro usuario -> router responde 404.
+"""
+
+import json
+import os
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+SCHEMA_USER_VERSION = 4
+
+
+def db_path() -> str:
+    return os.environ.get("DB_PATH", "/data/db/app.db")
+
+
+def get_connection() -> sqlite3.Connection:
+    path = db_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def utcnow_iso() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def is_expired(expira_em: str) -> bool:
+    try:
+        exp = datetime.fromisoformat(expira_em)
+    except (TypeError, ValueError):
+        return True
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return exp <= datetime.now(timezone.utc)
+
+
+def _parse_iso(value) -> datetime:
+    if isinstance(value, datetime):
+        dt = value
+    else:
+        dt = datetime.fromisoformat(value)
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt
+
+
+def _now_arg(now=None) -> datetime:
+    return _parse_iso(now) if now is not None else datetime.now(timezone.utc)
+
+
+_V3_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS learning_sessions (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        titulo TEXT,
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS messages (
+        id INTEGER PRIMARY KEY,
+        session_id INTEGER NOT NULL REFERENCES learning_sessions(id) ON DELETE CASCADE,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        role TEXT NOT NULL CHECK (role IN ('user', 'assistant')),
+        text_en TEXT NOT NULL,
+        text_pt_explicacao TEXT,
+        correction_json TEXT,
+        criado_em TEXT NOT NULL
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS vocab (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        en TEXT NOT NULL COLLATE NOCASE,
+        pt TEXT,
+        example_en TEXT,
+        ease REAL NOT NULL DEFAULT 2.5,
+        repetitions INTEGER NOT NULL DEFAULT 0,
+        interval_days INTEGER NOT NULL DEFAULT 0,
+        due_at TEXT NOT NULL,
+        created_at TEXT NOT NULL,
+        UNIQUE (user_id, en)
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS attempts (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        unit_id TEXT NOT NULL,
+        acertos INTEGER NOT NULL,
+        total INTEGER NOT NULL,
+        criado_em TEXT NOT NULL
+    )
+    """,
+]
+
+_V3_INDEXES_DDL = [
+    "CREATE INDEX IF NOT EXISTS idx_learning_sessions_user_atualizado"
+    " ON learning_sessions (user_id, atualizado_em DESC)",
+    "CREATE INDEX IF NOT EXISTS idx_messages_user_session"
+    " ON messages (user_id, session_id)",
+    "CREATE INDEX IF NOT EXISTS idx_messages_session"
+    " ON messages (session_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_vocab_user_due ON vocab (user_id, due_at)",
+    "CREATE INDEX IF NOT EXISTS idx_attempts_user_unit"
+    " ON attempts (user_id, unit_id)",
+]
+
+# Ordem filho->pai p/ FK ON: corrections referencia messages (v2),
+# messages referencia conversations (v2).
+# Todo 4: perfil de aprendizado por usuario (1 linha por user). Nivel e o
+# resultado do placement (POST /api/learning/placement) ou ajuste manual
+# (PATCH /api/learning/level); sem linha, o tutor usa A1 como default
+# documentado em app/tutor.py (nunca inventa outro nivel).
+_V4_TABLES_DDL = [
+    """
+    CREATE TABLE IF NOT EXISTS user_learning (
+        user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+        nivel TEXT NOT NULL,
+        meta_dia_min INTEGER NOT NULL DEFAULT 15,
+        criado_em TEXT NOT NULL,
+        atualizado_em TEXT NOT NULL
+    )
+    """
+]
+
+_LEARNING_PROFILE_COLS = "user_id, nivel, meta_dia_min, criado_em, atualizado_em"
+
+_V2_TABLES_TO_DROP = ["corrections", "messages", "vocab_items", "conversations"]
+
+
+def init_db() -> None:
+    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (4).
+
+    - v0/v1: cria users/sessions (auth) + tabelas v3 + v4.
+    - v2 (schema inicial do Todo 5, divergente do plano): DROPa as
+      tabelas v2 (conversations/corrections/vocab_items/messages v2)
+      e cria as v3 + v4. Fase dev, sem dados de producao.
+    - v3: cria user_learning (v4) via CREATE IF NOT EXISTS (no-op p/
+      dados v3 existentes; nao apaga nada).
+    - v4: apenas CREATE IF NOT EXISTS (no-op; nao apaga nada).
+    users/sessions (auth) nunca sao alterados.
+    """
+    with get_connection() as conn:
+        current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY,
+                email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                nome TEXT NOT NULL,
+                senha_hash TEXT NOT NULL,
+                criado_em TEXT NOT NULL
+            )
+            """
+        )
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS sessions (
+                token_hash TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                criado_em TEXT NOT NULL,
+                expira_em TEXT NOT NULL
+            )
+            """
+        )
+        if current == 2:
+            for table in _V2_TABLES_TO_DROP:
+                conn.execute(f"DROP TABLE IF EXISTS {table}")
+        for ddl in _V3_TABLES_DDL:
+            conn.execute(ddl)
+        for ddl in _V3_INDEXES_DDL:
+            conn.execute(ddl)
+        for ddl in _V4_TABLES_DDL:
+            conn.execute(ddl)
+        if current <= SCHEMA_USER_VERSION:
+            conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
+
+
+# ---------------------------------------------------------------------------
+# Auth (Todo 3) — assinaturas preservadas; create_session/get_session
+# publicos abaixo fazem dispatch p/ estes privados (forma auth).
+# ---------------------------------------------------------------------------
+
+
+def count_users() -> int:
+    with get_connection() as conn:
+        row = conn.execute("SELECT COUNT(*) AS n FROM users").fetchone()
+        return int(row["n"])
+
+
+def get_user_by_email(email: str):
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT id, email, nome, senha_hash, criado_em FROM users WHERE email = ?",
+            (email,),
+        ).fetchone()
+
+
+def get_user_by_id(user_id: int):
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT id, email, nome, senha_hash, criado_em FROM users WHERE id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def create_user(nome: str, email: str, senha_hash: str) -> int:
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO users (email, nome, senha_hash, criado_em) VALUES (?, ?, ?, ?)",
+            (email, nome, senha_hash, utcnow_iso()),
+        )
+        return int(cur.lastrowid)
+
+
+def _create_auth_session(token_hash: str, user_id: int, expira_em: str) -> None:
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO sessions (token_hash, user_id, criado_em, expira_em)"
+            " VALUES (?, ?, ?, ?)",
+            (token_hash, user_id, utcnow_iso(), expira_em),
+        )
+
+
+def _get_auth_session(token_hash: str):
+    with get_connection() as conn:
+        return conn.execute(
+            "SELECT token_hash, user_id, criado_em, expira_em FROM sessions"
+            " WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()
+
+
+def delete_session(token_hash: str) -> None:
+    with get_connection() as conn:
+        conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
+
+
+def delete_expired_sessions(now_iso: str) -> None:
+    with get_connection() as conn:
+        conn.execute("DELETE FROM sessions WHERE expira_em <= ?", (now_iso,))
+
+
+# ---------------------------------------------------------------------------
+# Todo 5 (plano-exato): aprendizado por usuario.
+# TODA query filtra user_id (da sessao, nunca do payload). O router
+# traduz LookupError/None em 404 (anti-enumeracao, nunca 403).
+# ---------------------------------------------------------------------------
+
+_LEARNING_SESSION_COLS = "id, user_id, titulo, criado_em, atualizado_em"
+_MESSAGE_COLS = (
+    "id, session_id, user_id, role, text_en, text_pt_explicacao,"
+    " correction_json, criado_em"
+)
+_VOCAB_COLS = (
+    "id, user_id, en, pt, example_en, ease, repetitions, interval_days,"
+    " due_at, created_at"
+)
+_ATTEMPT_COLS = "id, user_id, unit_id, acertos, total, criado_em"
+
+
+def _create_learning_session(user_id: int, titulo=None):
+    now = utcnow_iso()
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO learning_sessions (user_id, titulo, criado_em, atualizado_em)"
+            " VALUES (?, ?, ?, ?)",
+            (user_id, titulo, now, now),
+        )
+        return conn.execute(
+            f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+
+
+def _get_learning_session(user_id: int, session_id: int):
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions"
+            " WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        ).fetchone()
+
+
+def create_session(*args, **kwargs):
+    """Dispatch por colisao de nome (ver docstring do modulo).
+
+    Forma AUTH (Todo 3): create_session(token_hash, user_id, expira_em)
+    Forma LEARNING (Todo 5): create_session(user_id, titulo=None)
+    """
+    if "token_hash" in kwargs or "expira_em" in kwargs or len(args) == 3:
+        token_hash = kwargs.get("token_hash", args[0] if len(args) > 0 else None)
+        user_id = kwargs.get("user_id", args[1] if len(args) > 1 else None)
+        expira_em = kwargs.get("expira_em", args[2] if len(args) > 2 else None)
+        return _create_auth_session(token_hash, user_id, expira_em)
+    user_id = kwargs.get("user_id", args[0] if len(args) > 0 else None)
+    titulo = kwargs.get("titulo", args[1] if len(args) > 1 else None)
+    return _create_learning_session(user_id, titulo)
+
+
+def get_session(*args, **kwargs):
+    """Dispatch por colisao de nome (ver docstring do modulo).
+
+    Forma AUTH (Todo 3): get_session(token_hash:str)
+    Forma LEARNING (Todo 5): get_session(user_id, session_id)
+    """
+    if "token_hash" in kwargs or (len(args) == 1 and isinstance(args[0], str)):
+        token_hash = kwargs.get("token_hash", args[0] if args else None)
+        return _get_auth_session(token_hash)
+    user_id = kwargs.get("user_id", args[0] if len(args) > 0 else None)
+    session_id = kwargs.get(
+        "session_id", kwargs.get("id", args[1] if len(args) > 1 else None)
+    )
+    return _get_learning_session(user_id, session_id)
+
+
+def list_sessions(user_id: int):
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions"
+            " WHERE user_id = ? ORDER BY atualizado_em DESC, id DESC",
+            (user_id,),
+        ).fetchall()
+
+
+def add_message(session_id, user_id, role, text_en, correction=None, text_pt_explicacao=None):
+    """Insere mensagem na learning_session do user e toca atualizado_em.
+
+    correction: dict (serializado em correction_json) ou str ja-JSON ou
+    None. LookupError se a sessao nao e do user (router -> 404).
+    """
+    if correction is None or isinstance(correction, str):
+        correction_json = correction
+    else:
+        correction_json = json.dumps(correction, ensure_ascii=False)
+    now = utcnow_iso()
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM learning_sessions WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        ).fetchone()
+        if owned is None:
+            raise LookupError("sessao nao encontrada para este usuario")
+        cur = conn.execute(
+            "INSERT INTO messages (session_id, user_id, role, text_en,"
+            " text_pt_explicacao, correction_json, criado_em)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (session_id, user_id, role, text_en, text_pt_explicacao, correction_json, now),
+        )
+        conn.execute(
+            "UPDATE learning_sessions SET atualizado_em = ?"
+            " WHERE id = ? AND user_id = ?",
+            (now, session_id, user_id),
+        )
+        return conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+
+
+def list_messages(user_id: int, session_id: int):
+    """Mensagens em ordem cronologica. LookupError se sessao nao e do user."""
+    with get_connection() as conn:
+        owned = conn.execute(
+            "SELECT id FROM learning_sessions WHERE id = ? AND user_id = ?",
+            (session_id, user_id),
+        ).fetchone()
+        if owned is None:
+            raise LookupError("sessao nao encontrada para este usuario")
+        return conn.execute(
+            f"SELECT {_MESSAGE_COLS} FROM messages"
+            " WHERE session_id = ? AND user_id = ? ORDER BY id ASC",
+            (session_id, user_id),
+        ).fetchall()
+
+
+def _normalize_en(en: str) -> str:
+    normalized = (en or "").strip().lower()
+    if not normalized:
+        raise ValueError("palavra vazia")
+    return normalized
+
+
+def upsert_vocab(user_id: int, en: str, pt=None, example_en=None, now=None):
+    """Dedup por (user_id, en normalizada minusculas).
+
+    Novo: due_at=now (ja vencido), ease 2.5, repetitions/interval 0.
+    Duplicado: atualiza pt/example_en, NAO reseta o estado SRS.
+    """
+    normalized = _normalize_en(en)
+    now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
+    with get_connection() as conn:
+        conn.execute(
+            "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
+            " repetitions, interval_days, due_at, created_at)"
+            " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)"
+            " ON CONFLICT (user_id, en) DO UPDATE SET"
+            " pt = excluded.pt, example_en = excluded.example_en",
+            (user_id, normalized, pt, example_en, now_iso, now_iso),
+        )
+        return conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? AND en = ?",
+            (user_id, normalized),
+        ).fetchone()
+
+
+def get_due_vocab(user_id: int, limit: int = 20, now=None):
+    now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab"
+            " WHERE user_id = ? AND due_at <= ? ORDER BY due_at ASC, id ASC LIMIT ?",
+            (user_id, now_iso, int(limit)),
+        ).fetchall()
+
+
+def review_vocab(user_id: int, vocab_id: int, grade: int, now=None):
+    """SM-2 simplificado, grade 0..5 (plano l.140). None se nao e do user.
+
+    - grade <= 2 (erro): repetitions=0, interval_days=0, due_at=now
+      (relearn hoje), ease inalterado.
+    - grade == 3 (meio; plano silencioso — escolha documentada):
+      repetitions+=1, interval_days=1, ease=max(1.3, ease-0.2).
+    - grade >= 4 (acerto): repetitions+=1; intervalo pela NOVA
+      repetitions: 1 -> 1d, 2 -> 3d, >=3 -> round(intervalo_anterior
+      * ease) (sequencia 1,3,9.. aprox. via ease); ease =
+      max(1.3, ease + (0.1 se grade==5 senao 0.0)); due_at=now+intervalo.
+    """
+    if not isinstance(grade, int) or isinstance(grade, bool) or not 0 <= grade <= 5:
+        raise ValueError("grade deve ser inteiro entre 0 e 5")
+    now_dt = _now_arg(now)
+    with get_connection() as conn:
+        row = conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE id = ? AND user_id = ?",
+            (vocab_id, user_id),
+        ).fetchone()
+        if row is None:
+            return None
+        ease_old = float(row["ease"])
+        if grade <= 2:
+            repetitions = 0
+            interval_days = 0
+            ease = ease_old
+        elif grade == 3:
+            repetitions = int(row["repetitions"]) + 1
+            interval_days = 1
+            ease = max(1.3, ease_old - 0.2)
+        else:
+            repetitions = int(row["repetitions"]) + 1
+            if repetitions == 1:
+                interval_days = 1
+            elif repetitions == 2:
+                interval_days = 3
+            else:
+                interval_days = round(int(row["interval_days"]) * ease_old)
+            ease = max(1.3, ease_old + (0.1 if grade == 5 else 0.0))
+        due_at = now_dt + timedelta(days=interval_days)
+        conn.execute(
+            "UPDATE vocab SET ease = ?, interval_days = ?, repetitions = ?, due_at = ?"
+            " WHERE id = ? AND user_id = ?",
+            (ease, int(interval_days), int(repetitions), due_at.isoformat(), vocab_id, user_id),
+        )
+        return conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE id = ? AND user_id = ?",
+            (vocab_id, user_id),
+        ).fetchone()
+
+
+def record_attempt(user_id: int, unit_id, acertos: int, total: int):
+    with get_connection() as conn:
+        cur = conn.execute(
+            "INSERT INTO attempts (user_id, unit_id, acertos, total, criado_em)"
+            " VALUES (?, ?, ?, ?, ?)",
+            (user_id, unit_id, int(acertos), int(total), utcnow_iso()),
+        )
+        return conn.execute(
+            f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
+            (cur.lastrowid,),
+        ).fetchone()
+
+
+def get_user_learning(user_id: int):
+    """Linha de user_learning do user (v4) ou None se nunca fez placement
+    nem ajustou o nivel. Leitura tolerante: sem a tabela (banco pre-v4
+    nao migrado) retorna None, como _progress_nivel."""
+    with get_connection() as conn:
+        exists = conn.execute(
+            "SELECT name FROM sqlite_master WHERE type = 'table'"
+            " AND name = 'user_learning'"
+        ).fetchone()
+        if exists is None:
+            return None
+        return conn.execute(
+            f"SELECT {_LEARNING_PROFILE_COLS} FROM user_learning WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def set_user_learning(user_id: int, nivel: str, meta_dia_min=None):
+    """Grava (upsert) nivel/meta do user e devolve a linha atualizada.
+
+    meta_dia_min None: preserva a meta existente (ou o DEFAULT 15 na
+    primeira gravacao). criado_em so na primeira gravacao;
+    atualizado_em sempre toca. Requer init_db() ja rodado (a rota de
+    auth/lifespan garante a tabela v4).
+    """
+    now = utcnow_iso()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT meta_dia_min FROM user_learning WHERE user_id = ?", (user_id,)
+        ).fetchone()
+        meta = meta_dia_min
+        if meta is None:
+            meta = int(existing["meta_dia_min"]) if existing is not None else 15
+        conn.execute(
+            "INSERT INTO user_learning (user_id, nivel, meta_dia_min,"
+            " criado_em, atualizado_em) VALUES (?, ?, ?, ?, ?)"
+            " ON CONFLICT (user_id) DO UPDATE SET"
+            " nivel = excluded.nivel, meta_dia_min = excluded.meta_dia_min,"
+            " atualizado_em = excluded.atualizado_em",
+            (user_id, nivel, int(meta), now, now),
+        )
+        return conn.execute(
+            f"SELECT {_LEARNING_PROFILE_COLS} FROM user_learning WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+
+
+def get_latest_attempts_by_unit(user_id: int):
+    """Ultima attempt (maior id) por unit_id do user: {unit_id: row}.
+
+    Usado pelo Todo 4 (GET /api/learning/path) p/ derivar o status
+    sequencial concluida/em_andamento/bloqueada sem expor as tentativas
+    de outro usuario.
+    """
+    with get_connection() as conn:
+        rows = conn.execute(
+            f"SELECT {_ATTEMPT_COLS} FROM attempts"
+            " WHERE user_id = ? AND id IN"
+            " (SELECT MAX(id) FROM attempts WHERE user_id = ? GROUP BY unit_id)",
+            (user_id, user_id),
+        ).fetchall()
+    return {r["unit_id"]: r for r in rows}
+
+
+def _progress_nivel(conn, user_id: int):
+    """nivel de user_learning (tabela do Todo 4) se existir; senao None."""
+    exists = conn.execute(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'user_learning'"
+    ).fetchone()
+    if exists is None:
+        return None
+    cols = [r["name"] for r in conn.execute("PRAGMA table_info(user_learning)").fetchall()]
+    if "nivel" not in cols or "user_id" not in cols:
+        return None
+    try:
+        row = conn.execute(
+            "SELECT nivel FROM user_learning WHERE user_id = ? ORDER BY rowid DESC LIMIT 1",
+            (user_id,),
+        ).fetchone()
+    except sqlite3.Error:
+        return None
+    return row["nivel"] if row is not None else None
+
+
+def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
+    """Dias consecutivos com >=1 mensagem, ancorado em hoje ou ontem."""
+    rows = conn.execute(
+        "SELECT criado_em FROM messages WHERE user_id = ?", (user_id,)
+    ).fetchall()
+    days = set()
+    for r in rows:
+        try:
+            days.add(_parse_iso(r["criado_em"]).date())
+        except (TypeError, ValueError):
+            continue
+    today = now_dt.date()
+    if today in days:
+        anchor = today
+    elif today - timedelta(days=1) in days:
+        anchor = today - timedelta(days=1)
+    else:
+        return 0
+    streak = 0
+    day = anchor
+    while day in days:
+        streak += 1
+        day -= timedelta(days=1)
+    return streak
+
+
+def get_progress(user_id: int, now=None) -> dict:
+    """Campos do plano: nivel, unidades_concluidas, streak_dias,
+    total_correcoes, vocab_dominio (+ extras total_* p/ UI/testes)."""
+    now_dt = _now_arg(now)
+    now_iso = now_dt.isoformat()
+    with get_connection() as conn:
+
+        def _count(sql, params):
+            return int(conn.execute(sql, params).fetchone()["n"])
+
+        return {
+            "nivel": _progress_nivel(conn, user_id),
+            "unidades_concluidas": _count(
+                "SELECT COUNT(DISTINCT unit_id) AS n FROM attempts"
+                " WHERE user_id = ? AND total > 0 AND acertos >= total",
+                (user_id,),
+            ),
+            "streak_dias": _progress_streak(conn, user_id, now_dt),
+            "total_correcoes": _count(
+                "SELECT COUNT(*) AS n FROM messages"
+                " WHERE user_id = ? AND correction_json IS NOT NULL",
+                (user_id,),
+            ),
+            "vocab_dominio": _count(
+                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ? AND repetitions >= 3",
+                (user_id,),
+            ),
+            "total_sessions": _count(
+                "SELECT COUNT(*) AS n FROM learning_sessions WHERE user_id = ?",
+                (user_id,),
+            ),
+            "total_messages": _count(
+                "SELECT COUNT(*) AS n FROM messages WHERE user_id = ?", (user_id,)
+            ),
+            "vocab_due": _count(
+                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ? AND due_at <= ?",
+                (user_id, now_iso),
+            ),
+            "vocab_total": _count(
+                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ?", (user_id,)
+            ),
+        }
