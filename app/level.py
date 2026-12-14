@@ -363,6 +363,9 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
     ]
     janela_promocao = com_bateria[-LEVEL_MIN_SESSIONS:]
     janela_plateau = com_bateria[-PLATEAU_SESSIONS:]
+    # A confiança é a fração das sessões ELEGÍVEIS (regra 7) que
+    # sustentam a faixa — a accuracy só existe onde há bateria fechada.
+    accuracies_elegiveis = [s["bateria"]["accuracy"] for s in com_bateria]
 
     # A sessão AVALIADA (a que acabou de ser encerrada). Sem sessão
     # explícita (leitura pura), é a mais recente elegível encerrada.
@@ -474,23 +477,11 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
             f"{bateria_avaliada['itens']} itens verificados e sondagem da faixa "
             "seguinte verificada e acertada"
         )
-    elif plateau:
-        # Plateau: a faixa NÃO sobe nem desce — o motor ajusta o
-        # NÍVEL DE APOIO dentro da faixa (regra 8). A recuo por
-        # performance só acontece quando há GANHO (a sessão subiu) ou
-        # ainda não há 3 sessões sem ganho: um aluno estagnado recebe
-        # MAIS APOIO, não uma faixa menor.
-        decisao = "manter"
-        nivel_estimado = nivel_atual
-        confidence = _confidence(accuracies, decisao="manter")
-        partes = list(faltando)
-        partes.append(
-            "sem ganho na feature-alvo "
-            f"«{BAND_FEATURES.get(nivel_atual, 'feature da faixa')}» nas "
-            f"últimas {PLATEAU_SESSIONS} sessões: ajuste de apoio gravado"
-        )
-        reason = f"faixa mantida em {nivel_atual}: " + "; ".join(partes)
     elif cond_recuo and anterior:
+        # RECUO tem precedência sobre o plateau: performance baixa e
+        # sustentada é um sinal de faixa grande demais — o aluno precisa
+        # de MENOS nível (com mais apoio dentro dele), não de mais
+        # apoio na faixa atual.
         decisao = "retroceder"
         nivel_estimado = anterior
         confidence = _confidence(accuracies, decisao="retroceder")
@@ -499,6 +490,20 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
             f"{len(janela_promocao)} sessões elegíveis encerradas com accuracy "
             f"<= {LEVEL_MIN_ACCURACY_DOWN:.2f}"
         )
+    elif plateau:
+        # Plateau: a faixa NÃO sobe nem desce — o motor ajusta o
+        # NÍVEL DE APOIO dentro da faixa (regra 8).
+        decisao = "manter"
+        nivel_estimado = nivel_atual
+        confidence = _confidence(accuracies, decisao="manter")
+        # A mensagem do plateau LEAD (é a ação que o motor tomou).
+        partes = [
+            "sem ganho na feature-alvo "
+            f"«{BAND_FEATURES.get(nivel_atual, 'feature da faixa')}» nas "
+            f"últimas {PLATEAU_SESSIONS} sessões: ajuste de apoio gravado"
+        ]
+        partes.extend(faltando)
+        reason = f"faixa mantida em {nivel_atual}: " + "; ".join(partes)
     else:
         decisao = "manter"
         nivel_estimado = nivel_atual

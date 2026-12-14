@@ -841,6 +841,39 @@ def test_demote_requires_two_sessions(user):
     assert _perfil_leitura(user)["nivel"] == "A2"
 
 
+def test_demote_has_precedence_over_plateau(user):
+    """(4)+(5) o RECUO tem precedência sobre o plateau: 3 sessões com
+    accuracy 0 (sem ganho) recuam a faixa — o aluno precisa de MENOS
+    nível (com mais apoio dentro dele), não de mais apoio na faixa
+    atual."""
+    _perfil(user, nivel="A2", level_source="placement")
+    for indice in range(3):
+        sessao = _sessao(user, T0 + indice * DIA, unit_id="A2-U1")
+        _bateria_com_erro(
+            user, sessao, "A2-U1", T0 + indice * DIA, acertos=0, total=5
+        )
+
+    resultado = level.evaluate_session(user, _ultima_sessao(user), T0 + 3 * DIA)
+
+    assert resultado["decisao"] == "retroceder"
+    assert resultado["nivel"] == "A1"
+    assert _perfil_leitura(user)["nivel"] == "A1"
+
+
+def test_sem_scaffold_means_no_actions(user):
+    """O mapeamento FIXO: `sem_scaffold` = 0 ações (nem apoio no `s3`
+    nem exigência reduzida no `s2`)."""
+    _perfil(user, nivel="A1", level_source="placement", support_level="sem_scaffold")
+    sessao = _sessao(user, T0)
+    _bateria(user, sessao, "A1-U1", T0)
+
+    estimativa = level.estimate_band(user, T0)
+
+    ajuste = estimativa["support_adjustment"]
+    assert ajuste["support_level"] == "sem_scaffold"
+    assert ajuste["acoes"] == []
+
+
 # ===========================================================================
 # (5) Plateau: DUAS ações nomeadas e `support_level` GRAVADO
 # ===========================================================================
@@ -1219,6 +1252,123 @@ def test_estimate_band_never_writes(user):
     assert depois["level_history_json"] == antes["level_history_json"]
     assert depois["support_level"] == antes["support_level"]
     assert depois_sessoes == antes_sessoes == 0
+
+
+def test_estimate_band_returns_the_contracted_keys(user):
+    """`estimate_band` devolve `{nivel, nivel_anterior, confidence,
+    evidence, reason, support_adjustment}`."""
+    _perfil(user, nivel="A1", level_source="placement")
+    sessao = _sessao(user, T0)
+    _bateria(user, sessao, "A1-U1", T0)
+
+    estimativa = level.estimate_band(user, T0)
+
+    for chave in (
+        "nivel",
+        "nivel_anterior",
+        "confidence",
+        "evidence",
+        "reason",
+        "support_adjustment",
+    ):
+        assert chave in estimativa, chave
+    assert isinstance(estimativa["confidence"], float)
+    assert isinstance(estimativa["evidence"], dict)
+    assert isinstance(estimativa["reason"], str) and estimativa["reason"]
+
+
+# ===========================================================================
+# `apply_band_change`: grava a faixa e ACRESCENTA o histórico
+# ===========================================================================
+
+
+def test_apply_band_change_appends_to_history_and_keeps_placement(user):
+    """`apply_band_change` grava `nivel`, `level_source='adaptive'`,
+    `level_confidence`, `level_updated_at`, `level_reason` e ACRECENTA a
+    entrada `{from, to, at, reason, evidence}` no histórico (nunca
+    sobrescreve) — e `placement_taken_at` fica intacto."""
+    _perfil(user, nivel="A1", level_source="placement")
+    carimbo = _perfil_leitura(user)["placement_taken_at"]
+
+    level.apply_band_change(
+        user,
+        "A2",
+        "promoção manual do teste",
+        T0,
+        evidence={"janela": [1, 2]},
+        confidence=0.9,
+    )
+
+    perfil = _perfil_leitura(user)
+    assert perfil["nivel"] == "A2"
+    assert perfil["level_source"] == "adaptive"
+    assert perfil["level_confidence"] == 0.9
+    assert perfil["level_updated_at"] == _iso(T0)
+    assert perfil["level_reason"] == "promoção manual do teste"
+    assert perfil["placement_taken_at"] == carimbo
+
+    historico = _historico(user)
+    assert len(historico) == 1
+    assert historico[0]["from"] == "A1"
+    assert historico[0]["to"] == "A2"
+    assert historico[0]["at"] == _iso(T0)
+    assert historico[0]["reason"] == "promoção manual do teste"
+    assert historico[0]["evidence"] == {"janela": [1, 2]}
+
+
+def test_apply_band_change_appends_without_rewriting_the_first_entry(user):
+    """A segunda chamada ACRESCENTA: a primeira entrada nunca é
+    reescrita."""
+    _perfil(user, nivel="A1", level_source="placement")
+    level.apply_band_change(user, "A2", "primeira", T0)
+    primeira = _historico(user)[0]
+    level.apply_band_change(user, "B1", "segunda", T0 + DIA)
+
+    historico = _historico(user)
+    assert len(historico) == 2
+    assert historico[0] == primeira
+    assert historico[1]["from"] == "A2"
+    assert historico[1]["to"] == "B1"
+
+
+# ===========================================================================
+# Atomicidade: `evaluate_session` com `conn=` do chamador
+# ===========================================================================
+
+
+def test_evaluate_session_with_caller_connection_is_atomic(user):
+    """Com `conn=` do chamador, `evaluate_session` NÃO abre a própria
+    transação (regra 17): o `band_evaluated_at` e a faixa ficam na
+    MESMA transação do chamador."""
+    _perfil(user, nivel="A1", level_source="placement")
+    _retencao_alta(user, prefixo='atom')
+    sessao_antiga = _sessao(user, T0)
+    _bateria(user, sessao_antiga, "A1-U1", T0)
+    sessao_nova = _sessao(user, T0 + DIA)
+    _bateria(user, sessao_nova, "A1-U1", T0 + DIA)
+    _sondagem(user, sessao_nova, "A2-U1", score=1.0, quando=T0 + DIA)
+
+    conn = db.get_connection()
+    conn.isolation_level = None
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+        resultado = level.evaluate_session(user, sessao_nova, T0 + DIA, conn=conn)
+        # Dentro da transação do chamador: nada foi commitado ainda.
+        outra = db.get_connection()
+        try:
+            linha_externa = outra.execute(
+                "SELECT nivel FROM user_learning WHERE user_id = ?", (int(user),)
+            ).fetchone()
+        finally:
+            outra.close()
+        assert linha_externa["nivel"] == "A1"
+        conn.execute("COMMIT")
+    finally:
+        conn.close()
+
+    assert resultado["decisao"] == "promover"
+    assert _perfil_leitura(user)["nivel"] == "A2"
+    assert _sessao_leitura(user, sessao_nova)["band_evaluated_at"] == _iso(T0 + DIA)
 
 
 # ===========================================================================
