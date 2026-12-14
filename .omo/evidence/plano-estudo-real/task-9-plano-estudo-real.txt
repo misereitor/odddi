@@ -1,0 +1,131 @@
+===================================================================
+EVIDÊNCIA DO TODO 9 — API de insights de nível (GET /api/learning/level/insights)
+Worktree: /opt/odddi-wt/plano-estudo-real-wave2 (branch feature/plano-estudo-real-wave2)
+Data: 2026-12-14T23:56:18Z
+Commit deste todo: fada5c34c77c3764549cccc2aac7e751a7436a70  (feat(api): insights de nível e separação de meta vs override manual)
+===================================================================
+
+--- ESCOPO (arquivos deste todo) ---
+ app/learning.py              |  6 +++++-
+ tests/test_level_insights.py | 33 +++++++++++++++++++++++++++++++++
+ 2 files changed, 38 insertions(+), 1 deletion(-)
+
+--- 1) python3 -m pytest -q tests/test_level_insights.py ---
+...................                                                      [100%]
+19 passed in 6.16s
+
+--- 1b) QA scenario happy: -k 'insights or promote' ---
+...................                                                      [100%]
+19 passed in 6.17s
+
+--- 1c) QA scenario failure: -k 'manual_override or meta_only or llm_suggestion' ---
+..                                                                       [100%]
+2 passed, 17 deselected in 0.85s
+
+--- 2) python3 -m pytest -q (suíte completa) ---
+........................................................................ [ 81%]
+........................................................................ [ 91%]
+...........................................................              [100%]
+707 passed in 141.93s (0:02:21)
+
+--- 3) python3 -m pyflakes app/learning.py tests/test_level_insights.py ---
+exit=0
+
+--- 4) MANUAL-QA (script executado DE VERDADE, DB TEMPORÁRIO) ---
+script: .omo/evidence/plano-estudo-real/qa_task9.py
+=== (e) malformed_input: autenticação ===
+[OK  ] (e) sem sessão → 401/403 (nunca 500) — 401
+[OK  ] (e) cookie inválido → 401 (nunca 500) — 401
+[OK  ] (e) login novamente → 200 — 200
+[OK  ] (e) com sessão válida → 200 — 200
+[OK  ] (e) sessão de usuário inexistente → 401 (nunca 500) — 401
+[OK  ] (e) login de volta → 200 — 200
+
+=== (a) aluno com faixa A1 e histórico → 200 com nível/razão/histórico ===
+[OK  ] (a) o predecessor promoveu A1 → A2 — promover
+[OK  ] (a) GET insights → 200 — 200
+      corpo: {"nivel": "A2", "nivel_anterior": "A1", "confidence": 0.0, "level_confidence": 1.0, "reason": "faixa de trabalho promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção a 7 dias 1.00, bateria fechada com 3 itens verificados e sondagem da faixa seguinte verificada e acertada", "source": "adaptive", "support_level": "scaffold_medio", "support_adjustment": {"support_level": "scaffold_medio", "acoes": [{"acao": "aumentar_apoio", "rotulo": "aumentar apoio", "destino": "s3", "efeito": "o item s3 traz a frase-modelo da UNIDADE (o apoio que ensina) antes do enunciado"}],
+[OK  ] (a) nivel == 'A2' — A2
+[OK  ] (a) nivel_anterior == 'A1' — A1
+[OK  ] (a) source == 'adaptive' — adaptive
+[OK  ] (a) reason não vazio — faixa de trabalho promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção a 7 dias 1.00, bateria fechada com 3 itens verificados e sondagem da faixa seguinte verificada e acertada
+[OK  ] (a) history com 1 entrada — [{"at": "2026-12-11T12:00:00+00:00", "evidence": {"bateria_sessao_avaliada": {"accuracy": 1.0, "acertos": 3, "item_ids": ["A1-U1-s1-i1", "A1-U1-s1-i2", "A1-U1-s1-i3"], "itens": 3}, "condicoes": {"bate
+[OK  ] (a) evidence com sessões elegíveis — 2
+[OK  ] (a) evidence com retention_7d e retention_n — {"n": 4, "rate": 1.0}
+
+=== (g) misleading_success_output: a faixa mostrada bate com o banco ===
+[OK  ] (g) user_learning.nivel lido direto == 'A2' — A2
+[OK  ] (g) a resposta mostra a MESMA faixa do banco — resposta=A2 banco=A2
+[OK  ] (g) o histórico do banco tem 1 entrada — [{"at": "2026-12-11T12:00:00+00:00", "evidence": {"bateria_sessao_avaliada": {"accuracy": 1.0, "acertos": 3, "item_ids": ["A1-U1-s1-i1", "A1-U1-s1-i2", "A1-U1-s1-i3"], "itens": 3}, "condicoes": {"bate
+[OK  ] (g) level_source no banco == 'adaptive' — adaptive
+
+=== (c) a rota NÃO escreve (contagens/linhas idênticas) ===
+[OK  ] (c) contagens idênticas antes/depois de 5 chamadas — antes={'attempts': 11, 'learning_sessions': 2, 'review_opportunities': 4, 'vocab': 4, 'band_evaluated_at': 1} depois={'attempts': 11, 'learning_sessions': 2, 'review_opportunities': 4, 'vocab': 4, 'band_evaluated_at': 1}
+[OK  ] (c) a linha de user_learning é byte-a-byte igual — inalterada
+[OK  ] (c) o GET não Avalonou NENHUMA sessão (contagem inalterada) — antes=1 depois=1
+[OK  ] (c) a sessão já avaliada NÃO gera a nota 'ainda não reavaliada' — faixa de trabalho promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção a 7 dias 1.00, 
+
+=== (f) stale_state: 2 chamadas idênticas; mudar o nivel muda a resposta ===
+[OK  ] (f) 2 chamadas devolve o MESMO corpo — idênticos
+[OK  ] (f) mudar user_learning.nivel muda a resposta — B1
+
+=== (b) aluno SEM faixa avaliada → 200 com reason explicando ===
+[OK  ] (b) GET insights → 200 — 200
+      reason: faixa mantida em A1: evidência insuficiente para ajustar a faixa: 1 sessão(ões) elegível(is) encerrada(s) com bateria fechada (mínimo 2); retenção insuficiente (coorte de oportunidades curadas com 0 itens; mínimo 3); faltou evidência de itens da faixa seguinte: sondagem não realizada (a sessão não contém item de sondagem da faixa seguinte) (faixa ainda não reavaliada desde a última sessão encerrada: a reavaliação acontece no encerramento da sessão)
+[OK  ] (b) a faixa NÃO mudou (nível persistido) — A1
+[OK  ] (b) o reason explica que a faixa ainda não foi reavaliada — faixa mantida em A1: evidência insuficiente para ajustar a faixa: 1 sessão(ões) elegível(is) encerrada(s) com bateria fechada (mínimo 2); retenção insuficiente (coorte de oportunidades curadas com 0 itens; mínimo 3); faltou evidência de itens da faixa seguinte: sondagem não realizada (a sessão não contém item de sondagem da faixa seguinte) (faixa ainda não reavaliada desde a última sessão encerrada: a reavaliação acontece no encerramento da sessão)
+[OK  ] (b) a fonte continua 'placement' (não houve reavaliação) — placement
+[OK  ] (b) o banco não tem histórico de faixa — None
+
+=== (d) precedência: level_source='manual' → motor pausado ===
+[OK  ] (d) GET insights → 200 — 200
+      reason: ajuste manual do aluno — estimativa automática pausada
+[OK  ] (d) source == 'manual' — manual
+[OK  ] (d) o reason diz que o motor adaptativo está pausado — ajuste manual do aluno — estimativa automática pausada
+[OK  ] (d) a faixa NÃO foi reavaliada (continua A1) — A1
+[OK  ] (d) o banco continua manual/A1 (SELECT próprio) — manual/A1
+[OK  ] (d) nenhum band_evaluated_at gravado — 0
+
+=== (h) dirty_worktree: o currículo real e o schema estão intactos ===
+[OK  ] (h) PRAGMA integrity_check = ok — ok
+[OK  ] (h) PRAGMA foreign_key_check sem linhas — []
+[OK  ] (h) schema na v10 — 10
+[OK  ] (h) o currículo real carrega 34 unidades — 34
+
+=== (i) flaky_tests: 2 execuções do pytest do todo 9 ===
+[OK  ] (i) pytest tests/test_level_insights.py (execução 1) — 19 passed in 8.07s
+[OK  ] (i) pytest tests/test_level_insights.py (execução 2) — 19 passed in 8.04s
+
+=== RESULTADO ===
+TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM
+[cleanup] DB temporário removido: /tmp/qa-task9-8n4hy_mk (existe=False)
+exit=0
+
+--- 5) PROIBIÇÕES DE PRODUÇÃO ---
+portas 3000 (WAHA) / 443 / 80 / 8000: NÃO tocadas — nenhum up/down, nenhum curl de produção
+docker compose down -v / docker system prune: NÃO executados; nenhum container tocado
+download de imagem/modelo: NENHUM
+QA: 100% em DB TEMPORÁRIO (DB_PATH em tmp) — o banco de produção não foi aberto
+git add -A / git add .: NÃO usados (só app/learning.py, tests/test_level_insights.py e a evidência com -f)
+
+--- 6) CLASSES ADVERSARIAIS (resultado OBSERVADO, não declarado) ---
+malformed_input  APLICADO — sem sessão → 401; cookie de sessão INVÁLIDO → 401; sessão de usuário REMOVIDO → 401
+                          (nunca 500, nunca vazamento de dados de outro aluno).
+stale_state     APLICADO — 2 chamadas devolvem o MESMO corpo (byte-a-byte); mudar `user_learning.nivel` (A2→B1)
+                          muda a resposta para B1 → a rota lê o estado persistido, não um cache.
+dirty_worktree  APLICADO — worktree com o WIP do executor paralelo (app/db.py + tests/test_srs_seeding.py não commitados):
+                          o currículo real carrega 34 unidades; PRAGMA integrity_check=ok; foreign_key_check=0 linhas;
+                          user_version=10; a rota funciona normalmente.
+misleading_success_output APLICADO — a faixa mostrada foi confrontada com `user_learning.nivel` lido por SELECT PRÓPRIO
+                          (resposta=A2 banco=A2); `level_source` e `level_history_json` conferidos por SELECT direto;
+                          as contagens (attempts/learning_sessions/review_opportunities/vocab/band_evaluated_at) lidas
+                          por SELECT próprio antes e depois de 5 chamadas.
+flaky_tests     APLICADO — 2 execuções de `pytest -q tests/test_level_insights.py` (19 passed nas duas) dentro do QA.
+prompt_injection NÃO APLICÁVEL — a rota é LEITURA pura do estado do aluno autenticado: o body do request é ignorado
+                          (não há entrada de texto livre do usuário), não há prompt de LLM e o LLM não decide faixa.
+cancel/resume   NÃO APLICÁVEL — a rota não tem operação longa/cancelável nem estado de execução resumível.
+hung_commands   NÃO APLICÁVEL — GET síncrono sem I/O externo (sem LLM, sem rede, sem Docker, sem subprocess).
+repeated_interruptions NÃO APLICÁVEL — a rota não escreve nada; uma interrupção no meio do GET deixa o banco inalterado.
+
+--- 7) COMMIT DESTE TODO ---
+fada5c34c77c3764549cccc2aac7e751a7436a70 feat(api): insights de nível e separação de meta vs override manual
