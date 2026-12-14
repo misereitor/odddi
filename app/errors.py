@@ -298,15 +298,27 @@ def _tokens_analisaveis(texto_norm: str) -> list[str]:
 def _familia_declarada(item: Any) -> str | None:
     """A família que um objeto `item` DECLARA, ou `None`.
 
-    Só conta uma família REAL da taxonomia (as 5 do rubric + `outro`):
-    uma string vazia, um tipo errado ou uma família fora da taxonomia
-    NÃO é uma declaração.
+    Devolve a string declarada (mesmo que fora da taxonomia): o que
+    importa aqui é SE HÁ DECLARAÇÃO, não se ela é válida. A validade
+    (família da taxonomia) é conferida à parte — uma família fora da
+    taxonomia é uma contradição, não uma ausência.
     """
     if not isinstance(item, dict):
         return None
     familia = item.get("error_family")
-    if isinstance(familia, str) and familia.strip() in ERROR_FAMILIES:
+    if isinstance(familia, str) and familia.strip():
         return familia.strip()
+    return None
+
+
+def _familia_valida(familia: str | None) -> str | None:
+    """A família declarada se for REAL da taxonomia (5 do rubric + `outro`).
+
+    Uma família fora da taxonomia (`'familia_inexistente'`) NÃO é uma
+    família: ela não ativa nada.
+    """
+    if familia is not None and familia in ERROR_FAMILIES:
+        return familia
     return None
 
 
@@ -361,9 +373,10 @@ def _anotacao_do_produtor(contexto: dict[str, Any]) -> tuple[str, str, str]:
             return ANOTACAO_REJEITADA, None, item_id
         return ANOTACAO_AUSENTE, None, item_id
 
-    canonica = _familia_declarada(canonico)
+    canonica = _familia_valida(_familia_declarada(canonico))
     if canonica is None:
-        # O canonico nao declara familia: a via (a) nao se aplica.
+        # O canonico nao declara familia (ou declara uma fora da
+        # taxonomia): a via (a) nao se aplica.
         if declarada is not None:
             return ANOTACAO_REJEITADA, None, item_id
         return ANOTACAO_AUSENTE, None, item_id

@@ -259,6 +259,22 @@ def test_detect_item_com_error_family_desconhecido_abstem():
     assert r["confidence"] != 1.0
 
 
+def test_detect_familia_fora_da_taxonomia_nao_e_familia():
+    """Uma familia fora da taxonomia nao e uma familia: nao ativa nada."""
+    assert "familia_inexistente" not in errors.ERROR_FAMILIES
+    item = dict(curriculum.get_item("A1-U1-s1-i1"))
+    item["error_family"] = "familia_inexistente"
+    r = errors.detect_family("I am good in English.", "", {"item": item})
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+
+
+def test_fallback_outro_esta_na_taxonomia():
+    """O fallback `outro` faz parte da taxonomia ativavel."""
+    assert "outro" in errors.ERROR_FAMILIES
+    assert errors.FALLBACK_FAMILY == "outro"
+
+
 # ---------------------------------------------------------------------------
 # (b) Deteccao — a ANOTACAO INJETADA pelo CHAMADOR nunca ativa a familia
 # ---------------------------------------------------------------------------
