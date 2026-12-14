@@ -26,6 +26,15 @@ Contratos que este módulo fixa:
   branco É o apoio; a frase cheia é a resposta e fica no currículo (ela
   chega ao tutor por `content_for_prompt`, todo 10). A `hint_pt` também
   NÃO entrega a tradução da palavra em branco (entregaria a resposta).
+- o `s3` NUNCA carrega contexto em PORTUGUÊS que possa conter a
+  TRADUÇÃO da palavra em branco: `can_do`, `topic_pt` e `topics_pt`
+  foram REMOVIDOS do item e do passo do `s3` (os outros passos os
+  mantêm). A tradução aparece no contexto curado da própria unidade
+  (`can_do` = "Falar de gostos, lazer e planos de fim de semana" para o
+  gabarito `weekend` -> "fim de semana") — trocar a palavra em branco é
+  IMPOSSÍVEL nesse caso, logo o caminho real é remover o contexto. O
+  `s3` continua servindo o ENUNCIADO: a frase-modelo com o branco + o
+  banco de apoio + a pista de mecanismo.
 
 LIMITE DE CONTEÚDO (não é defeito do loader): as unidades B1+ têm só 2
 frases modelo e o `s2` usa as 2 primeiras (volume fixado pelo plano) —
@@ -33,7 +42,11 @@ logo o `s3` dessas unidades reaproveita a 2ª frase. É a MESMA frase, mas
 uma TAREFA diferente (produzir com apoio x construir com palavras-chave)
 e um `item_id` diferente (`<unit>-s3-i1` x `<unit>-s2-i2`): a evidência
 é contada por `item_id`, então não há contagem dupla. Nas unidades A1/A2
-(3 frases) o `s3` usa a 3ª e não colide com o `s2`.
+(3 frases) o `s3` usa a 3ª e não colide com o `s2` — EXCETO A1-U4, cujas
+frases-modelo não têm palavra do vocabulário na 3ª frase: o `s3` usa a
+2ª (o gabarito é uma palavra do vocabulário) e o limite é o MESMO das
+unidades B1+ (item_id e step_id distintos; a evidência não conta duas
+vezes).
 """
 
 from __future__ import annotations
@@ -42,6 +55,7 @@ import copy
 import hashlib
 import json
 import threading
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -359,6 +373,24 @@ def _token(word: str) -> str:
     return "".join(ch for ch in str(word) if ch.isalpha()).casefold()
 
 
+def _sem_acento(texto: str) -> str:
+    """Comparação de tradução: minúsculas, sem acento, sem pontuação."""
+    t = unicodedata.normalize("NFKD", str(texto).casefold())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    return "".join(ch for ch in t if ch.isalnum())
+
+
+def _e_cognate(en: str, pt: str) -> bool:
+    """True quando a tradução curada é a MESMA palavra (cognate).
+
+    Num cognate (`online` -> "online") a tradução do gabarito é
+    indistinguível da própria palavra em inglês: o banco de apoio
+    repetiria a tradução (e o vazamento seria indistinguível do
+    desenho). Por isso a palavra em branco do `s3` NUNCA é um cognate.
+    """
+    return bool(_sem_acento(en)) and _sem_acento(en) == _sem_acento(pt)
+
+
 def _content_indices(frase: str) -> list[int]:
     """Índices das palavras de CONTEÚDO de uma frase (determinístico)."""
     out: list[int] = []
@@ -405,22 +437,42 @@ def _content_words(frase: str) -> list[str]:
     return tokens[:6]
 
 
+def _frase_tem_vocab(frase: str, vocab: dict[str, dict[str, str]]) -> bool:
+    """True quando a frase modelo tem palavra do VOCABULÁRIO da unidade."""
+    return any(_token(w) in vocab for w in str(frase).split())
+
+
 def _s3_phrase_index(unit: dict[str, Any]) -> int:
     """Índice da frase modelo usada no `s3` (produção com apoio).
 
-    Ordem de preferência: a ÚLTIMA frase (a que o `s2` não usa) e,
-    atrás dela, as anteriores — escolhendo a primeira que contenha uma
-    palavra do VOCABULÁRIO da unidade (é essa palavra que vira o banco
-    de apoio). Sem nenhuma, cai na última frase.
+    Ordem de preferência:
+
+    1. uma frase que o `s2` NÃO usa (índice >= `STEP_ITEMS["s2"]`) e que
+       tem palavra do VOCABULÁRIO da unidade — assim o `s3` não repete a
+       frase do `s2`;
+    2. (limite de conteúdo) qualquer frase com palavra do vocabulário,
+       da última para a primeira — as unidades B1+ têm só 2 frases e o
+       `s2` (volume fixo de 2 itens) usa as DUAS; logo o `s3` delas
+       reaproveita a 2ª frase. Ver o LIMITE DE CONTEÚDO do módulo;
+    3. a última frase (nenhuma frase tem palavra do vocabulário).
+
+    A preferência (1) também exige palavra do vocabulário: sem ela não
+    há banco de apoio coerente (o gabarito teria de sair de fora do
+    vocabulário da unidade).
 
     Determinístico: a ordem de percorrimento é sempre a mesma.
     """
     frases = list(unit["frases_modelo"])
     vocab = _vocab_by_en(unit)
-    for idx in range(len(frases) - 1, -1, -1):
-        tokens = [_token(w) for w in frases[idx].split()]
-        if any(t in vocab for t in tokens):
+    # (1) frase que o `s2` nao usa (indice >= STEP_ITEMS["s2"])
+    for idx in range(len(frases) - 1, STEP_ITEMS["s2"] - 1, -1):
+        if _frase_tem_vocab(frases[idx], vocab):
             return idx
+    # (2) limite de conteudo: qualquer frase com palavra do vocabulario
+    for idx in range(len(frases) - 1, -1, -1):
+        if _frase_tem_vocab(frases[idx], vocab):
+            return idx
+    # (3) sem palavra de vocabulario: ultima frase
     return len(frases) - 1
 
 
@@ -428,15 +480,26 @@ def _blank_index(frase: str, vocab: dict[str, dict[str, str]]) -> int:
     """Índice da palavra que fica em branco no scaffold do `s3`.
 
     Preferência: uma palavra do VOCABULÁRIO da unidade (o banco de apoio
-    e a pista saem dela); sem nenhuma, a palavra de conteúdo mais longa.
+    e a pista saem dela) que NÃO seja COGNATE (tradução curada igual à
+    própria palavra — `online` -> "online": a "tradução" do gabarito
+    seria indistinguível do gabarito e o item perderia o sentido);
+    sem nenhuma, a palavra de conteúdo mais longa.
     Empate é resolvido pela primeira ocorrência — determinístico.
     """
     indices = _content_indices(frase)
     if not indices:
         return max(len(str(frase).split()) - 1, 0)
-    do_vocab = [i for i in indices if _token(str(frase).split()[i]) in vocab]
-    alvo = do_vocab or indices
-    return max(alvo, key=lambda i: (len(_token(str(frase).split()[i])), -i))
+    palavras = str(frase).split()
+    do_vocab = [i for i in indices if _token(palavras[i]) in vocab]
+    nao_cognate = [
+        i
+        for i in do_vocab
+        if not _e_cognate(
+            vocab[_token(palavras[i])]["en"], vocab[_token(palavras[i])]["pt"]
+        )
+    ]
+    alvo = nao_cognate or do_vocab or indices
+    return max(alvo, key=lambda i: (len(_token(palavras[i])), -i))
 
 
 def _word_bank(unit: dict[str, Any], resposta: str) -> list[str]:
@@ -568,11 +631,27 @@ def _item_produzir_apoiado(unit: dict[str, Any]) -> dict[str, Any]:
     O apoio é visual: a frase com o espaço em branco (é a frase modelo
     MENOS a palavra que o aluno tem de produzir — a frase cheia é a
     RESPOSTA e não viaja no item), o banco de palavras com a resposta e
-    a pista de contexto da unidade.
+    a pista de MECANISMO.
 
     A palavra em branco é sempre uma palavra do VOCABULÁRIO da unidade
     (quando a frase modelo tem uma) — assim o banco de apoio é
-    coerente e a pista existe.
+    coerente e a pista existe — e NUNCA um COGNATE (`online` -> "online"):
+    num cognate a "tradução" do gabarito seria a própria palavra e o
+    item perderia o sentido.
+
+    REGRA DE NÃO-VAZAMENTO (a correção do defeito): o `s3` é o ÚNICO
+    item do currículo que carrega o gabarito em forma escondida (a
+    palavra em branco é a RESPOSTA). Por isso o item do `s3` NÃO
+    carrega NENHUM contexto em português que possa conter a tradução
+    dessa palavra: `can_do`, `topic_pt` e `topics_pt` foram REMOVIDOS
+    do item e do passo. Trocar a palavra em branco é impossível em 7
+    das 9 unidades que vazavam (a tradução aparece no contexto curado
+    da própria unidade — `can_do` = "Falar de gostos, lazer e planos
+    de fim de semana" para o gabarito `weekend` -> "fim de semana"),
+    logo o caminho real é REMOVER o contexto, não trocar o gabarito.
+    O `s3` continua servindo o ENUNCIADO: a frase-modelo com o branco
+    (`prompt_en`/`support.phrase`) + o banco de apoio + a pista de
+    mecanismo. Os outros passos (`s1`, `s2`, `s4`) não mudam.
     """
     frases = list(unit["frases_modelo"])
     fi = _s3_phrase_index(unit)
@@ -582,7 +661,6 @@ def _item_produzir_apoiado(unit: dict[str, Any]) -> dict[str, Any]:
     palavras = str(frase).split()
     faltando = _token(palavras[bi])
     scaffold = " ".join(palavras[:bi] + ["____"] + palavras[bi + 1:])
-    topicos = list(unit["topicos_conversa"])
     item = _item_comum(unit, "s3", 1, "praticada", "open", "scaffold", LANG_EN)
     item.update(
         {
@@ -590,18 +668,17 @@ def _item_produzir_apoiado(unit: dict[str, Any]) -> dict[str, Any]:
                 "Complete a frase em inglês usando uma palavra do banco de apoio."
             ),
             "prompt_en": scaffold,
-            "can_do": unit["can_do"],
             "expected_word": faltando,
             "support": {
                 "phrase": scaffold,
                 "blank": "____",
                 "word_bank": _word_bank(unit, faltando),
-                "topic_pt": unit["can_do"],
-                "topics_pt": topicos,
                 # A pista explica o MECANISMO (qual banco, o que fazer),
                 # nunca o SIGNIFICADO da palavra em branco: repetir a
-                # tradução aqui entregaria a resposta do scaffold. O
-                # contexto da unidade vive em `topic_pt`/`topics_pt`.
+                # tradução aqui entregaria a resposta do scaffold. Por
+                # isso o `s3` NAO carrega `can_do`/`topic_pt`/`topics_pt`:
+                # o contexto curado da unidade pode conter a tradução
+                # da palavra em branco (o vazamento do defeito).
                 "hint_pt": (
                     "Escolha no banco de apoio a palavra que completa a "
                     "frase no contexto da unidade."
@@ -671,8 +748,14 @@ def unit_steps(unit_id: str) -> list[dict[str, Any]]:
         ordem=3,
         kind=STEP_KINDS[2],
         prompt_pt="Produzir com apoio: completar a frase modelo.",
-        items=[_item_produzir_apoiado(unit)],
+        items=[_item_produzir_apoiado(unit),
+        ],
     )
+    # O passo `s3` NAO carrega o `can_do` da unidade: e o passo cujo
+    # gabarito esta escondido na frase com o branco, e o `can_do` curado
+    # pode conter a TRADUCAO da palavra em branco (o vazamento do
+    # defeito). Os outros passos mantem o `can_do`.
+    s3.pop("can_do", None)
     s4 = dict(
         base,
         step_id=f"{unit['id']}-s4",

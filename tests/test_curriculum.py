@@ -6,6 +6,7 @@ Nada aqui depende de rede, LLM ou banco — o loader e puro e offline.
 
 import copy
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -484,7 +485,305 @@ def test_s3_hint_never_reveals_the_translation_of_the_blank():
                 break
         if pt_do_blank:
             assert pt_do_blank not in hint, (u["id"], pt_do_blank)
-        assert item["can_do"] in hint or hint.strip(), u["id"]
+        assert hint.strip(), u["id"]
+
+
+# ---------------------------------------------------------------------------
+# (4b) NAO-VAZAMENTO DO GABARITO no passo `s3`
+# ---------------------------------------------------------------------------
+#
+# O `s3` e o UNICO item do curriculo que carrega o gabarito escondido
+# (a palavra em branco e a RESPOSTA). O defeito: o payload PUBLICO do
+# `s3` expunha a TRADUCAO dessa palavra em `can_do`, `support.topic_pt`,
+# `support.topics_pt` (e `title`) — a resposta estava escrita no
+# enunciado. Ex.: A1-U8, gabarito `weekend` -> "fim de semana"; o
+# `can_do` = "Falar de gostos, lazer e planos de fim de semana".
+#
+# A correcao: o item e o passo do `s3` NAO carregam mais `can_do` /
+# `topic_pt` / `topics_pt` (trocar a palavra em branco e IMPOSSIVEL em
+# 7 das 9 unidades que vazavam — a traducao aparece no contexto curado
+# da propria unidade — logo o caminho real e REMOVER o contexto). O `s3`
+# continua servindo o ENUNCIADO: a frase-modelo com o branco + o banco
+# de apoio + a pista de mecanismo.
+
+
+def _sem_acento(texto):
+    """Minúsculas, sem acento, com ESPAÇOS preservados (frase intacta).
+
+    Os espaços viram fronteira de PALAVRA: é o que permite distinguir
+    "plano" de "planos" e casar "fim de semana" como frase inteira.
+    """
+    import unicodedata
+
+    t = unicodedata.normalize("NFKD", str(texto).casefold())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    t = "".join(ch if ch.isalnum() else " " for ch in t)
+    return re.sub(r"\s+", " ", t).strip()
+
+
+def _como_palavra_inteira(texto, alvo):
+    """True quando `alvo` (frase) aparece como PALAVRA(S) INTEIRA(S).
+
+    "plano" NÃO casa com "planos" nem com "planejar"; "fim de semana"
+    só casa como frase inteira (com as 3 palavras inteiras)."""
+    if not alvo:
+        return False
+    return bool(re.search(r"(?<![a-z0-9])" + re.escape(alvo) + r"(?![a-z0-9])", texto))
+
+
+def _como_traducao_exata(texto, alvo):
+    """True quando a tradução EXATA aparece no texto como frase inteira.
+
+    A regra EXATA é a mesma da regra de PALAVRA INTEIRA (a tradução
+    completa, com fronteiras de palavra) — a distincao está em que a
+    tradução é comparada como um TODO ("fim de semana") e não palavra
+    a palavra."""
+    return _como_palavra_inteira(texto, alvo)
+
+
+# Palavras funcionais do portugues: nao contam como "palavra de conteudo"
+# na regra de PALAVRA INTEIRA (uma traducao como "fim de semana" nao
+# pode casar com o "de" de qualquer frase em portugues).
+_FUNCAO_PT = frozenset(
+    """
+    a o as os de do da dos das e em no na nos nas um uma uns umas
+    para por com que se ao aos the of
+    """.split()
+)
+
+
+def _palavras_de_conteudo(frase):
+    """Palavras de CONTEUDO de uma frase (sem as funcionais)."""
+    return [p for p in _sem_acento(frase).split() if p and p not in _FUNCAO_PT]
+
+
+def _campos_de_texto(valor, prefixo=""):
+    """Todos os (caminho, texto) de um payload serializável."""
+    if isinstance(valor, dict):
+        for k, v in valor.items():
+            yield from _campos_de_texto(v, f"{prefixo}.{k}" if prefixo else str(k))
+    elif isinstance(valor, list):
+        for i, v in enumerate(valor):
+            yield from _campos_de_texto(v, f"{prefixo}[{i}]")
+    elif isinstance(valor, str):
+        yield prefixo, valor
+
+
+def _traducao_da_palavra_em_branco(unidade, item):
+    """Tradução curada da palavra em branco do `s3` (None se não houver)."""
+    alvo = str(item.get("expected_word", "")).casefold()
+    for w in unidade["vocabulario"]:
+        if str(w.get("en", "")).casefold() == alvo:
+            return str(w.get("pt", "")) or None
+    return None
+
+
+def _vazamentos_do_s3():
+    """Vazamentos observados no payload PUBLICO do `s3` de todas as unidades.
+
+    Varre TODOS os campos de texto publicos do item `s3` E do passo `s3`
+    das 34 unidades, procurando a tradução da palavra em branco:
+      * por tradução EXATA (a tradução como substring); e
+      * por PALAVRA INTEIRA (a tradução como token inteiro — "plano"
+        NÃO casa com "planos" nem com "planejar").
+
+    Devolve a lista de (unidade, campo, tradução, trecho).
+    """
+    achados = []
+    for u in curriculum.all_units():
+        passos = curriculum.unit_steps(u["id"])
+        s3 = next(s for s in passos if s["step_id"].endswith("-s3"))
+        bruto = s3["items"][0]
+        traducao = _traducao_da_palavra_em_branco(u, bruto)
+        if not traducao:
+            continue
+        alvo = _sem_acento(traducao)
+        # as DUAS regras: traducao EXATA (a frase inteira, com fronteiras
+        # de palavra) e PALAVRA INTEIRA (cada palavra de CONTEUDO da
+        # traducao como token inteiro — "plano" nao casa com "planos").
+        palavras = _palavras_de_conteudo(traducao)
+        resposta = _sem_acento(bruto.get("expected_word", ""))
+        for escopo, publico in (
+            ("item", curriculum.public_item(bruto)),
+            ("passo", curriculum.public_steps([s3])[0]),
+        ):
+            for caminho, texto in _campos_de_texto(publico, escopo):
+                if caminho.startswith(f"{escopo}.support.word_bank["):
+                    # o banco de apoio carrega a RESPOSTA em ingles por
+                    # desenho (o aluno escolhe entre 4 palavras) — isso
+                    # NAO e traducao vazada.
+                    if _sem_acento(texto) == resposta:
+                        continue
+                normal = _sem_acento(texto)
+                exato = _como_traducao_exata(normal, alvo)
+                inteira = any(_como_palavra_inteira(normal, p) for p in palavras)
+                if exato or inteira:
+                    achados.append(
+                        (
+                            u["id"],
+                            f"{escopo}.{caminho}",
+                            traducao,
+                            "exata" if exato else "palavra",
+                            texto[:120],
+                        )
+                    )
+    return achados
+
+
+def test_s3_public_payload_never_leaks_the_translation_of_the_blank():
+    """O payload PUBLICO do `s3` NAO pode conter a tradução da palavra em
+    branco em NENHUM campo de texto — nas 34 unidades, item e passo.
+
+    Varredura por tradução EXATA e por PALAVRA INTEIRA (a tradução como
+    token inteiro, para "plano" não casar com "planos")."""
+    vazamentos = _vazamentos_do_s3()
+    assert vazamentos == [], vazamentos
+
+
+def test_s3_leak_sweep_covers_every_unit_and_every_public_field():
+    """A varredura do teste anterior é REAL: ela varre as 34 unidades,
+    os 136 passos e os 238 itens — e a regra casa de fato (a tradução
+    EXATA e a PALAVRA INTEIRA)."""
+    unidades = curriculum.all_units()
+    assert len(unidades) == 34
+    assert sum(len(curriculum.unit_steps(u["id"])) for u in unidades) == 136
+    assert (
+        sum(len(s["items"]) for u in unidades for s in curriculum.unit_steps(u["id"]))
+        == 238
+    )
+    # a regra casa: uma traducao injetada no payload publico E achada
+    vazamento_falso = curriculum.public_item(
+        curriculum._item_produzir_apoiado(curriculum.get_unit("A1-U8"))
+    )
+    vazamento_falso["can_do"] = "Falar de planos de fim de semana"
+    achou = [
+        (campo, texto)
+        for campo, texto in _campos_de_texto(vazamento_falso, "item")
+        if _como_traducao_exata(_sem_acento(texto), _sem_acento("fim de semana"))
+    ]
+    assert achou, "a varredura nao Casa: o teste passaria por uma razao errada"
+    # e a PALAVRA INTEIRA distingue: "planos" nao casa com "plano"
+    falso2 = curriculum.public_item(
+        curriculum._item_produzir_apoiado(curriculum.get_unit("A1-U8"))
+    )
+    falso2["can_do"] = "Falar de planos"
+    assert not [
+        (campo, texto)
+        for campo, texto in _campos_de_texto(falso2, "item")
+        if _como_palavra_inteira(_sem_acento(texto), _sem_acento("plano"))
+    ]
+    # ... mas "plano" (singular) E achado
+    falso3 = curriculum.public_item(
+        curriculum._item_produzir_apoiado(curriculum.get_unit("A1-U8"))
+    )
+    falso3["can_do"] = "Falar de um plano"
+    assert [
+        (campo, texto)
+        for campo, texto in _campos_de_texto(falso3, "item")
+        if _como_palavra_inteira(_sem_acento(texto), _sem_acento("plano"))
+    ]
+
+
+def test_s3_item_and_step_carry_no_portuguese_context():
+    """O item e o passo do `s3` NAO carregam `can_do`/`topic_pt`/
+    `topics_pt` — é a REMOÇÃO do contexto curado que mata o vazamento
+    (trocar a palavra em branco é impossível em 7 das 9 unidades que
+    vazavam: a tradução aparece no próprio contexto da unidade)."""
+    for u in curriculum.all_units():
+        item = curriculum._item_produzir_apoiado(u)
+        assert "can_do" not in item, u["id"]
+        assert "topics_pt" not in item, u["id"]
+        assert "topic_pt" not in item["support"], u["id"]
+        assert "topics_pt" not in item["support"], u["id"]
+        passo = next(
+            s for s in curriculum.unit_steps(u["id"]) if s["step_id"].endswith("-s3")
+        )
+        assert "can_do" not in passo, u["id"]
+        # ... e o `s3` continua servindo o ENUNCIADO
+        assert item["prompt_en"].count("____") == 1, u["id"]
+        assert item["support"]["phrase"] == item["prompt_en"], u["id"]
+        assert item["support"]["word_bank"], u["id"]
+        assert item["support"]["hint_pt"].strip(), u["id"]
+        # os OUTROS passos mantem o `can_do` (comportamento inalterado)
+        for s in curriculum.unit_steps(u["id"]):
+            if s["step_id"].endswith("-s3"):
+                continue
+            assert s["can_do"] == u["can_do"], s["step_id"]
+
+
+def test_s3_blank_word_is_never_a_cognate():
+    """A palavra em branco NUNCA e um COGNATE (`online` -> "online").
+
+    Num cognate a "tradução" do gabarito seria a própria palavra: o
+    item perderia o sentido e o vazamento seria indistinguível do
+    desenho do banco de apoio."""
+    for u in curriculum.all_units():
+        item = curriculum._item_produzir_apoiado(u)
+        pt = _traducao_da_palavra_em_branco(u, item)
+        assert pt is not None, u["id"]
+        assert _sem_acento(pt) != _sem_acento(item["expected_word"]), (
+            u["id"],
+            item["expected_word"],
+            pt,
+        )
+
+
+def test_s3_prefers_a_model_sentence_the_s2_does_not_use():
+    """O `s3` prefere a frase-modelo que o `s2` NAO usa (índice >= 2).
+
+    Onde a unidade tem frase alternativa com palavra do vocabulário, o
+    `s3` usa a 3ª — as 19 unidades de reuso são o LIMITE DE CONTEÚDO
+    (B1+ tem 2 frases e o `s2` usa as 2; A1-U4 tem 3 frases mas a 3ª
+    não tem palavra do vocabulário)."""
+    for u in curriculum.all_units():
+        frases = list(u["frases_modelo"])
+        idx = curriculum._s3_phrase_index(u)
+        s2_usa = set(range(min(curriculum.STEP_ITEMS["s2"], len(frases))))
+        tem_alternativa = any(
+            i not in s2_usa
+            and curriculum._frase_tem_vocab(frases[i], curriculum._vocab_by_en(u))
+            for i in range(len(frases))
+        )
+        if tem_alternativa:
+            assert idx not in s2_usa, (u["id"], idx)
+        else:
+            # limite de conteudo: o `s3` reusa a frase do `s2` — mas o
+            # `item_id`/`step_id`/`kind` sao DISTINTOS (nao conta 2x)
+            assert idx in s2_usa, (u["id"], idx)
+
+
+def test_s3_and_s2_reuse_is_documented_as_a_content_limit():
+    """O reuso frase `s2`/`s3` é o LIMITE DE CONTEÚDO do currículo curado.
+
+    As unidades B1+ têm 2 frases modelo e o `s2` (volume fixo de 2
+    itens) usa as DUAS — não há 3ª frase para o `s3`. O `item_id`, o
+    `step_id` e o `kind` são distintos, logo a evidência NÃO conta duas
+    vezes."""
+    reuso = []
+    for u in curriculum.all_units():
+        frases = list(u["frases_modelo"])
+        idx = curriculum._s3_phrase_index(u)
+        s2_usa = set(range(min(curriculum.STEP_ITEMS["s2"], len(frases))))
+        if idx in s2_usa:
+            reuso.append(u["id"])
+    # o limite e REAL (nao e um numero inventado): as unidades B1+ tem
+    # 2 frases e A1-U4 tem a 3a sem palavra do vocabulario
+    assert len(reuso) == 19, reuso
+    for uid in reuso:
+        u = curriculum.get_unit(uid)
+        assert len(u["frases_modelo"]) == 2 or uid == "A1-U4", uid
+    # e a distincao entre as DUAS tarefas e garantida
+    for uid in reuso:
+        passos = {
+            s["step_id"].rsplit("-", 1)[-1]: s for s in curriculum.unit_steps(uid)
+        }
+        s2 = passos["s2"]["items"]
+        s3 = passos["s3"]["items"]
+        assert not ({i["item_id"] for i in s2} & {i["item_id"] for i in s3}), uid
+        assert all(i["kind"] == "verificada" for i in s2), uid
+        assert all(i["kind"] == "praticada" for i in s3), uid
+        assert all(i["scoring"] == "closed" for i in s2), uid
+        assert all(i["scoring"] == "open" for i in s3), uid
 
 
 def test_s4_item_is_anchored_on_can_do_and_topics():
