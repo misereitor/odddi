@@ -59,6 +59,7 @@ Anti-enumeracao: recurso de outro usuario -> router responde 404.
 import json
 import os
 import sqlite3
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
 SCHEMA_USER_VERSION = 10
@@ -85,6 +86,13 @@ VOCAB_SOURCES = ("curated", "llm")
 REVIEW_SOURCES = ("auto", "revisado")
 VOCAB_STATES = ("due", "fresh")
 SUPPORT_LEVELS = ("scaffold_alto", "scaffold_medio", "sem_scaffold")
+
+# Seeding do SRS (todo 11). `SRS_SEED_WINDOW` e o TAMANHO do LOTE de
+# escrita (nunca os 12 de uma vez); `SRS_SEED_WINDOW_HOURS` e o
+# vencimento (em horas) da PRIMEIRA exposicao — o `review_due_at` da
+# oportunidade inicial de cada associacao (palavra x unidade).
+SRS_SEED_WINDOW = 8
+SRS_SEED_WINDOW_HOURS = 24
 
 # Sentinela de `unit_id` para linha convertida sem unidade conhecida:
 # `unit_id` e NOT NULL (em SQLite os NULLs sao DISTINTOS num indice
@@ -1136,37 +1144,212 @@ def upsert_vocab(user_id: int, en: str, pt=None, example_en=None, now=None):
     a origem desta palavra — ela nunca foi exposta por seeding
     curado) e com `first_seen_at` = o instante da 1a exposicao. O
     seeding curado (todo 11) e o unico produtor de `source='curated'`.
+
+    A escrita passa por `upsert_vocab_preserving` (a regra UNICA de
+    escrita em `vocab`): a traducao CURADA nunca e sobrescrita por
+    texto do LLM (nem por NULL) e o historico de revisao de uma
+    palavra existente nunca e resetado.
+    """
+    with _escrita_vocab(None) as c:
+        linha = upsert_vocab_preserving(
+            user_id, en, pt=pt, example_en=example_en, source="llm", now=now, conn=c
+        )
+        if linha is None:
+            return None
+        return c.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? AND en = ?",
+            (int(user_id), _normalize_en(en)),
+        ).fetchone()
+
+
+def _colunas_vocab(conn) -> set:
+    """Colunas de `vocab` disponiveis (tolerante a banco pre-v10)."""
+    return {r["name"] for r in conn.execute("PRAGMA table_info(vocab)")}
+
+
+@contextmanager
+def _escrita_vocab(conn=None):
+    """Transação de escrita ÚNICA (regra 17).
+
+    Com `conn` do CHAMADOR: usa a conexão/transação dele e NÃO faz
+    commit (o seeding roda DENTRO da transação do `plan/start`/
+    `plan/finish` — uma falha no meio reverte a operação inteira).
+    Sem `conn`: abre a própria transação com `BEGIN IMMEDIATE` (o lock
+    de escrita é adquirido ANTES de qualquer leitura) e faz COMMIT no
+    fim (ROLLBACK em erro).
+    """
+    if conn is not None:
+        yield conn
+        return
+    c = get_connection()
+    c.isolation_level = None
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        yield c
+        c.execute("COMMIT")
+    except Exception:
+        try:
+            c.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        c.close()
+
+
+def upsert_vocab_preserving(
+    user_id: int,
+    en: str,
+    pt=None,
+    example_en=None,
+    source: str = "llm",
+    now=None,
+    *,
+    conn=None,
+    due_at=None,
+    state=None,
+    unit_id=None,
+):
+    """ESCRITA UNICA em `vocab` (todo 11 (b)) — preserva o que existe.
+
+    Regras (as MESMAS para o seeding curado e para o `new_vocab` do
+    LLM — por isso os dois passam por aqui):
+
+    (i) a traducao CURADA sempre prevalece: uma escrita de
+        `source='llm'` NUNCA sobrescreve o `pt` curado (nem com NULL,
+        nem com o texto do LLM) e NUNCA troca o `source` de 'curated'
+        para 'llm'; uma escrita curada REPLACE o `pt` do LLM (a
+        curadoria sempre vence, em qualquer ordem de chegada);
+    (ii) NUNCA reseta o historico de revisao (`repetitions`, `ease`,
+        `interval_days`, `due_at`, `state`) de uma palavra existente:
+        o seeding e o `new_vocab` so acrescentam o que FALTA (traducao
+        ausente, `source`, `unit_id`, `first_seen_at`);
+    (iii) a chave de comparacao e `lower(en)` normalizado.
+
+    `conn=` usa a transacao do CHAMADOR; sem `conn=` a funcao abre a
+    propria transacao.
+
+    `due_at`/`state`/`unit_id` valem SO na INSERCAO (a linha nova):
+    o `due_at` do item curado comeca no dia seguinte
+    (`now + SRS_SEED_WINDOW_HOURS`) e o `state` nasce 'fresh' (exposto
+    e ainda nao vencido). Em uma linha EXISTENTE esses campos NUNCA
+    sao mexidos (regra (ii)).
+
+    Devolve a linha gravada (ou None se o `user_id`/`en` e invalido).
     """
     normalized = _normalize_en(en)
-    now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
-    with get_connection() as conn:
-        cols = {r["name"] for r in conn.execute("PRAGMA table_info(vocab)")}
+    origem = source if source in VOCAB_SOURCES else "llm"
+    agora_dt = _now_arg(now)
+    agora_iso = agora_dt.isoformat()
+    vencimento = due_at if due_at is not None else agora_iso
+    estado = state if state in VOCAB_STATES else "due"
+    with _escrita_vocab(conn) as c:
+        cols = _colunas_vocab(c)
         tem_v10 = {"source", "first_seen_at"} <= cols
-        if tem_v10:
-            conn.execute(
-                "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
-                " repetitions, interval_days, due_at, created_at, source,"
-                " first_seen_at) VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?, 'llm', ?)"
-                " ON CONFLICT (user_id, en) DO UPDATE SET"
-                " pt = excluded.pt, example_en = excluded.example_en",
-                (user_id, normalized, pt, example_en, now_iso, now_iso, now_iso),
-            )
+        existente = c.execute(
+            "SELECT * FROM vocab WHERE user_id = ? AND en = ?",
+            (int(user_id), normalized),
+        ).fetchone()
+        if existente is None:
+            if tem_v10:
+                c.execute(
+                    "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
+                    " repetitions, interval_days, due_at, created_at, source,"
+                    " first_seen_at, unit_id, state)"
+                    " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?, ?, ?, ?, ?)",
+                    (
+                        int(user_id),
+                        normalized,
+                        pt,
+                        example_en,
+                        vencimento,
+                        agora_iso,
+                        origem,
+                        agora_iso,
+                        unit_id,
+                        estado,
+                    ),
+                )
+            else:
+                c.execute(
+                    "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
+                    " repetitions, interval_days, due_at, created_at)"
+                    " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)",
+                    (
+                        int(user_id),
+                        normalized,
+                        pt,
+                        example_en,
+                        vencimento,
+                        agora_iso,
+                    ),
+                )
+            return c.execute(
+                "SELECT * FROM vocab WHERE user_id = ? AND en = ?",
+                (int(user_id), normalized),
+            ).fetchone()
+
+        # A palavra JA EXISTE: so acrescenta o que falta, nunca reseta.
+        eh_curada = str(existente["source"] or "") == "curated"
+        novo_pt = existente["pt"]
+        novo_example = existente["example_en"]
+        novo_source = existente["source"]
+        if origem == "curated":
+            # A curadoria SEMPRE prevalece sobre o texto do LLM.
+            if pt is not None:
+                novo_pt = pt
+            novo_source = "curated"
+        elif eh_curada:
+            # Preenche SO o que falta (traducao/exemplo) — o `pt` curado
+            # e o `source` curado sao INTOCAVEIS.
+            if novo_pt is None and pt is not None:
+                novo_pt = pt
+            if novo_example is None and example_en is not None:
+                novo_example = example_en
         else:
-            conn.execute(
-                "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
-                " repetitions, interval_days, due_at, created_at)"
-                " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)"
-                " ON CONFLICT (user_id, en) DO UPDATE SET"
-                " pt = excluded.pt, example_en = excluded.example_en",
-                (user_id, normalized, pt, example_en, now_iso, now_iso),
-            )
-        return conn.execute(
-            f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? AND en = ?",
-            (user_id, normalized),
+            if pt is not None:
+                novo_pt = pt
+            if example_en is not None:
+                novo_example = example_en
+            if novo_source is None:
+                novo_source = "llm"
+        campos = [novo_pt, novo_example]
+        sql = "UPDATE vocab SET pt = ?, example_en = ?"
+        if tem_v10:
+            sql += ", source = ?"
+            campos.append(novo_source)
+            if unit_id is not None:
+                sql += ", unit_id = COALESCE(unit_id, ?)"
+                campos.append(unit_id)
+            if origem == "curated":
+                # Re-exposicao: o `first_seen_at` e o instante da
+                # exposicao (nao do agendamento).
+                sql += ", first_seen_at = ?"
+                campos.append(agora_iso)
+        sql += " WHERE id = ? AND user_id = ?"
+        campos.extend([int(existente["id"]), int(user_id)])
+        c.execute(sql, tuple(campos))
+        return c.execute(
+            "SELECT * FROM vocab WHERE id = ? AND user_id = ?",
+            (int(existente["id"]), int(user_id)),
         ).fetchone()
 
 
 def get_due_vocab(user_id: int, limit: int = 20, now=None):
+    """Palavras VENCIDAS do user (a FORMA e uma LISTA de linhas).
+
+    A forma NAO muda (compat obrigatorio): `app/learning.py` faz
+    `[dict(r) for r in db.get_due_vocab(...)]` e `app/tutor.py` itera
+    `r["en"]` das mesmas linhas — se a forma mudasse, o `/api/chat`
+    quebraria com TypeError e o `/api/vocab/due` deixaria de ser uma
+    lista.
+
+    O filtro continua sendo `due_at <= now`: so devolve linhas VENCIDAS.
+    A distincao `due` x `fresh` (exposto e ainda nao vencido) vive na
+    COLUNA `state` de cada linha e e lida pela leitura NOVA
+    `get_vocab_by_state` — o `get_due_vocab` NAO passa a devolver
+    `fresh`.
+    """
     now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
     with get_connection() as conn:
         return conn.execute(
@@ -1174,6 +1357,132 @@ def get_due_vocab(user_id: int, limit: int = 20, now=None):
             " WHERE user_id = ? AND due_at <= ? ORDER BY due_at ASC, id ASC LIMIT ?",
             (user_id, now_iso, int(limit)),
         ).fetchall()
+
+
+def get_vocab_by_state(user_id: int, state: str = "fresh", limit: int = 100, now=None):
+    """Palavras do user no `state` dado (`fresh` = exposto e ainda nao
+    vencido) — a leitura NOVA do painel do `/plano` (todo 14).
+
+    NAO e o `get_due_vocab`: este devolve so as linhas do estado pedido
+    (a `state` e uma COLUNA de cada linha). O `get_due_vocab` continua
+    devolvendo as VENCIDAS (filtro `due_at <= now`) — os dois nunca
+    se misturam.
+    """
+    alvo = state if state in VOCAB_STATES else "fresh"
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_VOCAB_COLS} FROM vocab"
+            " WHERE user_id = ? AND state = ? ORDER BY id ASC LIMIT ?",
+            (int(user_id), alvo, int(limit)),
+        ).fetchall()
+
+
+def seed_unit_vocab(user_id: int, unit_id: str, limit=None, now=None, *, conn=None):
+    """Semeia o vocabulario CURADO da unidade na fila de revisao (todo 11).
+
+    Para cada palavra curada da unidade:
+
+    - grava (ou preserva) a linha de `vocab` com `source='curated'`,
+      `unit_id` da unidade, `first_seen_at` = a exposicao e
+      `state='fresh'` (exposto e ainda nao vencido — o item recem
+      exposto nao entra em `/api/vocab/due`);
+    - o `due_at` da PALAVRA comeca no dia seguinte
+      (`now + SRS_SEED_WINDOW_HOURS`): o item curado so entra na
+      revisao no dia seguinte, para nao estourar a meta de 15 min com
+      8 itens novos + 8 vencidos;
+    - cria a oportunidade INICIAL da associacao (palavra x unidade) em
+      `review_opportunities` com `source='curated'`, `unit_id` da
+      unidade, `status='pendente'` e `review_due_at = now +
+      SRS_SEED_WINDOW_HOURS` — o vencimento PROPRIO da exposicao, NAO
+      o `due_at` herdado da palavra (o SM-2 reescreve o `due_at` da
+      palavra compartilhada).
+
+    A CHAVE da primeira exposicao e `(user_id, vocab_id, unit_id)`
+    (consulta a `review_opportunities`, NUNCA o `vocab.unit_id`): se a
+    associacao ja tem historia, o seeding NAO cria uma segunda cadeia
+    de oportunidades — a palavra pode ser re-exposta (atualiza o
+    `first_seen_at` e o que falta), mas a oportunidade inicial
+    continua a original. Cada associacao tem, no maximo, UMA cadeia.
+
+    LOTES: a lista e consumida do comeco para o fim em lotes de
+    `SRS_SEED_WINDOW` (8) itens. Os lotes sao agrupamentos de
+    ESCRITA, nao commits: todos sao gravados na MESMA transacao do
+    chamador — se o segundo lote falhar, a operacao inteira e revertida
+    (nenhuma sessao, nenhum item de `vocab`, nenhuma oportunidade).
+
+    `conn=` = a transacao do CHAMADOR (regra 17). Sem `conn=`, a
+    funcao abre a propria transacao (utilitario avulso de teste).
+
+    `limit=` limita o numero de itens desta chamada (teste de lote):
+    `limit=8` cria 8; a chamada seguinte cria os 4 restantes; a 3a
+    cria 0 e NAO reagenda os existentes.
+
+    Devolve `{"itens": N, "oportunidades": M}` (quantos itens e
+    quantas oportunidades esta chamada gravou).
+    """
+    from app import curriculum  # import local: evita ciclo (curriculum nao importa db)
+
+    agora_dt = _now_arg(now)
+    agora_iso = agora_dt.isoformat()
+    palavras = curriculum.unit_vocab(unit_id)
+    if limit is not None:
+        teto = int(limit)
+        if teto < 0:
+            teto = 0
+        palavras = palavras[:teto]
+    if not palavras:
+        return {"itens": 0, "oportunidades": 0}
+
+    vencimento = (agora_dt + timedelta(hours=SRS_SEED_WINDOW_HOURS)).isoformat()
+    itens_gravados = 0
+    oportunidades_gravadas = 0
+    with _escrita_vocab(conn) as c:
+        for inicio in range(0, len(palavras), SRS_SEED_WINDOW):
+            lote = palavras[inicio : inicio + SRS_SEED_WINDOW]
+            for palavra in lote:
+                linha = upsert_vocab_preserving(
+                    int(user_id),
+                    palavra["en"],
+                    pt=palavra["pt"],
+                    source="curated",
+                    now=agora_dt,
+                    conn=c,
+                    due_at=vencimento,
+                    state="fresh",
+                    unit_id=unit_id,
+                )
+                if linha is None:
+                    continue
+                vocab_id = int(linha["id"])
+                # A associacao (palavra x unidade) ja tem historia?
+                ja_existe = c.execute(
+                    "SELECT 1 FROM review_opportunities"
+                    " WHERE user_id = ? AND vocab_id = ? AND unit_id = ? LIMIT 1",
+                    (int(user_id), vocab_id, str(unit_id)),
+                ).fetchone()
+                if ja_existe is not None:
+                    # Re-exposicao: NAO cria uma segunda cadeia. A
+                    # palavra pode ser re-exposta (o `first_seen_at` foi
+                    # atualizado acima), mas a oportunidade inicial
+                    # continua a original.
+                    itens_gravados += 1
+                    continue
+                c.execute(
+                    "INSERT INTO review_opportunities (user_id, vocab_id, source,"
+                    " unit_id, review_due_at, status, created_at, ease,"
+                    " repetitions, interval_days)"
+                    " VALUES (?, ?, 'curated', ?, ?, 'pendente', ?, 2.5, 0, 0)",
+                    (
+                        int(user_id),
+                        vocab_id,
+                        str(unit_id),
+                        vencimento,
+                        agora_iso,
+                    ),
+                )
+                itens_gravados += 1
+                oportunidades_gravadas += 1
+    return {"itens": itens_gravados, "oportunidades": oportunidades_gravadas}
 
 
 def review_vocab(user_id: int, vocab_id: int, grade: int, now=None):
@@ -1217,11 +1526,21 @@ def review_vocab(user_id: int, vocab_id: int, grade: int, now=None):
                 interval_days = round(int(row["interval_days"]) * ease_old)
             ease = max(1.3, ease_old + (0.1 if grade == 5 else 0.0))
         due_at = now_dt + timedelta(days=interval_days)
-        conn.execute(
-            "UPDATE vocab SET ease = ?, interval_days = ?, repetitions = ?, due_at = ?"
-            " WHERE id = ? AND user_id = ?",
-            (ease, int(interval_days), int(repetitions), due_at.isoformat(), vocab_id, user_id),
+        # v10 (todo 11 (d)): o SM-2 AGENDA a palavra -> ela passa de
+        # 'fresh' (exposta e ainda nao vencida) para 'due'. O `state`
+        # so muda aqui (o agendamento); a exposicao (`first_seen_at`) e
+        # o `source` NAO sao tocados pelo SM-2.
+        tem_state = "state" in _colunas_vocab(conn)
+        sql = (
+            "UPDATE vocab SET ease = ?, interval_days = ?, repetitions = ?,"
+            " due_at = ?"
         )
+        params = [ease, int(interval_days), int(repetitions), due_at.isoformat()]
+        if tem_state:
+            sql += ", state = 'due'"
+        sql += " WHERE id = ? AND user_id = ?"
+        params.extend([vocab_id, user_id])
+        conn.execute(sql, tuple(params))
         return conn.execute(
             f"SELECT {_VOCAB_COLS} FROM vocab WHERE id = ? AND user_id = ?",
             (vocab_id, user_id),
@@ -1239,6 +1558,97 @@ def record_attempt(user_id: int, unit_id, acertos: int, total: int):
             f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
+
+
+# ---------------------------------------------------------------------------
+# Leitura das oportunidades de revisao (todo 11 (e))
+# ---------------------------------------------------------------------------
+
+_REVIEW_OPPORTUNITY_COLS = (
+    "id, user_id, vocab_id, source, unit_id, review_due_at, status,"
+    " attempt_id, responded_at, created_at, ease, repetitions, interval_days"
+)
+
+
+def get_review_opportunity(user_id: int, opportunity_id: int):
+    """Oportunidade de revisao do user (ou None).
+
+    A identidade da oportunidade e `palavra x unidade x vencimento` —
+    a MESMA palavra pode ter varias oportunidades na janela, entao o
+    `vocab_id` sozinho NAO identifica a oportunidade (regra 13).
+    """
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_REVIEW_OPPORTUNITY_COLS} FROM review_opportunities"
+            " WHERE id = ? AND user_id = ?",
+            (int(opportunity_id), int(user_id)),
+        ).fetchone()
+
+
+def list_review_opportunities(
+    user_id: int,
+    status: str | None = "pendente",
+    source: str | None = "curated",
+    now=None,
+    limit: int = 50,
+    conn=None,
+):
+    """Oportunidades de revisao do user (as MESMA coorte que a retencao
+    le), na ordem do vencimento.
+
+    A leitura e SEMPRE por `review_opportunities` — nunca por
+    `vocab.due_at` (que o SM-2 reescreve).
+
+    `now` filtra as VENCIDAS (`review_due_at <= now`); sem `now`, a
+    lista traz todas as do `status` pedido.
+    """
+    condicoes = ["user_id = ?"]
+    params: list = [int(user_id)]
+    if status is not None:
+        condicoes.append("status = ?")
+        params.append(str(status))
+    if source is not None:
+        condicoes.append("source = ?")
+        params.append(str(source))
+    if now is not None:
+        condicoes.append("review_due_at <= ?")
+        params.append(_now_arg(now).isoformat())
+    params.append(int(limit))
+    sql = (
+        f"SELECT {_REVIEW_OPPORTUNITY_COLS} FROM review_opportunities"
+        f" WHERE {' AND '.join(condicoes)}"
+        " ORDER BY review_due_at ASC, id ASC LIMIT ?"
+    )
+    if conn is not None:
+        return conn.execute(sql, tuple(params)).fetchall()
+    with get_connection() as c:
+        return c.execute(sql, tuple(params)).fetchall()
+
+
+def opportunity_ids_do_assignment(assignment) -> set[int]:
+    """`opportunity_id`s atribuidos a um plano (do `assignment_json`).
+
+    Usado pela rota do SRS para saber se uma oportunidade esta
+    RESERVADA por um plano ABERTO (regra 13 (3b)): o canal EXTRA nao
+    pode consumir uma oportunidade que o plano atribuiu.
+    """
+    ids: set[int] = set()
+    if not isinstance(assignment, dict):
+        return ids
+    itens = assignment.get("itens")
+    if not isinstance(itens, list):
+        return ids
+    for item in itens:
+        if not isinstance(item, dict):
+            continue
+        bruto = item.get("opportunity_id")
+        if bruto is None:
+            continue
+        try:
+            ids.add(int(bruto))
+        except (TypeError, ValueError):
+            continue
+    return ids
 
 
 def get_user_learning(user_id: int):
