@@ -797,7 +797,10 @@ def learning_level_insights(current_user: dict = Depends(get_current_user)):
     - `nivel`: a faixa de trabalho PERSISTIDA (`user_learning.nivel`);
     - `nivel_anterior`: a faixa de onde a última mudança veio
       (`level_history_json`), ou a própria faixa quando não há histórico;
-    - `confidence`: fração das sessões elegíveis que sustentam a faixa;
+    - `confidence`: fração das sessões elegíveis que sustentam a faixa
+      (estimativa atual do motor);
+    - `level_confidence`: a confiança GRAVADA na última mudança da faixa
+      (`user_learning.level_confidence`);
     - `reason`: a razão legível (pt-BR) — a da última decisão gravada
       (`user_learning.level_reason`) quando existe, senão a estimativa
       do motor (que nomeia a condição que faltou);
@@ -874,6 +877,7 @@ def learning_level_insights(current_user: dict = Depends(get_current_user)):
         "nivel": nivel_persistido,
         "nivel_anterior": nivel_anterior,
         "confidence": estimativa.get("confidence"),
+        "level_confidence": perfil.get("level_confidence"),
         "reason": reason,
         "source": fonte,
         "support_level": perfil.get("support_level"),

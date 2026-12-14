@@ -715,6 +715,7 @@ def test_insights_returns_the_contracted_shape(client, ana):
         "nivel",
         "nivel_anterior",
         "confidence",
+        "level_confidence",
         "reason",
         "source",
         "support_level",
