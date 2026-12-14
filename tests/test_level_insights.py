@@ -629,6 +629,38 @@ def test_insights_rejects_an_invalid_cookie(client, ana):
     assert resp.status_code == 401
 
 
+def test_insights_rejects_a_session_of_a_removed_user(client, ana):
+    """(3) sessão cujo usuário foi removido → 401 (nunca 500, nunca
+    vazamento de dados de outro aluno)."""
+    orfa = client.post(
+        "/api/auth/register",
+        json={"nome": "Orfa", "email": "orfa@example.com", "senha": "senha-forte-3"},
+    )
+    assert orfa.status_code == 201, orfa.text
+    token = "token-de-usuario-removido"
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO sessions (token_hash, user_id, criado_em, expira_em)"
+                " VALUES (?, ?, ?, ?)",
+                (
+                    auth._token_hash(token),
+                    int(orfa.json()["id"]),
+                    _iso(T0),
+                    _iso(T0 + timedelta(days=30)),
+                ),
+            )
+            conn.execute("DELETE FROM users WHERE id = ?", (int(orfa.json()["id"]),))
+    finally:
+        conn.close()
+
+    client.cookies.set("session", token)
+    resp = client.get("/api/learning/level/insights")
+    assert resp.status_code in (401, 403)
+    assert "nivel" not in (resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {})
+
+
 def test_insights_reads_only_the_session_user(client, ana):
     """(3) o `user_id` vem da SESSÃO: outro aluno não enxerga a faixa
     nem o histórico do primeiro."""
