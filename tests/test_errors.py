@@ -6,6 +6,9 @@ Provas (aceites do brief do todo 6):
   corrompido e texto vazio;
 - detecta `preposicao` com `confidence == 1.0` quando o item `verificada`
   do currículo já está anotado (produtor: o loader);
+- a anotação INJETADA pelo chamador (item forjado, item inexistente no
+  currículo, fabricação mínima) NUNCA ativa família — a detecção
+  ABSTÉM, nunca `confidence == 1.0`;
 - `next_rung(0, 'failed') == 1`, `next_rung(0, 'valid') == 0`,
   `next_rung(3, 'failed') == 3` (não estoura);
 - `MAX_INTERRUPTIONS_PER_TURN = 1` (o segundo erro do mesmo turno não
@@ -23,6 +26,7 @@ DB temporário por teste (`tmp_path` + `DB_PATH`), relógio congelado
 (`now=` injetável) e NENHUMA rota de sucessor é exercitada.
 """
 
+import json
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -74,6 +78,47 @@ def _linhas(db_file, sql, params=()):
 
 def _colunas(db_file, tabela):
     return [r["name"] for r in _linhas(db_file, f"PRAGMA table_info({tabela})")]
+
+
+@pytest.fixture()
+def curriculo_anotado(tmp_path, monkeypatch):
+    """Um currículo CURADO (JSON real) cujo item declara `error_family`.
+
+    Este é o ÚNICO produtor honesto da anotação: o loader (`app/curriculum.py`)
+    lê o JSON e a anotação sai de lá. Sem um currículo curado assim, a
+    via (a) não tem o que ativar — e a detecção ABSTÉM.
+
+    O arquivo é TEMPORÁRIO (`tmp_path`): `app/curriculum.json` (o
+    shipped) NÃO é tocado.
+    """
+    arquivo = tmp_path / "curriculum_anotado.json"
+    cur = {
+        "placement": [
+            {
+                "id": f"p{i}",
+                "kind": "choice",
+                "prompt_en": "x",
+                "options": ["a", "b"],
+            }
+            for i in range(1, 9)
+        ],
+        "units": {
+            "A1": [
+                {
+                    "id": "A1-U1",
+                    "titulo": "Cumprimentos",
+                    "can_do": "Cumprimentar pessoas",
+                    "vocabulario": [{"en": "hello", "pt": "ola"}],
+                    "frases_modelo": ["I am good in English."],
+                    "topicos_conversa": ["greetings"],
+                    "error_family": "preposicao",
+                }
+            ]
+        },
+    }
+    arquivo.write_text(json.dumps(cur), encoding="utf-8")
+    monkeypatch.setattr(curriculum, "CURRICULUM_PATH", arquivo)
+    return arquivo
 
 
 # ---------------------------------------------------------------------------
@@ -169,18 +214,24 @@ def test_detect_abstain_texto_vazio():
 
 
 def test_detect_anotacao_do_loader_ativa_preposicao_com_confianca_1(
-    monkeypatch,
+    curriculo_anotado,
 ):
-    """Um item `verificada` anotado pelo loader ativa a familia."""
-    unit = curriculum.get_unit("A1-U1")
-    unit["error_family"] = "preposicao"
-    itens = curriculum._items_reconhecer(unit)
-    item = itens[0]
+    """Um item `verificada` anotado pelo LOADER ativa a familia.
+
+    O produtor e o loader lendo um curriculo CURADO (o `error_family`
+    esta no JSON) — e o item entregue pelo chamador CONFIRMA essa
+    familia (a que o loader produz).
+    """
+    item = curriculum.get_item("A1-U1-s1-i1")
+    assert item["error_family"] == "preposicao"
+    assert item["kind"] == "verificada"
 
     r = errors.detect_family("I am good in English.", "", {"item": item})
     assert r["family"] == "preposicao"
     assert r["confidence"] == 1.0
     assert "preposicao" in r["evidence"]
+    # A evidencia so afirma o produtor quando o item E canonico.
+    assert "produtor: loader app.curriculum" in r["evidence"]
 
 
 def test_detect_item_sem_anotacao_nao_ativa_nada_por_essa_via():
@@ -206,6 +257,90 @@ def test_detect_item_com_error_family_desconhecido_abstem():
     item["error_family"] = "familia_inexistente"
     r = errors.detect_family("I am good in English.", "", {"item": item})
     assert r["confidence"] != 1.0
+
+
+# ---------------------------------------------------------------------------
+# (b) Deteccao — a ANOTACAO INJETADA pelo CHAMADOR nunca ativa a familia
+# ---------------------------------------------------------------------------
+#
+# O produtor da anotacao `error_family` e o LOADER. Um `item` entregue
+# pelo chamador pode CONFIRMAR a familia do item CANONICO, mas nunca a
+# CRIAR: item inexistente no curriculo, fabricacao minima ou familia
+# divergente da do canonico => ABSTENCIO (nunca `confidence == 1.0`).
+
+
+def test_detect_anotacao_injetada_em_item_inexistente_abstem():
+    """(A) `item_id` que NAO existe no curriculo + familia injetada."""
+    assert curriculum.get_item("A1-U9-s1-i1") is None
+    fabricated = {
+        "item_id": "A1-U9-s1-i1",
+        "unit_id": "A1-U9",
+        "step_id": "A1-U9-s1",
+        "kind": "verificada",
+        "error_family": "preposicao",
+    }
+    r = errors.detect_family("I am good in English.", "", {"item": fabricated})
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+    # A evidencia NAO pode afirmar o produtor: o item nao e canonico.
+    assert "produtor: loader app.curriculum" not in r["evidence"]
+
+
+def test_detect_anotacao_injetada_em_item_real_abstem():
+    """(B) item REAL do curriculo (sem familia) + familia injetada."""
+    item = dict(curriculum.get_item("A1-U1-s1-i1"))
+    assert item["error_family"] is None
+    item["error_family"] = "preposicao"
+    r = errors.detect_family("I am good in English.", "", {"item": item})
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+    assert "produtor: loader app.curriculum" not in r["evidence"]
+
+
+def test_detect_fabricacao_minima_com_familia_injetada_abstem():
+    """(C) fabricacao minima (so `item_id` + `error_family`)."""
+    fabricated = {"item_id": "A1-U9-s1-i1", "error_family": "preposicao"}
+    r = errors.detect_family("I am good in English.", "", {"item": fabricated})
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+    assert "produtor: loader app.curriculum" not in r["evidence"]
+
+
+def test_detect_texto_sem_erro_com_item_fabricado_abstem():
+    """(D) texto SEM erro + item fabricado com familia injetada."""
+    fabricated = {
+        "item_id": "A1-U9-s1-i1",
+        "unit_id": "A1-U9",
+        "step_id": "A1-U9-s1",
+        "kind": "verificada",
+        "error_family": "preposicao",
+    }
+    r = errors.detect_family("Everything is fine today.", "", {"item": fabricated})
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+
+
+def test_detect_familia_divergente_do_canonico_abstem(
+    curriculo_anotado,
+):
+    """A familia entregue DIVERGE da do canonico: a divergencia nao ativa."""
+    item = dict(curriculum.get_item("A1-U1-s1-i1"))
+    assert item["error_family"] == "preposicao"
+    item["error_family"] = "vocabulario"
+    r = errors.detect_family("I am good in English.", "", {"item": item})
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+
+
+def test_detect_item_confirmador_da_familia_canonica_ativa(
+    curriculo_anotado,
+):
+    """O item entregue que CONFIRMA a familia do canonico ainda ativa."""
+    item = dict(curriculum.get_item("A1-U1-s1-i1"))
+    item["error_family"] = "preposicao"  # igual a do canonico
+    r = errors.detect_family("I am good in English.", "", {"item": item})
+    assert r["family"] == "preposicao"
+    assert r["confidence"] == 1.0
 
 
 # ---------------------------------------------------------------------------

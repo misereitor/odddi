@@ -13,16 +13,19 @@ Contratos que este módulo fixa:
    `{family, confidence, evidence}` e ABSTÉM (`family=None`) quando o
    texto é ambíguo. A família só é ativada com evidência EXPLÍCITA e de
    PRODUTOR DEFINIDO:
-   (a) o item `verificada` do currículo cujo conteúdo declara a
-       família-alvo — anotação produzida pelo LOADER
+   (a) o item `verificada` CANÔNICO do currículo cujo conteúdo declara
+       a família-alvo — anotação produzida pelo LOADER
        (`app/curriculum.py`), nunca pelo LLM; ou
    (b) um match determinístico contra uma regra curada deste módulo.
    Duas famílias que casam no mesmo texto = ambiguidade = abstention
    (o caso "erro multi-erro sem pista").
-   A anotação NUNCA vem de um `error_family` solto no contexto: ela vem
-   do ITEM (o produto do loader) ou do item canônico resolvido pelo
-   loader — um `context["error_family"]` que o loader não produz não
-   ativa nada.
+   A anotação NUNCA vem de um `error_family` solto no contexto: a ÚNICA
+   fonte da família-alvo é o item CANÔNICO resolvido pelo loader. O item
+   ENTREGUE pelo chamador só pode CONFIRMAR essa família — nunca a
+   criar: um `context["error_family"]` solto, um item que não existe no
+   currículo, um item entregue com família DIVERGENTE do canônico, ou
+   qualquer anotação que o loader não produz NENHUMA ativam nada — a
+   detecção ABSTÉM (nunca `confidence == 1.0`).
 3. `LADDER_RUNGS` = 4 degraus: `recast` -> `clarification_request` ->
    `metalinguistic_clue` -> `explicit`. `next_rung` reseta em 0 no
    reparo VÁLIDO, avança 1 no reparo FALHO, não move no reparo
@@ -244,10 +247,21 @@ CONFIDENCE_REGRA: float = 0.6
 # Confianca da abstention (nenhuma familia ativada).
 CONFIDENCE_ABSTENCAO: float = 0.0
 
-# Formato do `item_id` do loader: `<unit_id>-s<n>-i<m>` (ex.: `A1-U1-s1-i1`).
-_ITEM_ID_RE = re.compile(
-    r"^(?P<unit>[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*)-(?P<step>s[1-4])-i(?P<idx>\d+)$"
-)
+# ---------------------------------------------------------------------------
+# (b) Estados da anotacao `error_family` (o PRODUTOR decide)
+# ---------------------------------------------------------------------------
+
+# A anotacao foi CONFIRMADA pelo item CANONICO do loader: a via (a)
+# aplica (confianca 1.0).
+ANOTACAO_CONFIRMADA: str = "confirmada"
+# NINGUEM declara familia (o item nao tem `error_family`): resta a via
+# (b) (regra curada) ou a abstention.
+ANOTACAO_AUSENTE: str = "ausente"
+# ALGUEM declara uma familia, mas o loader canonico NAO a confirma
+# (item inexistente no curriculo, familia que o loader nao produz, ou
+# familia divergente da do canonico): a deteccao ABSTEVE — nunca
+# `confidence == 1.0` por uma anotacao sem produtor.
+ANOTACAO_REJEITADA: str = "rejeitada"
 
 
 class LadderDomainError(ValueError):
@@ -281,42 +295,45 @@ def _tokens_analisaveis(texto_norm: str) -> list[str]:
     return [t for t in texto_norm.split() if any(ch.isalpha() for ch in t)]
 
 
-def _item_compativel(item: dict[str, Any]) -> bool:
-    """True quando o objeto parece um item do loader (`app/curriculum.py`).
+def _familia_declarada(item: Any) -> str | None:
+    """A família que um objeto `item` DECLARA, ou `None`.
 
-    O loader nomeia o item `<unit_id>-s<n>-i<m>` e grava `unit_id`,
-    `step_id` e `kind` em todo item. Um objeto que não respeita essa
-    forma não é produto do loader e portanto não carrega anotação
-    confiável.
+    Só conta uma família REAL da taxonomia (as 5 do rubric + `outro`):
+    uma string vazia, um tipo errado ou uma família fora da taxonomia
+    NÃO é uma declaração.
     """
-    item_id = item.get("item_id")
-    if not isinstance(item_id, str) or not item_id:
-        return False
-    casa = _ITEM_ID_RE.match(item_id)
-    if casa is None:
-        return False
-    unit_id = item.get("unit_id")
-    if isinstance(unit_id, str) and unit_id and unit_id != casa.group("unit"):
-        return False
-    step_id = item.get("step_id")
-    if isinstance(step_id, str) and step_id:
-        if step_id != f"{casa.group('unit')}-{casa.group('step')}":
-            return False
-    kind = item.get("kind")
-    if isinstance(kind, str) and kind and kind != "verificada":
-        return False
-    return True
+    if not isinstance(item, dict):
+        return None
+    familia = item.get("error_family")
+    if isinstance(familia, str) and familia.strip() in ERROR_FAMILIES:
+        return familia.strip()
+    return None
 
 
-def _anotacao_do_produtor(contexto: dict[str, Any]) -> tuple[str, str] | None:
-    """`(familia, item_id)` da ANOTAÇÃO que tem PRODUTOR DEFINIDO.
+def _anotacao_do_produtor(contexto: dict[str, Any]) -> tuple[str, str, str]:
+    """`(estado, familia, item_id)` da ANOTAÇÃO e do seu PRODUTOR.
 
-    A anotação `error_family` é sempre a do LOADER (`app/curriculum.py`):
-    primeiro o item canônico resolvido pelo loader (`curriculum.get_item`),
-    depois o item ENTREGUE pelo chamador (que é o produto do loader).
+    O PRODUTOR da anotação `error_family` é o LOADER
+    (`app/curriculum.py`): a ÚNICA fonte da família-alvo é o item
+    CANÔNICO resolvido por `curriculum.get_item`.
 
-    Um `error_family` que não está num item — nem canônico, nem entregue
-    — não tem produtor e NÃO ativa nada.
+    O item ENTREGUE pelo chamador (`contexto["item"]`) NUNCA cria uma
+    família: ele pode apenas CONFIRMAR a família do canônico. Três
+    estados:
+
+    - `ANOTACAO_CONFIRMADA`: o canônico declara uma família da
+      taxonomia e o item entregue não a contradiz → a via (a) aplica
+      (`confidence == 1.0`);
+    - `ANOTACAO_AUSENTE`: ninguém declara família → resta a via (b)
+      (regra curada) ou a abstention;
+    - `ANOTACAO_REJEITADA`: alguém declara uma família, mas o loader
+      canônico NÃO a confirma (item inexistente no currículo, família
+      que o loader não produz, ou família divergente da do canônico) →
+      a detecção ABSTÉM. Nunca `confidence == 1.0` por uma anotação
+      que o loader não produz.
+
+    Um `error_family` solto no contexto (sem item) não tem produtor e
+    não ativa nada.
     """
     item = contexto.get("item")
     item_id = None
@@ -329,21 +346,42 @@ def _anotacao_do_produtor(contexto: dict[str, Any]) -> tuple[str, str] | None:
         if isinstance(bruto, str) and bruto:
             item_id = bruto
     if item_id is None:
-        return None
+        # Nenhum item: um `error_family` solto no contexto nao tem
+        # produtor e nao ativa nada.
+        return ANOTACAO_AUSENTE, None, ""
 
-    # (1) o item CANÔNICO do loader — a fonte da anotação curada.
+    declarada = _familia_declarada(item)
+
+    # (1) o item CANONICO do loader — a UNICA fonte da anotacao curada.
     canonico = curriculum.get_item(item_id)
-    if canonico is not None:
-        familia = canonico.get("error_family")
-        if isinstance(familia, str) and familia.strip() in ERROR_FAMILIES:
-            return familia.strip(), str(canonico.get("item_id"))
+    if canonico is None:
+        # O item nao existe no curriculo: a anotacao do chamador nao tem
+        # produtor (o loader nunca produziu esse item).
+        if declarada is not None:
+            return ANOTACAO_REJEITADA, None, item_id
+        return ANOTACAO_AUSENTE, None, item_id
 
-    # (2) o item ENTREGUE pelo chamador (o produto do loader).
-    if isinstance(item, dict) and _item_compativel(item):
-        familia = item.get("error_family")
-        if isinstance(familia, str) and familia.strip() in ERROR_FAMILIES:
-            return familia.strip(), str(item.get("item_id"))
-    return None
+    canonica = _familia_declarada(canonico)
+    if canonica is None:
+        # O canonico nao declara familia: a via (a) nao se aplica.
+        if declarada is not None:
+            return ANOTACAO_REJEITADA, None, item_id
+        return ANOTACAO_AUSENTE, None, item_id
+
+    # A via (a) e do item `verificada` (brief do todo 6): um item
+    # `praticada` do canonico nao ativa familia por anotacao. O `kind` do
+    # canonico e derivado pelo servidor (regra 11) — o do item entregue
+    # pelo chamador NAO e consultado.
+    kind = canonico.get("kind")
+    if isinstance(kind, str) and kind and kind != "verificada":
+        return ANOTACAO_REJEITADA, None, item_id
+
+    # (2) o item ENTREGUE pelo chamador (produto do loader) so CONFIRMA:
+    #     se ele contradiz o canonico, a divergencia nao ativa nada.
+    if declarada is not None and declarada != canonica:
+        return ANOTACAO_REJEITADA, None, item_id
+
+    return ANOTACAO_CONFIRMADA, canonica, str(canonico.get("item_id"))
 
 
 def _familias_das_regras(texto_norm: str) -> list[tuple[str, str]]:
@@ -363,10 +401,15 @@ def detect_family(text_en, text_pt=None, context=None) -> dict:
     `family` é `None` quando o texto é ambíguo (abstention). A família
     só é ativada com evidência EXPLÍCITA e de PRODUTOR DEFINIDO:
 
-    (a) o item `verificada` do currículo cujo conteúdo declara a
-        família-alvo — anotação produzida pelo loader
+    (a) o item `verificada` CANÔNICO do currículo cujo conteúdo declara
+        a família-alvo — anotação produzida pelo loader
         (`app/curriculum.py`); ou
     (b) um match determinístico contra uma regra curada deste módulo.
+
+    O item ENTREGUE pelo chamador (`context["item"]`) só CONFIRMA a
+    família do canônico: se o item não existe no currículo, ou se a
+    família declarada divergir da do canônico, a via (a) NÃO se aplica e
+    a detecção ABSTÉM (nunca `confidence == 1.0`).
 
     NUNCA depende do LLM, NUNCA de uma anotação que o loader não
     produz, e NUNCA classifica texto ambíguo.
@@ -379,15 +422,27 @@ def detect_family(text_en, text_pt=None, context=None) -> dict:
     """
     ctx = context if isinstance(context, dict) else {}
 
-    anotada = _anotacao_do_produtor(ctx)
-    if anotada is not None:
-        familia, item_id = anotada
+    estado, familia, item_id = _anotacao_do_produtor(ctx)
+    if estado == ANOTACAO_CONFIRMADA:
         deteccao = {
             "family": familia,
             "confidence": CONFIDENCE_ANOTACAO,
             "evidence": (
                 f"item {item_id} do curriculo declara error_family={familia} "
                 "(produtor: loader app.curriculum)"
+            ),
+        }
+    elif estado == ANOTACAO_REJEITADA:
+        # Havia uma anotacao, mas o loader canonico NAO a confirma: a
+        # deteccao ABSTEVE (nunca `confidence == 1.0` por uma anotacao
+        # que o loader nao produz).
+        deteccao = {
+            "family": None,
+            "confidence": CONFIDENCE_ABSTENCAO,
+            "evidence": (
+                "anotacao de familia rejeitada: o loader canonico nao "
+                "confirma a familia declarada pelo item "
+                f"{item_id}; sem familia ativada"
             ),
         }
     else:
