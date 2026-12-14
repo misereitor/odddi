@@ -166,10 +166,13 @@ def test_chat_invalid_always_fallback_200_nothing_broken(client, mock_llm):
     assert mock_llm.request_count == 2  # tentou + 1 retry, desistiu sem 500
     assert body["correction"] is None
     assert body["new_vocab"] == []
-    assert body["reply_en"] == mock_llm_server.GARBAGE
+    # Fallback AMIGAVEL (todo 10): o aluno NUNCA ve o JSON cru do
+    # modelo — o texto devolvido e o fallback, e o turno nao se perde.
+    assert body["reply_en"] == tutor.FALLBACK_AMIGAVEL
+    assert mock_llm_server.GARBAGE not in body["reply_en"]
     msgs = client.get(f"/api/sessions/{body['session_id']}/messages").json()
     assert [m["role"] for m in msgs] == ["user", "assistant"]
-    assert msgs[1]["text_en"] == mock_llm_server.GARBAGE
+    assert msgs[1]["text_en"] == tutor.FALLBACK_AMIGAVEL
     assert msgs[1]["correction_json"] is None
 
 

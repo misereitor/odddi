@@ -82,7 +82,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app import db
+from app import curriculum, db, errors, plan
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["tutor"])
@@ -146,6 +146,62 @@ def modo_conversa_valido(valor) -> str:
     return valor if valor in CONVERSATION_MODES else DEFAULT_CONVERSATION_MODE
 DEFAULT_META_DIA_MIN = 15
 LLM_TIMEOUT_SECONDS = 60
+
+# ---------------------------------------------------------------------------
+# Teto real (em Python) do `new_vocab` que o LLM pode sugerir. O prompt
+# JA pede "0-3 useful words"; o teto aqui e o que VALE (o LLM nao decide
+# quantas palavras entram no SRS).
+SRS_LLM_NEW_VOCAB_CAP = 3
+
+# Tetos de CONTEXTO do prompt (a co-residencia de GPU nao sobra: o
+# `OLLAMA_CONTEXT_LENGTH` e 8192 e o gemma4:12b + whisper ocupam quase
+# toda a VRAM). O material curado da unidade entra LIMITADO e ORDENADO
+# por relevancia ao passo ativo.
+PROMPT_MAX_VOCAB = 8
+PROMPT_MAX_FRASES = 3
+PROMPT_MAX_TOPICOS = 2
+
+# Fallback AMIGAVEL: quando o LLM devolve lixo (JSON invalido) na 2a
+# tentativa, o aluno recebe um texto que convida a repetir — NUNCA o
+# JSON cru do modelo. O turno nao se perde: 200, `correction` None e
+# `new_vocab` vazio.
+FALLBACK_AMIGAVEL = (
+    "Sorry, I did not catch that. Could you say it again in English?"
+)
+
+# O OBJETIVO do aluno traduzido pt-BR -> EN curto (o prompt e em EN).
+# A chave e a MESMA de `app/plan.py:GOAL_TASK_AFFINITY`; a entrada
+# "sem_afinidade" e a usada quando o `goal` e nulo/vazio/invalido.
+GOAL_PROMPT_EN = {
+    plan.GOAL_SEM_AFINIDADE: (
+        "the learner has no stated goal yet, so practise the task of the "
+        "current unit in a generic, everyday way"
+    ),
+    "viagem": (
+        "the learner wants practical travel English: useful phrases for "
+        "transport, accommodation, restaurants and asking for directions"
+    ),
+    "trabalho": (
+        "the learner wants professional English for work: introductions, "
+        "explaining their routine, meetings and polite requests"
+    ),
+    "estudos": (
+        "the learner wants English for studying: explaining what they "
+        "learned, giving an argument and using academic connectors"
+    ),
+    "morar-fora": (
+        "the learner wants everyday survival English for living abroad: "
+        "handling daily errands, appointments and paperwork"
+    ),
+    "hobby": (
+        "the learner wants free conversation about their interests and "
+        "hobbies"
+    ),
+    "outro": (
+        "the learner has a personal goal of their own; keep the "
+        "conversation open and practical"
+    ),
+}
 # Latencia (R1): gemma4 pensando consome a geracao inteira medido (905
 # tokens / ~24s no probe direto vs 156 / ~4s com think desligado) sem
 # melhorar o JSON do tutor. O teto e so anti-runaway em 1024: 512 ja
@@ -313,16 +369,95 @@ def _extract_json_object(raw: str):
     return None
 
 
-def parse_tutor_payload(raw: str):
+def _explicacao_fallback(family) -> str:
+    """Explicacao PT-BR curta quando o LLM mandou `correction` sem
+    `explanation_pt` (o payload NUNCA e derrubado por isso).
+
+    O texto e derivado da FAMILIA ativa (taxonomia de `app/errors.py`),
+    nao do LLM: e uma constatacao do servidor, nao uma avaliacao.
+    """
+    if family and family in errors.ERROR_FAMILIES:
+        return (
+            "Revise esta parte da frase: o ponto principal a corrigir "
+            f"agora e o uso de {family.replace('_', ' ')}."
+        )
+    return (
+        "Revise esta parte da frase: ajuste o uso das palavras e a "
+        "ordem para deixar a frase mais natural em ingles."
+    )
+
+
+def _correction_tolerante(correction, family=None):
+    """Normaliza a `correction` do LLM SEM nunca derrubar o payload.
+
+    Devolve a correcao normalizada ou `None` (descartada). A regra
+    NORMATIVA: so a AUSENCIA de `reply_en`/`reply_pt` derruba o payload
+    inteiro; uma correcao incompleta e DESCARTADA (ou completada com
+    uma explicacao de fallback) e o `reply` do aluno e preservado.
+
+    - `correction` ausente/None -> None (turno salvo sem correcao);
+    - `correction` NAO e objeto (string/number/lista) -> None
+      (descartada, reply preservada);
+    - `corrected` ausente/vazio -> None (descartada, reply preservada);
+    - `explanation_pt` ausente/vazio -> a correcao e MANTIDA e a
+      explicacao e preenchida pelo fallback da familia ativa;
+    - `original`/`family`/`rung_achieved` sao tolerantes: `original`
+      vira str, `family` so vale se for da taxonomia, `rung_achieved`
+      so vale se for inteiro dentro de `0..LADDER_MAX_RUNG`.
+    """
+    if correction is None:
+        return None
+    if not isinstance(correction, dict):
+        return None
+    corrected = correction.get("corrected")
+    if not isinstance(corrected, str) or not corrected.strip():
+        return None
+    explanation_pt = correction.get("explanation_pt")
+    if not isinstance(explanation_pt, str) or not explanation_pt.strip():
+        explanation_pt = _explicacao_fallback(family)
+    original = correction.get("original")
+    if original is not None and not isinstance(original, str):
+        original = str(original)
+    saida = {
+        "original": original,
+        "corrected": corrected.strip(),
+        "explanation_pt": explanation_pt.strip(),
+    }
+    # `family`/`rung_achieved` sao SUGESTOES do LLM (regra 11: quem
+    # decide o degrau gravado e o servidor). O schema novo expoe os
+    # dois; aqui eles so valem se forem coerentes com a taxonomia.
+    familia = correction.get("family")
+    if isinstance(familia, str) and familia.strip():
+        familia = familia.strip()
+        if familia in errors.ERROR_FAMILIES:
+            saida["family"] = familia
+    rung = correction.get("rung_achieved")
+    if (
+        isinstance(rung, int)
+        and not isinstance(rung, bool)
+        and 0 <= rung <= errors.LADDER_MAX_RUNG
+    ):
+        saida["rung_achieved"] = rung
+    return saida
+
+
+def parse_tutor_payload(raw: str, family=None):
     """Valida a saida do LLM no schema do plano; None se invalida.
+
+    REGRA NORMATIVA (todo 10): o payload SO e rejeitado quando falta
+    o `reply` (nem `reply_en` nem `reply_pt` com texto). Uma
+    `correction` incompleta NUNCA invalida a resposta do aluno — ela e
+    descartada (ou completada com a explicacao de fallback da familia
+    ativa) e o `reply` e preservado.
 
     Regras R6 (aditivas/tolerantes): reply_en e reply_pt sao str|null —
     basta UM deles nao-vazio (aprender vive so de reply_pt); phrase_en
-    ausente/invalida vira None sem invalidar o resto. correction null
-    ou dict com corrected/explanation_pt str (original None/str);
-    new_vocab lista — itens invalidos sao descartados (nunca quebram o
-    chat); level_suggestion ausente vira None (e ignorado: nao muda o
-    nivel). Saida pre-R6 (so reply_en) continua valida.
+    ausente/invalida vira None sem invalidar o resto. new_vocab lista —
+    itens invalidos sao descartados e o total e limitado a
+    `SRS_LLM_NEW_VOCAB_CAP` (o teto real e em Python, nao no prompt);
+    level_suggestion ausente vira None (e IGNORADO: nao muda o nivel —
+    `level_suggestion_applied` fica False). Saida pre-R6 (so reply_en)
+    continua valida.
     """
     obj = _extract_json_object(raw)
     if obj is None:
@@ -344,28 +479,15 @@ def parse_tutor_payload(raw: str):
             and isinstance(fpt, str) and fpt.strip()
         ):
             phrase_en = {"en": fen.strip(), "pt": fpt.strip()}
-    correction = obj.get("correction")
-    if correction is not None:
-        if not isinstance(correction, dict):
-            return None
-        corrected = correction.get("corrected")
-        explanation_pt = correction.get("explanation_pt")
-        if not isinstance(corrected, str) or not corrected.strip():
-            return None
-        if not isinstance(explanation_pt, str) or not explanation_pt.strip():
-            return None
-        original = correction.get("original")
-        if original is not None and not isinstance(original, str):
-            original = str(original)
-        correction = {
-            "original": original,
-            "corrected": corrected.strip(),
-            "explanation_pt": explanation_pt.strip(),
-        }
+    # TOLERANTE: a correcao nunca derruba o payload (so a falta de
+    # `reply` derruba).
+    correction = _correction_tolerante(obj.get("correction"), family=family)
     new_vocab = []
     raw_vocab = obj.get("new_vocab")
     if isinstance(raw_vocab, list):
         for item in raw_vocab:
+            if len(new_vocab) >= SRS_LLM_NEW_VOCAB_CAP:
+                break
             if not isinstance(item, dict):
                 continue
             en = item.get("en")
@@ -399,21 +521,28 @@ def parse_tutor_payload(raw: str):
         "correction": correction,
         "new_vocab": new_vocab,
         "level_suggestion": level_suggestion,
+        # O LLM nunca muda o nivel do aluno: a sugestao e lida, mas
+        # NUNCA aplicada (o campo explicito deixa o descarte visivel).
+        "level_suggestion_applied": False,
         "repeat_en": repeat_en,
     }
 
 
-def call_tutor_llm(messages):
+def call_tutor_llm(messages, family=None):
     """LLM com 1 retry em JSON invalido. Devolve payload validado.
 
     - JSON valido (1a ou 2a chamada): payload do schema.
-    - Invalido nas 2: fallback texto puro — reply_en = texto cru da
-      ultima resposta (strip; se vazio, frase generica em EN),
-      correction null, new_vocab []. Nunca excecao por invalido.
+    - Invalido nas 2: FALLBACK AMIGAVEL — reply_en = `FALLBACK_AMIGAVEL`
+      (texto AMIGAVEL, NUNCA o JSON cru do modelo), correction null,
+      new_vocab []. Nunca excecao por invalido.
     - LLMConnectionError propaga (rota -> 502).
+
+    `family` e a familia de erro ATIVA da sessao (taxonomia de
+    `app/errors.py`): ela completa a `explanation_pt` ausente e vem no
+    schema do retry.
     """
     raw = _call_llm_once(messages)
-    parsed = parse_tutor_payload(raw)
+    parsed = parse_tutor_payload(raw, family=family)
     if parsed is not None:
         return parsed
     retry_messages = messages + [
@@ -426,7 +555,8 @@ def call_tutor_llm(messages):
                 '{"reply_en": string|null, "reply_pt": string|null,'
                 ' "phrase_en": {"en": string, "pt": string} or null,'
                 ' "correction": {"original": string|null,'
-                ' "corrected": string, "explanation_pt": string} or null,'
+                ' "corrected": string, "explanation_pt": string,'
+                ' "family": string|null, "rung_achieved": integer|null} or null,'
                 ' "repeat_en": string|null,'
                 ' "new_vocab": [{"en": string, "pt": string,'
                 ' "example_en": string}], "level_suggestion": "A1"}'
@@ -435,20 +565,173 @@ def call_tutor_llm(messages):
         },
     ]
     raw2 = _call_llm_once(retry_messages)
-    parsed2 = parse_tutor_payload(raw2)
+    parsed2 = parse_tutor_payload(raw2, family=family)
     if parsed2 is not None:
         return parsed2
-    fallback_text = raw2.strip() if isinstance(raw2, str) else ""
-    if not fallback_text:
-        fallback_text = "Sorry, could you say that again?"
     return {
-        "reply_en": fallback_text,
+        "reply_en": FALLBACK_AMIGAVEL,
         "reply_pt": None,
         "phrase_en": None,
         "correction": None,
         "new_vocab": [],
         "level_suggestion": None,
+        "level_suggestion_applied": False,
         "repeat_en": None,
+    }
+
+
+def _goal_do_aluno(user_id: int) -> str:
+    """Objetivo do aluno (`user_prefs.goal`) no vocabulario de
+    `app/plan.py:GOAL_TASK_AFFINITY`.
+
+    Goal NULO, vazio ou invalido cai em `plan.GOAL_SEM_AFINIDADE`
+    ("sem_afinidade") — a entrada padrao do mapa: o onboarding pulado
+    nao pode quebrar o prompt.
+    """
+    try:
+        prefs = db.get_user_prefs(user_id)
+    except Exception:
+        prefs = None
+    bruto = dict(prefs).get("goal") if prefs is not None else None
+    if bruto is None:
+        return plan.GOAL_SEM_AFINIDADE
+    texto = str(bruto).strip().casefold()
+    if not texto or texto not in plan.GOAL_TASK_AFFINITY:
+        return plan.GOAL_SEM_AFINIDADE
+    return texto
+
+
+def _meta_dia_min(user_id: int) -> int:
+    """Meta diaria do aluno (`user_learning.meta_dia_min`), em minutos.
+
+    Linha ausente / valor invalido -> `db.META_DIA_MIN_DEFAULT` (15).
+    """
+    try:
+        row = db.get_user_learning(user_id)
+    except Exception:
+        row = None
+    if row is None:
+        return db.META_DIA_MIN_DEFAULT
+    try:
+        valor = int(dict(row).get("meta_dia_min"))
+    except (TypeError, ValueError):
+        return db.META_DIA_MIN_DEFAULT
+    return valor if valor > 0 else db.META_DIA_MIN_DEFAULT
+
+
+def _step_ativo_da_sessao(user_id: int, session_id) -> str | None:
+    """`step_id` ativo da sessao do dia (`learning_sessions.step_id`).
+
+    Leitura tolerante: coluna ausente (banco pre-v10) ou sessao sem
+    passo -> `None` (o prompt usa a ordem curada do curriculo).
+    """
+    if session_id is None:
+        return None
+    try:
+        with db.get_connection() as conn:
+            row = conn.execute(
+                "SELECT step_id FROM learning_sessions"
+                " WHERE id = ? AND user_id = ?",
+                (int(session_id), int(user_id)),
+            ).fetchone()
+    except Exception:
+        return None
+    if row is None:
+        return None
+    valor = row["step_id"] if not isinstance(row, tuple) else row[0]
+    return valor if isinstance(valor, str) and valor.strip() else None
+
+
+def _tokens_do_passo(unit_id: str, step_id) -> list[str]:
+    """Palavras de EN que o PASSO ATIVO destaca (relevancia p/ ordenar
+    o vocabulario do prompt).
+
+    O passo vem do curriculo (`app/curriculum.py:unit_steps`): o `s1`
+    destaca a palavra da traducao, o `s2` as palavras-chave e o `s3` a
+    palavra esperada. O `s4` (producao livre) nao destaca palavra
+    nenhuma -> lista vazia (a ordem curada vale).
+    """
+    if not unit_id or not step_id:
+        return []
+    try:
+        passos = curriculum.unit_steps(unit_id)
+    except Exception:
+        return []
+    tokens: list[str] = []
+    for passo in passos:
+        if passo.get("step_id") != step_id:
+            continue
+        for item in passo.get("items") or []:
+            if not isinstance(item, dict):
+                continue
+            alvos = []
+            prompt_en = item.get("prompt_en")
+            if isinstance(prompt_en, str) and prompt_en.strip():
+                alvos.append(prompt_en)
+            keywords = item.get("keywords")
+            if isinstance(keywords, list):
+                alvos.extend(k for k in keywords if isinstance(k, str))
+            expected = item.get("expected_word")
+            if isinstance(expected, str) and expected.strip():
+                alvos.append(expected)
+            for alvo in alvos:
+                for bruto in str(alvo).split():
+                    token = bruto.strip(".,!?\"'()").casefold()
+                    if token and token not in tokens:
+                        tokens.append(token)
+    return tokens
+
+
+def _conteudo_da_unidade(unit, step_id=None) -> dict:
+    """Conteudo curado da unidade (fonte unica: `app.curriculum.py`).
+
+    Devolve `vocabulario` (pares en/pt ORDENADOS por relevancia ao
+    passo ativo), `frases_modelo` e `topicos_conversa`. Se o loader
+    falhar, cai no proprio dict da unidade (que vem do mesmo JSON).
+    """
+    unit_id = unit.get("id") if isinstance(unit, dict) else None
+    conteudo = None
+    if unit_id:
+        try:
+            conteudo = curriculum.content_for_prompt(unit_id)
+        except Exception:
+            conteudo = None
+    if not conteudo:
+        conteudo = {
+            "unit_id": unit_id,
+            "titulo": unit.get("titulo") if isinstance(unit, dict) else "",
+            "can_do": unit.get("can_do") if isinstance(unit, dict) else "",
+            "vocabulario": list((unit or {}).get("vocabulario") or []),
+            "frases_modelo": list((unit or {}).get("frases_modelo") or []),
+            "topicos_conversa": list((unit or {}).get("topicos_conversa") or []),
+        }
+    vocab = []
+    for item in conteudo.get("vocabulario") or []:
+        if not isinstance(item, dict):
+            continue
+        en = item.get("en")
+        pt = item.get("pt")
+        if not isinstance(en, str) or not en.strip():
+            continue
+        vocab.append({"en": en.strip(), "pt": pt if isinstance(pt, str) else ""})
+    tokens = _tokens_do_passo(unit_id, step_id)
+    if tokens:
+        def _relevante(item):
+            partes = [
+                t.strip(".,!?\"'()").casefold()
+                for t in str(item["en"]).split()
+                if t.strip(".,!?\"'()")
+            ]
+            return any(p in tokens for p in partes)
+
+        vocab = sorted(vocab, key=lambda item: 0 if _relevante(item) else 1)
+    return {
+        "unit_id": conteudo.get("unit_id"),
+        "titulo": conteudo.get("titulo"),
+        "can_do": conteudo.get("can_do"),
+        "vocabulario": vocab,
+        "frases_modelo": [f for f in (conteudo.get("frases_modelo") or []) if f],
+        "topicos_conversa": [t for t in (conteudo.get("topicos_conversa") or []) if t],
     }
 
 
@@ -464,6 +747,10 @@ def build_system_prompt(
     opening=False,
     conversation_mode=None,
     force_pt=False,
+    goal=None,
+    meta_dia_min=None,
+    family=None,
+    step_id=None,
 ) -> str:
     """Prompt do sistema (R3 aditivo; R6 ganha modo de conversa).
 
@@ -476,10 +763,28 @@ def build_system_prompt(
     phrase_en ensinando ingles), praticar (reply_en principal, PT de
     ajuda) ou imersao (reply_en, PT so na correcao). force_pt e o
     OVERRIDE R6: o aluno pediu portugues neste turno — reply_pt
-    principal obrigatorio, sem mudar o modo salvo."""
+    principal obrigatorio, sem mudar o modo salvo.
+
+    Todo 10 (aditivo): o OBJETIVO do aluno (`goal`) escolhe o
+    tom/enfase da tarefa, a META diaria (`meta_dia_min`) entra como
+    orcamento de tempo, o CONTEUDO CURADO da unidade (vocabulario,
+    frases-modelo, topicos — via `app.curriculum.content_for_prompt`,
+    limitado e ordenado por relevancia ao passo ativo) entra no prompt,
+    e a FAMILIA-ALVO de erro ativa (uma por sessao, taxonomia de
+    `app/errors.py`) instrui o modelo a focar UMA familia — nunca uma
+    lista. O LLM NUNCA da nota: a avaliacao deterministica e do
+    servidor (`app/scoring.py`).
+    """
     estilo = tutor_style if tutor_style in ("acolhedora", "direta") else "acolhedora"
     apoio_pt = True if pt_support is None else bool(pt_support)
     modo_conv = modo_conversa_valido(conversation_mode)
+    goal_key = goal if goal in plan.GOAL_TASK_AFFINITY else plan.GOAL_SEM_AFINIDADE
+    try:
+        meta_min = int(meta_dia_min)
+    except (TypeError, ValueError):
+        meta_min = db.META_DIA_MIN_DEFAULT
+    if meta_min <= 0:
+        meta_min = db.META_DIA_MIN_DEFAULT
     linhas = [
         f"You are {tutor_name()}, a friendly English conversation tutor for a Brazilian student.",
         f"The student's level is {nivel}. Speak simple, clear language at exactly this level.",
@@ -503,6 +808,19 @@ def build_system_prompt(
             f"Level {nivel}: adapt vocabulary and sentence length to "
             "exactly this CEFR level."
         )
+    # Todo 10: o OBJETIVO do aluno escolhe o TOM/ÊNFASE da tarefa. O
+    # `goal` NULO/vazio/invalido cai em "sem afinidade" (a entrada
+    # padrao de `plan.GOAL_TASK_AFFINITY`) — o onboarding pulado nunca
+    # quebra o prompt.
+    linhas.append(
+        f"LEARNER GOAL ({goal_key}): {GOAL_PROMPT_EN.get(goal_key, GOAL_PROMPT_EN[plan.GOAL_SEM_AFINIDADE])}. "
+        "Shape the topic and the useful phrases around this goal."
+    )
+    linhas.append(
+        f"DAILY TIME BUDGET: keep this session within about {meta_min} minutes "
+        "of study time (the learner's daily target). Keep the exchange "
+        "short enough to fit that budget."
+    )
     if estilo == "direta":
         linhas.append(
             "Tutor style: direta (direta/direct and objective, still "
@@ -596,6 +914,29 @@ def build_system_prompt(
                 "Opening in imersao mode: greet in English in reply_en "
                 "and ask your first question in English."
             )
+    # Todo 10: a FAMILIA-ALVO ativa (uma por sessao) entra como foco
+    # UNICO — o modelo corrige UMA familia de erro por vez, nunca uma
+    # lista. Sem familia ativa, o modelo corrige o que notar, mas sem
+    # inventar uma lista de erros.
+    if family and family in errors.ERROR_FAMILIES:
+        linhas += [
+            f"TARGET ERROR FAMILY ({family}): this session's active family is "
+            f"'{family}'. Focus the correction on THIS family only — one "
+            "family per session, never a list of different mistakes. If the "
+            "student made no mistake of this family, say nothing about it "
+            "and keep the conversation going.",
+            f"correction.family: when you correct something of this family, set "
+            f"\"family\": \"{family}\". correction.rung_achieved: set the integer "
+            "0..3 for how far the learner got with your help (0 = did not get "
+            "it, 3 = got it on their own). These are SUGGESTIONS: the server "
+            "decides the level that is actually recorded.",
+        ]
+    else:
+        linhas.append(
+            "Correct at most ONE thing per turn: if the student made a "
+            "mistake, point to that single mistake; never list several "
+            "corrections at once."
+        )
     linhas += [
         "If the student made a mistake, correct it gently in the \"correction\" field "
         "(original, corrected) and explain the mistake in Brazilian Portuguese in "
@@ -608,11 +949,15 @@ def build_system_prompt(
         "when teaching how to say something; otherwise null.",
         "reply_en/reply_pt follow the MAIN REPLY LANGUAGE of the mode above "
         "(or the OVERRIDE rule). At least one of them must be a non-empty string.",
+        "You are a TEACHER, not a grader: never give a score, a grade, a "
+        "percentage or a level judgement of the learner. Never write "
+        "\"nota\", \"score\", \"grade\" or \"nivel\" anywhere in your reply.",
         "Reply with ONLY a single strict JSON object, no markdown, no extra text:",
         '{"reply_en": string|null, "reply_pt": string|null, '
         '"phrase_en": {"en": string, "pt": string}|null, '
         '"correction": {"original": string|null, '
-        '"corrected": string, "explanation_pt": string} | null, '
+        '"corrected": string, "explanation_pt": string, '
+        '"family": string|null, "rung_achieved": integer|null} | null, '
         '"repeat_en": string|null, '
         '"new_vocab": [{"en": string, "pt": string, "example_en": string}], '
         '"level_suggestion": "A1".."C1"}',
@@ -620,11 +965,35 @@ def build_system_prompt(
         "example_en sentence in English). Empty list if none.",
     ]
     if unit is not None:
+        # Todo 10: o CONTEUDO CURADO da unidade (vocabulario en/pt,
+        # frases-modelo, topicos) entra no prompt — a fonte e
+        # `app.curriculum.content_for_prompt` (fonte unica). O tamanho
+        # e LIMITADO (VRAM/contexto) e ordenado por relevancia ao passo
+        # ativo.
+        conteudo = _conteudo_da_unidade(unit, step_id=step_id)
         linhas.append(
-            f"Current lesson unit: {unit['id']} - {unit['titulo']}. "
-            f"Learning goal (can_do): {unit['can_do']}. "
+            f"Current lesson unit: {conteudo['unit_id']} - {conteudo['titulo']}. "
+            f"Learning goal (can_do): {conteudo['can_do']}. "
             "Keep the conversation related to this unit when natural."
         )
+        vocab = conteudo["vocabulario"][:PROMPT_MAX_VOCAB]
+        if vocab:
+            pares = ", ".join(f"{w['en']} = {w['pt']}" for w in vocab)
+            linhas.append(
+                f"Unit vocabulary (use a few of these, naturally): {pares}."
+            )
+        frases = conteudo["frases_modelo"][:PROMPT_MAX_FRASES]
+        if frases:
+            linhas.append(
+                "Model sentences from this unit (you may reuse one as support): "
+                + "; ".join(frases)
+                + "."
+            )
+        topicos = conteudo["topicos_conversa"][:PROMPT_MAX_TOPICOS]
+        if topicos:
+            linhas.append(
+                "Conversation topics from this unit: " + "; ".join(topicos) + "."
+            )
     if due_words:
         words = ", ".join(due_words)
         linhas.append(
@@ -633,6 +1002,22 @@ def build_system_prompt(
             "fits the conversation (use 2-3 due SRS words naturally)."
         )
     return "\n".join(linhas)
+
+
+def _familia_da_sessao(user_id: int, session_id) -> str | None:
+    """Familia de erro ATIVA na sessao (`app/errors.py:session_family`).
+
+    `None` quando nao ha sessao, quando o banco ainda nao tem a tabela
+    `ladder_state` (banco pre-v10) ou quando a sessao nao tem familia
+    ativa. Leitura tolerante: NUNCA derruba o chat.
+    """
+    if session_id is None:
+        return None
+    try:
+        familia = errors.session_family(int(user_id), int(session_id))
+    except Exception:
+        return None
+    return familia if familia in errors.ERROR_FAMILIES else None
 
 
 def _user_nivel(user_id: int) -> str:
@@ -1034,6 +1419,19 @@ def _build_chat_messages(
         else modo_salvo
     )
     force_pt = (not opening) and pediu_portugues(message_en)
+    # Todo 10: objetivo, meta diaria, familia-alvo e passo ativo entram
+    # no prompt. Leitura tolerante: `goal` nulo/invalido cai em "sem
+    # afinidade"; sem sessao/passo, o passo e `None` (a ordem curada do
+    # curriculo vale).
+    goal_aluno = _goal_do_aluno(user_id)
+    meta_min = _meta_dia_min(user_id)
+    familia_ativa = None
+    if session_id is not None:
+        try:
+            familia_ativa = errors.session_family(user_id, session_id)
+        except Exception:
+            familia_ativa = None
+    passo_ativo = _step_ativo_da_sessao(user_id, session_id)
     messages = [
         {
             "role": "system",
@@ -1049,6 +1447,10 @@ def _build_chat_messages(
                 opening=opening,
                 conversation_mode=modo_turno,
                 force_pt=force_pt,
+                goal=goal_aluno,
+                meta_dia_min=meta_min,
+                family=familia_ativa,
+                step_id=passo_ativo,
             ),
         }
     ]
@@ -1155,6 +1557,10 @@ def _payload_deduplicado(user_id, session_id, par) -> dict:
         "conversation_mode": modo_salvo,
         "main_lang": main_lang,
         "main_text": main_text,
+        # O nivel nunca muda por sugestao do LLM (regra: o `level_
+        # suggestion` e lido e descartado).
+        "level_suggestion": None,
+        "level_suggestion_applied": False,
         "user_message_id": user_row["id"],
         "assistant_message_id": assistant_row["id"],
         "deduplicated": True,
@@ -1315,7 +1721,7 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
         conversation_mode=payload.conversation_mode,
     )
     try:
-        result = call_tutor_llm(messages)
+        result = call_tutor_llm(messages, family=_familia_da_sessao(user_id, session_id))
     except LLMConnectionError:
         raise HTTPException(
             status_code=502,
@@ -1417,7 +1823,11 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
             if hit is not None:
                 return hit
         raise
-    for item in result["new_vocab"]:
+    # Teto REAL do `new_vocab` em Python (`SRS_LLM_NEW_VOCAB_CAP`): o
+    # prompt pede 0-3, mas quem limita e o servidor — o LLM nao decide
+    # quantas palavras entram no SRS.
+    new_vocab = list(result["new_vocab"])[:SRS_LLM_NEW_VOCAB_CAP]
+    for item in new_vocab:
         try:
             db.upsert_vocab(
                 user_id,
@@ -1434,10 +1844,14 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
         "phrase_en": phrase_en,
         "correction": correction,
         "repeat_en": repeat_en,
-        "new_vocab": result["new_vocab"],
+        "new_vocab": new_vocab,
         "conversation_mode": modo_turno,
         "main_lang": main_lang,
         "main_text": main_text,
+        # O LLM NUNCA muda o nivel do aluno: a sugestao e lida e
+        # descartada, e o campo explicito deixa o descarte visivel.
+        "level_suggestion": result.get("level_suggestion"),
+        "level_suggestion_applied": False,
         "user_message_id": user_row["id"] if user_row is not None else None,
         "assistant_message_id": assistant_row["id"],
     }

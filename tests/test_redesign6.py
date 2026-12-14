@@ -392,7 +392,9 @@ def test_chat_fallback_tolerant_missing_fields(client, mock_llm):
     assert body["reply_pt"] is None
     assert body["phrase_en"] is None
     assert body["correction"] is None
-    assert body["reply_en"] == mock_llm_server.GARBAGE
+    # Fallback AMIGAVEL (todo 10): texto amigavel, nunca o JSON cru.
+    assert body["reply_en"] == tutor.FALLBACK_AMIGAVEL
+    assert mock_llm_server.GARBAGE not in body["reply_en"]
 
 
 def test_correction_in_aprender_keeps_shape_and_pt_main(client):
