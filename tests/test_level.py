@@ -805,7 +805,6 @@ def test_demote_a2_to_a1_with_two_low_accuracy_sessions(user):
             user, sessao, "A2-U1", T0 + indice * DIA, acertos=0, total=5
         )
 
-    resultado = level.evaluate_session(user, _sessao_leitura(user, 0) or 0, T0)  # noqa: F841
     # A sessão avaliada é a última encerrada:
     conn = db.get_connection()
     try:
@@ -1176,6 +1175,53 @@ def test_single_trigger_unknown_session_is_a_noop(user):
 
     assert resultado["decisao"] == "ignorar"
     assert _perfil_leitura(user)["nivel"] == "A1"
+
+
+def test_malformed_identifiers_are_noop_not_exception(user):
+    """`malformed_input`: identificador malformado (string/None) vira
+    no-op — o motor NUNCA levanta por entrada inválida do chamador."""
+    _perfil(user, nivel="A1", level_source="placement")
+
+    for user_id, session_id in (
+        (user, "nao-e-int"),
+        (user, None),
+        ("x", 1),
+        (None, 1),
+    ):
+        resultado = level.evaluate_session(user_id, session_id, T0)
+        assert resultado["decisao"] == "ignorar"
+
+    estimativa = level.estimate_band("x", T0)
+    assert estimativa["decisao"] == "ignorar"
+    assert _perfil_leitura(user)["nivel"] == "A1"
+
+
+def test_corrupted_details_json_is_read_without_exception(user):
+    """`malformed_input`: `details_json` corrompido é lido sem exceção
+    (o score cai no fallback `acertos`/`total`)."""
+    _perfil(user, nivel="A1", level_source="placement")
+    sessao = _sessao(user, T0)
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "INSERT INTO attempts (user_id, unit_id, acertos, total, criado_em,"
+                " evidence_state, step_id, kind, item_id, details_json, submitted_at,"
+                " session_id)"
+                " VALUES (?, 'A1-U1', 1, 1, ?, 'verificada', 'A1-U1-s1', 'closed_item',"
+                " 'A1-U1-s1-i9', 'NAO-E-JSON', ?, ?)",
+                (int(user), _iso(T0), _iso(T0), int(sessao)),
+            )
+    finally:
+        conn.close()
+
+    estimativa = level.estimate_band(user, T0)
+
+    assert isinstance(estimativa, dict)
+    bateria = estimativa["evidence"]["bateria_sessao_avaliada"]
+    assert bateria["itens"] == 1
+    # O fallback `acertos == total` conta o item como acertado.
+    assert bateria["acertos"] == 1
 
 
 # ===========================================================================

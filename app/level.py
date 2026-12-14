@@ -52,9 +52,10 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
+from collections.abc import Iterable
 from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Iterable
+from typing import Any
 
 from app import db, scoring
 
@@ -166,6 +167,19 @@ def estimate_band(user_id: int, now=None) -> dict:
     Esta função é a mesma que calcula o plateau; quem PERSISTE o
     ajuste é `evaluate_session` (o único escritor).
     """
+    if _como_int(user_id) is None:
+        # Entrada malformada: devolve a estimativa vazia, NUNCA exceção.
+        return _resultado(
+            decisao="ignorar",
+            nivel_atual=None,
+            nivel_estimado=None,
+            reason="identificador de usuário inválido",
+            confidence=0.0,
+            evidence={},
+            support_adjustment=None,
+            mudou=False,
+            gravado=False,
+        )
     return _avaliar(user_id, None, now=now)
 
 
@@ -186,8 +200,23 @@ def evaluate_session(user_id: int, session_id: int, now=None, *, conn=None) -> d
     """
     now_dt = db._now_arg(now)
     now_iso = now_dt.isoformat()
+    alvo_usuario = _como_int(user_id)
+    alvo_sessao = _como_int(session_id)
+    if alvo_usuario is None or alvo_sessao is None:
+        # Entrada malformada: no-op, NUNCA exceção (a rota decide o 4xx).
+        return _resultado(
+            decisao="ignorar",
+            nivel_atual=None,
+            nivel_estimado=None,
+            reason="identificador de usuário ou sessão inválido",
+            confidence=0.0,
+            evidence={},
+            support_adjustment=None,
+            mudou=False,
+            gravado=False,
+        )
     with _escrita(conn) as c:
-        sessao = _ler_sessao(user_id, session_id, conn=c)
+        sessao = _ler_sessao(alvo_usuario, alvo_sessao, conn=c)
         if sessao is None:
             return _resultado(
                 decisao="ignorar",
@@ -364,8 +393,12 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
     janela_promocao = com_bateria[-LEVEL_MIN_SESSIONS:]
     janela_plateau = com_bateria[-PLATEAU_SESSIONS:]
     # A confiança é a fração das sessões ELEGÍVEIS (regra 7) que
-    # sustentam a faixa — a accuracy só existe onde há bateria fechada.
-    accuracies_elegiveis = [s["bateria"]["accuracy"] for s in com_bateria]
+    # sustentam a faixa. A accuracy de uma sessão só existe onde há
+    # bateria (regra 15) — uma sessão só com `praticada` não mede a
+    # faixa, então não entra na fração.
+    accuracies_confianca = [
+        s["bateria"]["accuracy"] for s in com_bateria if s["bateria"]["itens"] > 0
+    ]
 
     # A sessão AVALIADA (a que acabou de ser encerrada). Sem sessão
     # explícita (leitura pura), é a mais recente elegível encerrada.
@@ -464,11 +497,11 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
         if detalhes:
             reason = f"{reason} ({detalhes})"
         nivel_estimado = nivel_atual
-        confidence = _confidence(accuracies, decisao="manter")
+        confidence = _confidence(accuracies_confianca, decisao="manter")
     elif cond_sessoes and cond_retencao and cond_bateria and cond_sondagem and proxima:
         decisao = "promover"
         nivel_estimado = proxima
-        confidence = _confidence(accuracies, decisao="promover")
+        confidence = _confidence(accuracies_confianca, decisao="promover")
         reason = (
             f"faixa de trabalho promovida de {nivel_atual} para {proxima}: "
             f"{len(janela_promocao)} sessões elegíveis encerradas com accuracy "
@@ -484,7 +517,7 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
         # apoio na faixa atual.
         decisao = "retroceder"
         nivel_estimado = anterior
-        confidence = _confidence(accuracies, decisao="retroceder")
+        confidence = _confidence(accuracies_confianca, decisao="retroceder")
         reason = (
             f"faixa de trabalho recuada de {nivel_atual} para {anterior}: "
             f"{len(janela_promocao)} sessões elegíveis encerradas com accuracy "
@@ -495,19 +528,20 @@ def _avaliar(user_id: int, session_id: int | None, now=None, conn=None) -> dict:
         # NÍVEL DE APOIO dentro da faixa (regra 8).
         decisao = "manter"
         nivel_estimado = nivel_atual
-        confidence = _confidence(accuracies, decisao="manter")
+        confidence = _confidence(accuracies_confianca, decisao="manter")
         # A mensagem do plateau LEAD (é a ação que o motor tomou).
-        partes = [
+        mensagem_plateau = (
             "sem ganho na feature-alvo "
             f"«{BAND_FEATURES.get(nivel_atual, 'feature da faixa')}» nas "
             f"últimas {PLATEAU_SESSIONS} sessões: ajuste de apoio gravado"
-        ]
+        )
+        partes = [mensagem_plateau]
         partes.extend(faltando)
         reason = f"faixa mantida em {nivel_atual}: " + "; ".join(partes)
     else:
         decisao = "manter"
         nivel_estimado = nivel_atual
-        confidence = _confidence(accuracies, decisao="manter")
+        confidence = _confidence(accuracies_confianca, decisao="manter")
         reason = (
             f"faixa mantida em {nivel_atual}: "
             + ("; ".join(faltando) if faltando else "sem condição de mudança")
@@ -865,14 +899,33 @@ def _ler_perfil(user_id: int, conn=None) -> dict | None:
     return dict(row) if row is not None else None
 
 
+def _como_int(valor: Any) -> int | None:
+    """Converte para int ou devolve None (entrada malformada)."""
+    if valor is None or isinstance(valor, bool):
+        return None
+    try:
+        return int(valor)
+    except (TypeError, ValueError):
+        return None
+
+
 def _ler_sessao(user_id: int, session_id: int, conn=None) -> dict | None:
-    """Sessão do usuário (ou None)."""
+    """Sessão do usuário (ou None).
+
+    Um `session_id` malformado (não inteiro) é tratado como "inexistente"
+    — o motor NUNCA levanta por entrada inválida do chamador: devolve
+    no-op e o chamador (a rota) decide o status HTTP.
+    """
+    alvo = _como_int(session_id)
+    alvo_usuario = _como_int(user_id)
+    if alvo is None or alvo_usuario is None:
+        return None
     with _conexao(conn) as c:
         row = c.execute(
             "SELECT id, user_id, status, unit_id, step_id, assignment_json,"
             " plan_date, band_evaluated_at, criado_em, atualizado_em"
             " FROM learning_sessions WHERE id = ? AND user_id = ?",
-            (int(session_id), int(user_id)),
+            (alvo, alvo_usuario),
         ).fetchone()
     return dict(row) if row is not None else None
 
