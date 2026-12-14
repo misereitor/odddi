@@ -244,7 +244,7 @@ def list_messages(
 
 @router.get("/vocab/due")
 def vocab_due(current_user: dict = Depends(get_current_user)):
-    return [dict(r) for r in db.get_due_vocab(current_user["id"])]
+    return [dict(r) for r in db.get_due_vocab(current_user["id"], now=db._now_arg(None))]
 
 
 @router.post("/vocab/{vocab_id}/review")
@@ -344,6 +344,16 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
         raise HTTPException(
             status_code=422,
             detail="o opportunity_id nao pertence a esta palavra",
+        )
+    # A oportunidade precisa estar VENCIDA (`review_due_at <= now`): o
+    # envio antecipado e recusado e NADA e gravado (nenhuma
+    # evidencia, nenhum SM-2, nenhuma sucessora — a oportunidade
+    # continua `pendente`).
+    agora = db._now_arg(None)
+    if db._parse_iso(oportunidade["review_due_at"]) > agora:
+        raise HTTPException(
+            status_code=422,
+            detail="esta oportunidade ainda nao venceu",
         )
     if payload.session_id is not None:
         _guardar_canal_do_plano(user_id, int(payload.session_id), int(payload.opportunity_id))
@@ -713,6 +723,27 @@ def _derive_de_unidades(faixa: str | None, tentativas: list[dict]) -> list[dict]
     return saida
 
 
+def _faixa_pendente_de_reavaliacao(sessoes: list[dict], elegiveis: list[dict]) -> bool:
+    """A última sessão ELEGÍVEL encerrada ainda não foi reavaliada?
+
+    O gatilho da reavaliação é o ENCERRAMENTO da sessão (regra 17): uma
+    sessão elegível encerrada sem `band_evaluated_at` significa que a
+    faixa ainda NÃO foi reavaliada desde aquela sessão — e este GET é
+    um espelho, não o gatilho.
+    """
+    elegiveis_ids = {int(item["id"]) for item in elegiveis if item.get("id") is not None}
+    # `sessoes` vem em ordem CRESCENTE de id: a mais RECENTE elegível
+    # encerrada é a última da lista — é dela que a faixa deveria ter
+    # sido reavaliada.
+    for sessao in reversed(sessoes):
+        if int(sessao.get("id")) not in elegiveis_ids:
+            continue
+        if str(sessao.get("status")) != "encerrada":
+            continue
+        return not sessao.get("band_evaluated_at")
+    return False
+
+
 @router.get("/learning/level/insights")
 def learning_level_insights(current_user: dict = Depends(get_current_user)):
     """Insights da FAIXA DE TRABALHO (leitura pura — nunca promove).
@@ -774,14 +805,10 @@ def learning_level_insights(current_user: dict = Depends(get_current_user)):
         motivo = level.MOTIVO_PAUSA_MANUAL
         if motivo not in reason:
             reason = f"{motivo} ({reason})" if reason else motivo
-    elif any(
-        str(sessao.get("status")) == "encerrada"
-        and not sessao.get("band_evaluated_at")
-        for sessao in sessoes
-    ):
-        # Faixa ainda não reavaliada desde a última sessão encerrada: o
-        # GET é um espelho, ele não dispara a reavaliação (que é do
-        # `plan/finish` → `app.level.evaluate_session`).
+    elif _faixa_pendente_de_reavaliacao(sessoes, elegiveis):
+        # Faixa ainda não reavaliada desde a última sessão ELEGÍVEL
+        # encerrada: o GET é um espelho, ele não dispara a reavaliação
+        # (que é do `plan/finish` → `app.level.evaluate_session`).
         nota = (
             "faixa ainda não reavaliada desde a última sessão encerrada: "
             "a reavaliação acontece no encerramento da sessão"

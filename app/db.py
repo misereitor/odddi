@@ -1425,13 +1425,9 @@ def seed_unit_vocab(user_id: int, unit_id: str, limit=None, now=None, *, conn=No
     agora_dt = _now_arg(now)
     agora_iso = agora_dt.isoformat()
     palavras = curriculum.unit_vocab(unit_id)
-    if limit is not None:
-        teto = int(limit)
-        if teto < 0:
-            teto = 0
-        palavras = palavras[:teto]
     if not palavras:
         return {"itens": 0, "oportunidades": 0}
+    teto = None if limit is None else max(0, int(limit))
 
     vencimento = (agora_dt + timedelta(hours=SRS_SEED_WINDOW_HOURS)).isoformat()
     itens_gravados = 0
@@ -1440,6 +1436,10 @@ def seed_unit_vocab(user_id: int, unit_id: str, limit=None, now=None, *, conn=No
         for inicio in range(0, len(palavras), SRS_SEED_WINDOW):
             lote = palavras[inicio : inicio + SRS_SEED_WINDOW]
             for palavra in lote:
+                if teto is not None and itens_gravados >= teto:
+                    # O teto desta chamada: nada mais e criado (os
+                    # existentes NAO sao reagendados).
+                    break
                 linha = upsert_vocab_preserving(
                     int(user_id),
                     palavra["en"],
@@ -1465,7 +1465,6 @@ def seed_unit_vocab(user_id: int, unit_id: str, limit=None, now=None, *, conn=No
                     # palavra pode ser re-exposta (o `first_seen_at` foi
                     # atualizado acima), mas a oportunidade inicial
                     # continua a original.
-                    itens_gravados += 1
                     continue
                 c.execute(
                     "INSERT INTO review_opportunities (user_id, vocab_id, source,"
@@ -1482,6 +1481,8 @@ def seed_unit_vocab(user_id: int, unit_id: str, limit=None, now=None, *, conn=No
                 )
                 itens_gravados += 1
                 oportunidades_gravadas += 1
+            if teto is not None and itens_gravados >= teto:
+                break
     return {"itens": itens_gravados, "oportunidades": oportunidades_gravadas}
 
 
@@ -1649,6 +1650,60 @@ def opportunity_ids_do_assignment(assignment) -> set[int]:
         except (TypeError, ValueError):
             continue
     return ids
+
+
+_PLAN_SESSION_COLS = (
+    "id, user_id, status, unit_id, step_id, assignment_json, plan_date, plan_id"
+)
+
+
+def get_plan_session(user_id: int, session_id: int):
+    """Sessao de PLANO do user (ou None).
+
+    Uma sessao de plano e a que tem `plan_id` preenchido — e o que a
+    distingue da sessao de chat (regra 12/17). O `status` diz se ela
+    esta ABERTA (`em_andamento`) ou encerrada.
+    """
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_PLAN_SESSION_COLS} FROM learning_sessions"
+            " WHERE id = ? AND user_id = ? AND plan_id IS NOT NULL",
+            (int(session_id), int(user_id)),
+        ).fetchone()
+
+
+def get_active_plan_session(user_id: int):
+    """Sessao de PLANO ABERTA do user (ou None).
+
+    A mais recente ainda `em_andamento` — a que o painel extra usa
+    para saber quais oportunidades estao RESERVADAS por um plano
+    aberto (regra 13 (3b)).
+    """
+    with get_connection() as conn:
+        return conn.execute(
+            f"SELECT {_PLAN_SESSION_COLS} FROM learning_sessions"
+            " WHERE user_id = ? AND plan_id IS NOT NULL AND status = 'em_andamento'"
+            " ORDER BY id DESC LIMIT 1",
+            (int(user_id),),
+        ).fetchone()
+
+
+def assignment_do_plano(row) -> dict:
+    """`assignment_json` de uma sessao de plano, como dict (ou {}).
+
+    Leitura tolerante: `assignment_json` invalido ou ausente devolve
+    um dict vazio (nunca levanta).
+    """
+    if row is None:
+        return {}
+    bruto = row["assignment_json"] if not isinstance(row, dict) else row.get("assignment_json")
+    if not bruto:
+        return {}
+    try:
+        dados = json.loads(bruto)
+    except (TypeError, ValueError):
+        return {}
+    return dados if isinstance(dados, dict) else {}
 
 
 def get_user_learning(user_id: int):
