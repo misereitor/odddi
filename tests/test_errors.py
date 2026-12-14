@@ -348,6 +348,27 @@ def test_detect_familia_divergente_do_canonico_abstem(
     assert r["confidence"] == 0.0
 
 
+def test_detect_item_id_so_inexistente_abstem():
+    """`context["item_id"]` (sem `item`) tambem so obedece ao canonico.
+
+    Um `item_id` que nao existe no curriculo nao produz anotacao: o
+    texto que casa com a REGRA curada continua pela via (b) (confianca
+    da regra, nunca 1.0).
+    """
+    r = errors.detect_family(
+        "Everything is fine today.", "", {"item_id": "A1-U9-s1-i1"}
+    )
+    assert r["family"] is None
+    assert r["confidence"] == 0.0
+
+    r_regra = errors.detect_family(
+        "I am good in English.", "", {"item_id": "A1-U9-s1-i1"}
+    )
+    assert r_regra["family"] == "preposicao"
+    assert r_regra["confidence"] == errors.CONFIDENCE_REGRA
+    assert r_regra["confidence"] != 1.0
+
+
 def test_detect_item_confirmador_da_familia_canonica_ativa(
     curriculo_anotado,
 ):
