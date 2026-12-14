@@ -225,6 +225,17 @@ def _not_found():
     raise HTTPException(status_code=404, detail="Nao encontrado")
 
 
+# Recusas de dominio que sao CONFLITO (409), nao payload invalido
+# (422): a oportunidade ja respondida e uma CORRIDA, nao um erro de
+# forma do request.
+_RECONFLITO_409 = ("oportunidade_ja_respondida",)
+
+
+def _status_da_recusa(reason: str) -> int:
+    """Status HTTP da recusa de dominio (409 no conflito, 422 no resto)."""
+    return 409 if reason in _RECONFLITO_409 else 422
+
+
 @router.get("/sessions")
 def list_sessions(current_user: dict = Depends(get_current_user)):
     return [dict(r) for r in db.list_sessions(current_user["id"])]
@@ -385,7 +396,16 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
             session_id=payload.session_id,
         )
     except scoring.ScoringDomainError as exc:
-        raise HTTPException(status_code=422, detail=str(exc))
+        # O guard do autoteste e reavaliado DENTRO da transacao do
+        # produtor: numa corrida, a 2a submissao encontra a oportunidade
+        # ja respondida -> 409 (nada gravado).
+        raise HTTPException(
+            status_code=_status_da_recusa(exc.reason),
+            detail={
+                "reason": exc.reason,
+                "message": str(exc),
+            },
+        )
     except sqlite3.IntegrityError:
         # Corrida: a sucessora colidiu no indice unico -> nada gravado.
         raise HTTPException(

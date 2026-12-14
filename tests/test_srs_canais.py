@@ -233,3 +233,74 @@ def test_canal_do_plano_recusa_sessao_encerrada(client, db_file):
     )
     assert resp.status_code == 409, resp.text
     assert resp.json()["detail"]["reason"] == "sessao_encerrada"
+
+
+def test_duas_submissoes_concorrentes_da_mesma_oportunidade(client, db_file):
+    """(7g) Duas submissoes CONCORRENTES da MESMA oportunidade.
+
+    A garantia vem do guard `status='pendente'` reavaliado dentro da
+    transacao do produtor: a 2a submissao encontra a oportunidade ja
+    respondida -> **409 `oportunidade_ja_respondida`** e nada gravado.
+    Resultado: UMA resposta e UMA sucessora pendente.
+    """
+    import threading
+
+    ana = _registrar(client)
+    db.seed_unit_vocab(ana["id"], "A1-U1", now=T0)
+    opps = _oportunidades(ana["id"])
+    alvo = opps[0]
+
+    conn = db.get_connection()
+    try:
+        conn.execute(
+            "UPDATE review_opportunities SET review_due_at = ? WHERE id = ?",
+            ((T0 - timedelta(hours=1)).isoformat(), alvo["id"]),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    status = []
+    trava = threading.Lock()
+
+    def _responder():
+        with TestClient(app) as c:
+            c.post(
+                "/api/auth/login",
+                json={"email": "ana@example.com", "senha": "senha-forte-1"},
+            )
+            r = c.post(
+                f"/api/vocab/{alvo['vocab_id']}/review",
+                json={"response": "olá", "opportunity_id": alvo["id"]},
+            )
+            with trava:
+                status.append(r.status_code)
+
+    threads = [threading.Thread(target=_responder) for _ in range(2)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    assert sorted(status) == [200, 409], status
+
+    # UMA resposta (tentativa) e UMA sucessora pendente.
+    conn = db.get_connection()
+    try:
+        tentativas = conn.execute(
+            "SELECT COUNT(*) AS n FROM attempts WHERE user_id = ?", (ana["id"],)
+        ).fetchone()["n"]
+        pendentes = conn.execute(
+            "SELECT COUNT(*) AS n FROM review_opportunities"
+            " WHERE user_id = ? AND vocab_id = ? AND status = 'pendente'",
+            (ana["id"], alvo["vocab_id"]),
+        ).fetchone()["n"]
+        respondida = conn.execute(
+            "SELECT status FROM review_opportunities WHERE id = ?", (alvo["id"],)
+        ).fetchone()["status"]
+    finally:
+        conn.close()
+    assert tentativas == 1
+    assert pendentes == 1
+    # A linha respondida NAO e apagada.
+    assert respondida == "respondida"
