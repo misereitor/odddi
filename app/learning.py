@@ -428,8 +428,33 @@ def _guardar_canal_do_plano(user_id: int, session_id: int, opportunity_id: int):
                 "message": "a sessao do plano ja foi encerrada",
             },
         )
-    atribuidos = db.opportunity_ids_do_assignment(db.assignment_do_plano(sessao))
+    assignment = db.assignment_do_plano(sessao)
+    atribuidos = db.opportunity_ids_do_assignment(assignment)
     if int(opportunity_id) not in atribuidos:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": "item_nao_ativo",
+                "message": "esta oportunidade nao esta atribuida a este plano",
+            },
+        )
+    # O cursor: SO o item ATIVO avanca. Uma oportunidade atribuida mas
+    # AINDA NAO ativa e recusada (`item_nao_ativo`).
+    ativo = db.item_ativo_do_assignment(assignment)
+    if ativo is None:
+        raise HTTPException(
+            status_code=409,
+            detail={
+                "reason": "item_nao_ativo",
+                "message": "esta oportunidade nao e o item ativo do plano",
+            },
+        )
+    ativo_id = ativo.get("opportunity_id")
+    try:
+        ativo_id = int(ativo_id)
+    except (TypeError, ValueError):
+        ativo_id = None
+    if ativo_id is not None and ativo_id != int(opportunity_id):
         raise HTTPException(
             status_code=409,
             detail={

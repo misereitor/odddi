@@ -1706,6 +1706,72 @@ def assignment_do_plano(row) -> dict:
     return dados if isinstance(dados, dict) else {}
 
 
+# Campos que carregam a POSICAO do cursor do plano (o dono do formato e
+# o todo 7). A leitura e TOLERANTE: qualquer um destes nomes serve; se
+# o assignment nao declarar cursor nenhum, o item ativo e o primeiro
+# item do plano que nao foi pulado.
+_CHAVES_DE_CURSOR = (
+    "cursor",
+    "cursor_index",
+    "indice",
+    "indice_cursor",
+    "posicao",
+    "posicao_cursor",
+    "occurrence_ativa",
+    "occurrence_id_ativo",
+)
+
+
+def item_ativo_do_assignment(assignment) -> dict | None:
+    """O item ATIVO do plano (o cursor) — ou None.
+
+    O cursor e uma POSICAO na lista de itens atribuidos (nunca um
+    `step_id`): o formato exato do `assignment_json` e do todo 7, entao
+    a leitura e TOLERANTE — aceita qualquer um dos nomes de cursor
+    conhecidos e, sem nenhum deles, cai no primeiro item que nao foi
+    pulado.
+    """
+    if not isinstance(assignment, dict):
+        return None
+    itens = assignment.get("itens")
+    if not isinstance(itens, list):
+        return None
+
+    for chave in _CHAVES_DE_CURSOR:
+        if chave not in assignment:
+            continue
+        bruto = assignment.get(chave)
+        indice = None
+        if isinstance(bruto, bool):
+            continue
+        if isinstance(bruto, int):
+            indice = bruto
+        elif isinstance(bruto, str):
+            try:
+                indice = int(bruto)
+            except ValueError:
+                indice = None
+        if indice is not None and 0 <= indice < len(itens):
+            item = itens[indice]
+            return item if isinstance(item, dict) else None
+        if isinstance(bruto, str) and bruto:
+            for item in itens:
+                if isinstance(item, dict) and item.get("occurrence_id") == bruto:
+                    return item
+                if isinstance(item, dict) and item.get("opportunity_id") == bruto:
+                    return item
+
+    # Sem cursor declarado: o primeiro item NAO pulado.
+    for item in itens:
+        if not isinstance(item, dict):
+            continue
+        estado = str(item.get("status") or "")
+        if estado in ("pulado", "respondido", "concluido"):
+            continue
+        return item
+    return None
+
+
 def get_user_learning(user_id: int):
     """Linha de user_learning do user (v4) ou None se nunca fez placement
     nem ajustou o nivel. Leitura tolerante: sem a tabela (banco pre-v4
