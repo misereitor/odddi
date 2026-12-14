@@ -426,7 +426,7 @@ def test_api_usage_schema_v5(db_file):
         cols = [r[1] for r in conn.execute("PRAGMA table_info(api_usage)")]
     finally:
         conn.close()
-    assert version == 9  # v9 = R7 (client_turn_id); api_usage segue v5
+    assert version == db.SCHEMA_USER_VERSION  # versao CORRENTE do schema
     assert cols == ["id", "date", "duration_sec", "provider", "outcome", "status"]
 
 
@@ -436,6 +436,6 @@ def test_init_db_idempotent_v5(db_file, monkeypatch):
     db.init_db()  # 2a vez: CREATE IF NOT EXISTS, sem erro nem duplicar
     conn = sqlite3.connect(str(db_file))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
     finally:
         conn.close()

@@ -1,0 +1,118 @@
+# Manual-QA do todo 4 — app/plan.py (plano diário determinístico)
+
+Data: 2026-12-14T21:33:09Z
+Worktree: /opt/odddi-wt/plano-estudo-real-wave1 (branch feature/plano-estudo-real-wave1)
+DB: TEMPORÁRIO (tempfile.mkdtemp) — o banco real NUNCA é tocado
+
+=== COMANDO: python3 .omo/evidence/plano-estudo-real/qa_task4.py ===
+
+
+=== (a) 3 SRS + 1 repeat + 1 new com sum(estimated_min) == 15 ===
+[OK  ] (a) kinds == [repeat, new, srs, srs, srs] — ['repeat', 'new', 'srs', 'srs', 'srs']
+[OK  ] (a) 5 itens de topo — 5
+[OK  ] (a) sum(estimated_min) == 15 — 15
+[OK  ] (a) meta_efetiva == 15 — 15
+[OK  ] (a) minimo_do_dia == 9 (fixos + sondagem) — 9
+[OK  ] (a) fixos == 9 — 9
+[OK  ] (a) sondagem_min == 0 — 0
+[OK  ] (a) repeat com step_id COMPLETO (A1-U1-s4) — A1-U1-s4
+[OK  ] (a) SRS carrega {vocab_id, opportunity_id, en}
+[OK  ] (a) SRS nunca carrega 'pt'
+       reason do dia: hoje: 3 palavras para revisar; mínimo do dia: 9 min; o tempo do dia comportou 3 revisões
+
+=== (b) o plan_id: idêntico em 2 chamadas, MUITO diferente com a variante ===
+[OK  ] (b) plan_id idêntico em 2 chamadas — e3991a07988b660f
+[OK  ] (b) a lista de itens também é idêntica
+[OK  ] (b) com scaffold_alto o s2 vira variante 'curta' — {'curta'}
+[OK  ] (b) o plan_id MUITO diferente quando a variante muda — e3991a07988b660f x 47d506a01703981e
+[OK  ] (b) a variante curta traz language + answer_key explícitos
+[OK  ] (b) a variante curta mantém o MESMO item_id
+[OK  ] (b) trocar o GABARITO no currículo NÃO muda o plan_id — 47d506a01703981e x 47d506a01703981e
+[OK  ] (b) o hash é um sha256 hexadecimal de 64 chars
+
+=== (c) fila_pendente exposto no retorno do motor ===
+[OK  ] (c) 3 palavras no plano (capacidade) — 3
+[OK  ] (c) fila_pendente == 9 — 9
+[OK  ] (c) a fila restante entra no denominador da retenção (n=12) — {'rate': 0.0, 'n': 12, 'answered': 0}
+
+=== (d) a aritmética 9/11/13/15 ===
+[OK  ] (d) sem sondagem, COM repetição meta=9 -> 0 SRS / total 9 — obtido 0 SRS / total 9 (fixos=9, meta_efetiva=9)
+[OK  ] (d) sem sondagem, COM repetição meta=9: total <= meta_efetiva — 9 <= 9
+[OK  ] (d) sem sondagem, COM repetição meta=11 -> 1 SRS / total 11 — obtido 1 SRS / total 11 (fixos=9, meta_efetiva=11)
+[OK  ] (d) sem sondagem, COM repetição meta=11: total <= meta_efetiva — 11 <= 11
+[OK  ] (d) sem sondagem, COM repetição meta=13 -> 2 SRS / total 13 — obtido 2 SRS / total 13 (fixos=9, meta_efetiva=13)
+[OK  ] (d) sem sondagem, COM repetição meta=13: total <= meta_efetiva — 13 <= 13
+[OK  ] (d) sem sondagem, COM repetição meta=15 -> 3 SRS / total 15 — obtido 3 SRS / total 15 (fixos=9, meta_efetiva=15)
+[OK  ] (d) sem sondagem, COM repetição meta=15: total <= meta_efetiva — 15 <= 15
+[OK  ] (d) sem sondagem, SEM repetição meta=5 -> 0 SRS / total 5 — obtido 0 SRS / total 5 (fixos=5, meta_efetiva=5)
+[OK  ] (d) sem sondagem, SEM repetição meta=5: total <= meta_efetiva — 5 <= 5
+[OK  ] (d) sem sondagem, SEM repetição meta=9 -> 2 SRS / total 9 — obtido 2 SRS / total 9 (fixos=5, meta_efetiva=9)
+[OK  ] (d) sem sondagem, SEM repetição meta=9: total <= meta_efetiva — 9 <= 9
+[OK  ] (d) sem sondagem, SEM repetição meta=11 -> 3 SRS / total 11 — obtido 3 SRS / total 11 (fixos=5, meta_efetiva=11)
+[OK  ] (d) sem sondagem, SEM repetição meta=11: total <= meta_efetiva — 11 <= 11
+[OK  ] (d) sem sondagem, SEM repetição meta=13 -> 4 SRS / total 13 — obtido 4 SRS / total 13 (fixos=5, meta_efetiva=13)
+[OK  ] (d) sem sondagem, SEM repetição meta=13: total <= meta_efetiva — 13 <= 13
+[OK  ] (d) sem sondagem, SEM repetição meta=15 -> 5 SRS / total 15 — obtido 5 SRS / total 15 (fixos=5, meta_efetiva=15)
+[OK  ] (d) sem sondagem, SEM repetição meta=15: total <= meta_efetiva — 15 <= 15
+
+=== (e) build_today_plan é SOMENTE LEITURA ===
+[OK  ] (e) o banco NÃO muda (3+3 chamadas) — antes={'vocab': 90, 'review_opportunities': 90, 'attempts': 6, 'learning_sessions': 6, 'user_learning': 11, 'user_prefs': 0} depois={'vocab': 90, 'review_opportunities': 90, 'attempts': 6, 'learning_sessions': 6, 'user_learning': 11, 'user_prefs': 0}
+
+=== (f) a fronteira de dia (03:00Z) ===
+[OK  ] (f) 02:59:59Z -> 2026-12-11 (local) — 2026-12-11
+[OK  ] (f) 03:00:00Z -> 2026-12-12 (local) — 2026-12-12
+[OK  ] (f) plan_date diferente
+[OK  ] (f) plan_id diferente
+
+=== (g) save_assignment / get_assignment ===
+[OK  ] (g) a atribuição foi gravada — 7
+[OK  ] (g) get_assignment devolve o mesmo plan_id
+[OK  ] (g) cada item carrega seu unit_id/step_id
+[OK  ] (g) a linha gravada tem plan_date + plan_id
+[OK  ] (g) o assignment_json é JSON válido
+
+=== (h) malformed_input: meta/goal/clock/usuário inválidos ===
+[OK  ] (h) meta_dia_min ausente (sem perfil) → default 15 — 15
+[OK  ] (h) meta_dia_min negativo → default 15 — 15
+[OK  ] (h) meta_dia_min string → default 15 — 15
+[OK  ] (h) meta_dia_min válida (25) é respeitada — 25
+[OK  ] (h) goal inválido → sem afinidade — sem_afinidade
+[OK  ] (h) clock inválido → PlanDomainError — relogio_invalido
+[OK  ] (h) user_id inválido → PlanDomainError — usuario_invalido
+[OK  ] (h) usuário inexistente → plano sem exceção — ['new']
+
+=== (i) stale_state: 2 chamadas não se contaminam; o plano salvo não muda ===
+[OK  ] (i) 2 chamadas consecutivas são IDÊNTICAS
+[OK  ] (i) o plan_id SALVO não muda — e3991a07988b660f
+[OK  ] (i) o plano RECALCULADO muda (meta + goal)
+[OK  ] (i) a contagem de vencidos continua viva (não congelou) — 3 -> 5
+
+=== (j) misleading_success_output: o SELECT/PRAGMA próprio confirma ===
+[OK  ] (j) o PRAGMA integrity_check = ok — ok
+[OK  ] (j) o PRAGMA foreign_key_check não devolve linhas — []
+[OK  ] (j) o schema continua na v10 — 10
+[OK  ] (j) a atribuição está NA LINHA (SELECT próprio) — {'id': 7, 'plan_date': '2026-12-12', 'plan_id': 'e3991a07988b660ffdba5138e33433448d42fd8e9e1707964afb2127bf6329c1', 'status': 'em_andamento'}
+[OK  ] (j) as contagens do banco batem com o esperado (nada inventado) — {'vocab': 90, 'review_opportunities': 90, 'attempts': 6, 'learning_sessions': 7}
+
+=== (k) dirty_worktree: o motor não depende do estado do repo ===
+[OK  ] (k) o currículo do repo está intacto — /opt/odddi-wt/plano-estudo-real-wave1/app/curriculum.json
+[OK  ] (k) o currículo real carrega sem erro — 34
+
+=== (l) flaky_tests: 2 execuções do pytest do todo 4 ===
+[OK  ] (l) pytest tests/test_plan.py (execução 1) — 85 passed in 16.47s
+[OK  ] (l) pytest tests/test_plan.py (execução 2) — 85 passed in 23.46s
+
+=== RESULTADO ===
+TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM
+[cleanup] DB temporário removido: /tmp/qa-task4-d1qqwptm (existe=False)
+
+=== git diff --stat -- app/curriculum.json (deve ser VAZIO) ===
+(vazio acima = currículo intocado)
+
+=== python3 -m pyflakes app/plan.py tests/test_plan.py ===
+exit=0
+
+=== git diff --stat (todo 4 vs base e3c4c38) ===
+ app/plan.py        | 1551 ++++++++++++++++++++++++++++++++++++++++++++++
+ tests/test_plan.py | 1730 ++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 3281 insertions(+)

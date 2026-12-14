@@ -19,6 +19,18 @@ na LAN. Migrations versionadas via PRAGMA user_version:
   v9 (R7): messages ganha client_turn_id TEXT NULL + indice unico
     parcial (session_id, client_turn_id) WHERE NOT NULL — dedupe de
     turno reenviado pela conversa por voz continua.
+  v10 (plano de estudo): learning_sessions ganha unit_id/status/
+    step_id/assignment_json/plan_date/band_evaluated_at/plan_id;
+    user_learning ganha support_level/level_confidence/level_updated_at/
+    level_reason/level_history_json; attempts ganha evidence_state/
+    step_id/kind/item_id/details_json/submitted_at/submission_id/
+    session_id/review_opportunity_id/stt_proof_id/occurrence_id/repair_of;
+    vocab ganha source/unit_id/first_seen_at/review_source/state;
+    user_prefs ganha study_time_min; tabelas novas review_opportunities
+    (oportunidade de revisao por palavra x unidade x vencimento),
+    ladder_state (degrau do reparo por OCORRENCIA) e stt_proofs
+    (comprovante de STT). Migracao ADITIVA e transacional (BEGIN/
+    COMMIT explicitos): nada e apagado, nada e reescrito.
 
 COLLISOES resolvidas (plano l.140 x Todo 3):
 - A tabela de aprendizado NAO se chama `sessions` (ja e a de auth);
@@ -49,7 +61,36 @@ import os
 import sqlite3
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 9
+SCHEMA_USER_VERSION = 10
+
+# Meta diaria de minutos do aluno (valor de LEITURA p/ linha ausente).
+# O DDL de user_learning mantem o literal 15 (o SQLite nao aceita
+# placeholder em DEFAULT); este nome e o que o codigo consome.
+META_DIA_MIN_DEFAULT = 15
+
+# Valores FIXOS das colunas novas da v10. Tabelas de valores no DDL
+# para que divergencia de grafia entre dois modulos vire exclusao
+# silenciosa (regra do contrato de evidencia).
+EVIDENCE_STATES = ("verificada", "praticada", "desconhecida")
+ATTEMPT_KINDS = (
+    "closed_item",
+    "free_production",
+    "guided_production",
+    "srs_closed_item",
+    "sondagem",
+    "manual_close",
+)
+REVIEW_OPPORTUNITY_STATUSES = ("pendente", "respondida", "expirada")
+VOCAB_SOURCES = ("curated", "llm")
+REVIEW_SOURCES = ("auto", "revisado")
+VOCAB_STATES = ("due", "fresh")
+SUPPORT_LEVELS = ("scaffold_alto", "scaffold_medio", "sem_scaffold")
+
+# Sentinela de `unit_id` para linha convertida sem unidade conhecida:
+# `unit_id` e NOT NULL (em SQLite os NULLs sao DISTINTOS num indice
+# UNIQUE, entao uma linha com NULL passaria pelo indice e o 2o
+# init_db() criaria duplicata).
+UNIT_ID_LEGADO = "__legado__"
 
 
 def db_path() -> str:
@@ -64,6 +105,20 @@ def get_connection() -> sqlite3.Connection:
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
+    return conn
+
+
+def _connect_for_migration() -> sqlite3.Connection:
+    """Conexão em modo de transação EXPLICITA (isolation_level=None).
+
+    O sqlite3 do Python nao abre transacao implicita antes de DDL:
+    com o isolation_level padrao, um `ALTER TABLE` dentro de
+    `with conn:` NAO reverte ao levantar excecao (o DDL e auto-
+    commitado). Com isolation_level=None o controle e do codigo:
+    `BEGIN` explicito abre a transacao, `COMMIT`/`ROLLBACK` fecham.
+    """
+    conn = get_connection()
+    conn.isolation_level = None
     return conn
 
 
@@ -244,6 +299,219 @@ _V9_INDEXES_DDL = [
     " WHERE client_turn_id IS NOT NULL",
 ]
 
+# ---------------------------------------------------------------------------
+# v10 (plano de estudo): sessao do dia, evidencia, nivel, SRS e preferencias.
+# TUDO aditivo: colunas novas via ALTER TABLE guardado por PRAGMA
+# table_info (mesmo padrao de init_db) e 3 tabelas novas criadas com a
+# migracao (a retencao e o ladder dependem delas).
+# ---------------------------------------------------------------------------
+
+# (a) learning_sessions: sessao do dia ligada a unidade/passo. `status`
+# tem DEFAULT OBRIGATORIO: o chat legado NAO grava status, entao as
+# sessoes criadas pelo chat nascem 'em_andamento' (o unico estado
+# aberto); sem DEFAULT nasceriam com status=NULL.
+_V10_LEARNING_SESSIONS_COLUMNS = [
+    ("unit_id", "ALTER TABLE learning_sessions ADD COLUMN unit_id TEXT"),
+    (
+        "status",
+        "ALTER TABLE learning_sessions ADD COLUMN status TEXT"
+        " DEFAULT 'em_andamento'",
+    ),
+    ("step_id", "ALTER TABLE learning_sessions ADD COLUMN step_id TEXT"),
+    (
+        "assignment_json",
+        "ALTER TABLE learning_sessions ADD COLUMN assignment_json TEXT",
+    ),
+    ("plan_date", "ALTER TABLE learning_sessions ADD COLUMN plan_date TEXT"),
+    (
+        "band_evaluated_at",
+        "ALTER TABLE learning_sessions ADD COLUMN band_evaluated_at TEXT",
+    ),
+    ("plan_id", "ALTER TABLE learning_sessions ADD COLUMN plan_id TEXT"),
+]
+
+# (d) user_learning: nivel de apoio vigente + confianca/razao/historico
+# da faixa. `support_level` tem DEFAULT 'scaffold_medio' (e o valor de
+# LEITURA p/ NULL): um aluno novo NAO pode ser tratado como
+# 'sem_scaffold' (que significaria "sem apoio" e o passo s3 deixaria
+# de ensinar). 'sem_scaffold' e exclusivamente o valor explicito
+# gravado pelo plateau/regressao.
+_V10_USER_LEARNING_COLUMNS = [
+    (
+        "support_level",
+        "ALTER TABLE user_learning ADD COLUMN support_level TEXT"
+        " DEFAULT 'scaffold_medio'",
+    ),
+    (
+        "level_confidence",
+        "ALTER TABLE user_learning ADD COLUMN level_confidence REAL",
+    ),
+    (
+        "level_updated_at",
+        "ALTER TABLE user_learning ADD COLUMN level_updated_at TEXT",
+    ),
+    (
+        "level_reason",
+        "ALTER TABLE user_learning ADD COLUMN level_reason TEXT",
+    ),
+    (
+        "level_history_json",
+        "ALTER TABLE user_learning ADD COLUMN level_history_json TEXT",
+    ),
+]
+
+# (b)/(c)/(i) attempts: contrato de evidencia de 3 estados.
+#   - `kind` tem tabela de valores FIXA (CHECK no DDL).
+#   - `evidence_state` tem tabela de valores FIXA (CHECK no DDL).
+#   - `details_json` guarda o DIGEST DUPLO do payload (digest_bruto +
+#     digest_canonico) e os marcadores normativos (origin/edited/
+#     confidence_low/sondagem) — NUNCA a transcricao do aluno, NUNCA o
+#     gabarito, NUNCA audio.
+#   - `submitted_at` = instante da submissao.
+#   - indice unico parcial (user_id, submission_id) WHERE submission_id
+#     IS NOT NULL = idempotencia por (usuario, submission_id).
+_V10_ATTEMPTS_COLUMNS = [
+    (
+        "evidence_state",
+        "ALTER TABLE attempts ADD COLUMN evidence_state TEXT"
+        " CHECK (evidence_state IN ('verificada','praticada','desconhecida'))",
+    ),
+    ("step_id", "ALTER TABLE attempts ADD COLUMN step_id TEXT"),
+    (
+        "kind",
+        "ALTER TABLE attempts ADD COLUMN kind TEXT"
+        " CHECK (kind IN ('closed_item','free_production','guided_production',"
+        "'srs_closed_item','sondagem','manual_close'))",
+    ),
+    ("item_id", "ALTER TABLE attempts ADD COLUMN item_id TEXT"),
+    ("details_json", "ALTER TABLE attempts ADD COLUMN details_json TEXT"),
+    ("submitted_at", "ALTER TABLE attempts ADD COLUMN submitted_at TEXT"),
+    ("submission_id", "ALTER TABLE attempts ADD COLUMN submission_id TEXT"),
+    ("session_id", "ALTER TABLE attempts ADD COLUMN session_id INTEGER"),
+    (
+        "review_opportunity_id",
+        "ALTER TABLE attempts ADD COLUMN review_opportunity_id INTEGER",
+    ),
+    ("stt_proof_id", "ALTER TABLE attempts ADD COLUMN stt_proof_id TEXT"),
+    ("occurrence_id", "ALTER TABLE attempts ADD COLUMN occurrence_id TEXT"),
+    (
+        "repair_of",
+        "ALTER TABLE attempts ADD COLUMN repair_of INTEGER",
+    ),
+]
+
+# (e) vocab: origem (curated|llm), unidade, primeira exposicao, canal da
+# ultima revisao e o estado de recall ('due'|'fresh'). DEFAULT 'due'.
+_V10_VOCAB_COLUMNS = [
+    (
+        "source",
+        "ALTER TABLE vocab ADD COLUMN source TEXT"
+        " CHECK (source IS NULL OR source IN ('curated','llm'))",
+    ),
+    ("unit_id", "ALTER TABLE vocab ADD COLUMN unit_id TEXT"),
+    ("first_seen_at", "ALTER TABLE vocab ADD COLUMN first_seen_at TEXT"),
+    (
+        "review_source",
+        "ALTER TABLE vocab ADD COLUMN review_source TEXT"
+        " CHECK (review_source IS NULL OR review_source IN ('auto','revisado'))",
+    ),
+    (
+        "state",
+        "ALTER TABLE vocab ADD COLUMN state TEXT NOT NULL DEFAULT 'due'"
+        " CHECK (state IN ('due','fresh'))",
+    ),
+]
+
+# (f) user_prefs: horario preferido de estudo (opcional). NAO e a meta
+# diaria (essa vive em user_learning.meta_dia_min).
+_V10_USER_PREFS_COLUMNS = [
+    (
+        "study_time_min",
+        "ALTER TABLE user_prefs ADD COLUMN study_time_min INTEGER DEFAULT NULL",
+    ),
+]
+
+# (g) review_opportunities: a oportunidade de revisao tem CHAVE PROPRIA
+# (palavra x unidade x vencimento). O SM-2 legado reescreve
+# `vocab.due_at` a cada revisao, entao `vocab.due_at` nao serve para
+# distinguir "revisao nao respondida" de "revisao retirada da janela".
+# O estado do SM-2 e POR ASSOCIACAO (ease/repetitions/interval_days
+# aqui), nao da palavra compartilhada: `vocab` tem UNIQUE(user_id,en),
+# logo a mesma palavra em duas unidades compartilharia o estado.
+# `unit_id` NOT NULL (sentinela '__legado__' na conversao).
+_V10_REVIEW_OPPORTUNITIES_TABLE = """
+    CREATE TABLE IF NOT EXISTS review_opportunities (
+        id INTEGER PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        vocab_id INTEGER NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('curated','llm')),
+        unit_id TEXT NOT NULL,
+        review_due_at TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pendente'
+            CHECK (status IN ('pendente','respondida','expirada')),
+        attempt_id INTEGER,
+        responded_at TEXT,
+        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        ease REAL DEFAULT 2.5,
+        repetitions INTEGER DEFAULT 0,
+        interval_days INTEGER DEFAULT 0
+    )
+"""
+
+_V10_REVIEW_OPPORTUNITIES_INDEXES_DDL = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_review_opportunities_identidade"
+    " ON review_opportunities (user_id, vocab_id, unit_id, review_due_at)",
+    "CREATE INDEX IF NOT EXISTS idx_review_opportunities_pendentes"
+    " ON review_opportunities (user_id, status, review_due_at)",
+]
+
+# (h) ladder_state: degrau do reparo POR OCORRENCIA (nao por item_id):
+# o mesmo item_id pode aparecer duas vezes na mesma sessao (erro
+# pendente como `repeat` + sub-item da `new`) e, com a chave por
+# item_id, as duas ocorrencias compartilhariam o degrau.
+_V10_LADDER_STATE_TABLE = """
+    CREATE TABLE IF NOT EXISTS ladder_state (
+        user_id INTEGER NOT NULL,
+        session_id INTEGER NOT NULL,
+        occurrence_id TEXT NOT NULL,
+        item_id TEXT,
+        family TEXT,
+        rung INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL,
+        PRIMARY KEY (user_id, session_id, occurrence_id)
+    )
+"""
+
+# (j) stt_proofs: comprovante emitido por /api/stt e consumido pela
+# tentativa. `consumed_at` garante que um comprovante nao serve para
+# duas tentativas; `session_id` amarra a prova a sessao do dia e
+# `text_hash` amarra a prova ao texto reconhecido (hash do texto
+# normalizado, calculado no servidor no momento do STT).
+_V10_STT_PROOFS_TABLE = """
+    CREATE TABLE IF NOT EXISTS stt_proofs (
+        id TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL,
+        client_turn_id TEXT,
+        session_id INTEGER,
+        text_hash TEXT,
+        confidence REAL,
+        created_at TEXT NOT NULL,
+        consumed_at TEXT
+    )
+"""
+
+_V10_INDEXES_DDL = [
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_attempts_submission_id"
+    " ON attempts (user_id, submission_id)"
+    " WHERE submission_id IS NOT NULL",
+    "CREATE INDEX IF NOT EXISTS idx_attempts_session ON attempts (session_id, id)",
+    "CREATE INDEX IF NOT EXISTS idx_attempts_occurrence"
+    " ON attempts (user_id, occurrence_id)",
+    "CREATE INDEX IF NOT EXISTS idx_review_opportunities_vocab"
+    " ON review_opportunities (vocab_id)",
+    "CREATE INDEX IF NOT EXISTS idx_stt_proofs_user ON stt_proofs (user_id)",
+]
+
 _V6_USER_LEARNING_COLUMNS = [
     ("level_source", "ALTER TABLE user_learning ADD COLUMN level_source TEXT"),
     (
@@ -268,8 +536,197 @@ _USER_PREFS_COLS_V6 = (
 _V2_TABLES_TO_DROP = ["corrections", "messages", "vocab_items", "conversations"]
 
 
+def _add_columns_if_missing(conn, table: str, columns) -> None:
+    """ALTER TABLE ADD COLUMN guardado por PRAGMA table_info.
+
+    Mesmo padrao do init_db: a coluna so e criada quando falta, entao
+    rodar 2x nao duplica nem erro.
+    """
+    existentes = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+    for nome_coluna, ddl_alter in columns:
+        if nome_coluna not in existentes:
+            conn.execute(ddl_alter)
+            existentes.add(nome_coluna)
+
+
+def _marcar_vocab_legado(conn) -> None:
+    """Marca a palavra que EXISTIA antes da v10 como legado.
+
+    Roda SO na transicao v9->v10 (nao em todo init_db()): no schema v9
+    a coluna `unit_id` nao existe, entao TODA linha e legado e ganha
+    a sentinela `__legado__` (a palavra nao tem unidade) e a origem
+    materializada 'llm' (o seeding curado do todo 11 e o unico
+    produtor de 'curated').
+
+    A marca `unit_id='__legado__'` e o que separa o legado de uma
+    palavra que o `new_vocab` do LLM cria DEPOIS da migracao (que
+    fica com `unit_id` NULL): a conversao so alcanca o legado
+    marcado, entao uma palavra nova nao ganha uma oportunidade que
+    ninguem agendou.
+    """
+    colunas = {r["name"] for r in conn.execute("PRAGMA table_info(vocab)")}
+    if "unit_id" in colunas:
+        conn.execute(
+            "UPDATE vocab SET unit_id = ? WHERE unit_id IS NULL",
+            (UNIT_ID_LEGADO,),
+        )
+    if "source" in colunas:
+        conn.execute("UPDATE vocab SET source = 'llm' WHERE source IS NULL")
+
+
+def _convert_legacy_vocab_to_opportunities(conn, now_iso: str) -> int:
+    """Converte itens `vocab` legados em oportunidades de revisao.
+
+    REGRA 13 (c)/(d): a conversao e UNICA e cobre VENCIDAS E NAO
+    VENCIDAS (o item ja agendado ganha sua oportunidade antes de
+    vencer, senao a coorte de retencao fica sem denominador).
+
+    A garantia de nao-duplicacao NAO vem so do indice unico
+    (user_id, vocab_id, unit_id, review_due_at): esse indice nao
+    impede uma 2a linha com OUTRO review_due_at, e o SM-2 legado
+    reescreve `vocab.due_at` a cada revisao. Por isso a conversao
+    checa EXISTENCIA por (user_id, vocab_id, unit_id) — a associacao
+    (palavra x unidade) — e nao cria outra linha para a mesma
+    associacao.
+
+    A `source` legada ausente e materializada como 'llm' (um legado
+    sem `source` nunca foi exposto por seeding curado, veio do
+    new_vocab do LLM): nenhum legado vira 'curated' e o denominador
+    de retention_7d fica inalterado.
+
+    A conversao e feita pelo PRODUTOR da linha (o seeding curado do
+    todo 11), nao por este migrador: por isso a conversao aqui e
+    ADITIVA e nao compete com ela. Uma linha ja curada (source
+    'curated') que a conversao encontra NAO ganha uma oportunidade
+    extra — o seeding curado cria a oportunidade dela com o
+    vencimento PROPRIO da exposicao (nao o `vocab.due_at` herdado).
+
+    A conversao so alcanca a palavra que EXISTIA antes da v10: a
+    conversao roda na TRANSICAO v9->v10 (e no caso de recuperacao em
+    que a tabela de oportunidades foi perdida), e nao a cada
+    `init_db()` de um banco ja v10 — assim uma palavra que o
+    `new_vocab` do LLM cria DEPOIS da migracao nao ganha uma
+    oportunidade que ninguem agendou. Alem disso, a conversao so
+    alcanca a linha com `source` NULO (o legado nunca foi exposto por
+    seeding); a linha ja curada mantem a origem e nao ganha
+    oportunidade extra (o seeding curado do todo 11 e o dono dela).
+    O legado convertido e marcado com `source='llm'` +
+    `first_seen_at` = o `created_at` original, de modo que a marca
+    `__legado__` na `review_opportunities` e a prova de que a
+    conversao rodou.
+    """
+    if conn.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table'"
+        " AND name = 'review_opportunities'"
+    ).fetchone()[0] == 0:
+        return 0
+    colunas_vocab = {r["name"] for r in conn.execute("PRAGMA table_info(vocab)")}
+    if "unit_id" not in colunas_vocab:
+        return 0
+    tem_source = "source" in colunas_vocab
+    # A coluna `source` no schema v9 NAO existe (o seeding curado so
+    # passa a existir na v10) -> NULL -> materializada como 'llm'.
+    expr_source = "source" if tem_source else "NULL"
+    sql_vocab = (
+        f"SELECT id, user_id, {expr_source} AS source, unit_id, due_at, ease,"
+        " repetitions, interval_days FROM vocab WHERE unit_id = ?",
+        (UNIT_ID_LEGADO,),
+    )
+    linhas = conn.execute(*sql_vocab).fetchall()
+    criadas = 0
+    for linha in linhas:
+        source = linha["source"] if linha["source"] else "llm"
+        if source not in ("curated", "llm"):
+            source = "llm"
+        if source == "curated":
+            # Linha ja curada: o seeding (todo 11) e o dono da
+            # oportunidade dela — a conversao nao compete.
+            continue
+        unit_id = UNIT_ID_LEGADO
+        if linha["unit_id"]:
+            unit_id = linha["unit_id"]
+        ja_existe = conn.execute(
+            "SELECT COUNT(*) FROM review_opportunities"
+            " WHERE user_id = ? AND vocab_id = ? AND unit_id = ?",
+            (linha["user_id"], linha["id"], unit_id),
+        ).fetchone()[0]
+        if ja_existe:
+            continue
+        due_at = linha["due_at"]
+        if not due_at:
+            continue
+        conn.execute(
+            "INSERT INTO review_opportunities (user_id, vocab_id, source,"
+            " unit_id, review_due_at, status, created_at, ease, repetitions,"
+            " interval_days) VALUES (?, ?, ?, ?, ?, 'pendente', ?, ?, ?, ?)",
+            (
+                linha["user_id"],
+                linha["id"],
+                source,
+                unit_id,
+                due_at,
+                now_iso,
+                float(linha["ease"]) if linha["ease"] is not None else 2.5,
+                int(linha["repetitions"]) if linha["repetitions"] is not None else 0,
+                int(linha["interval_days"]) if linha["interval_days"] is not None else 0,
+            ),
+        )
+        criadas += 1
+    return criadas
+
+
+def _migrate_to_v10(conn, current: int) -> None:
+    """Migracao v9 -> v10 (plano de estudo), aditiva e idempotente.
+
+    Roda DENTRO da transacao aberta por init_db() (BEGIN explicito).
+    Sem `PRAGMA user_version` aqui: o bump e o ULTIMO passo de init_db(),
+    dentro da MESMA transacao — assim uma falha no meio deixa o banco
+    INTOCADO (versao anterior + colunas + indices + dados).
+
+    Os passos de DDL rodam em TODO init_db() (sao idempotentes). A
+    MARCACAO do legado roda SO na transicao v9->v10 (e o que separa o
+    legado de uma palavra criada pelo `new_vocab` do LLM depois da
+    migracao); a CONVERSAO roda em todo init_db() e so alcanca o
+    legado marcado, com garantia de unicidade por EXISTENCIA (nao so
+    pelo indice unico) — assim ela e autocorretiva (se a tabela de
+    oportunidades for perdida, ela recria as linhas) sem duplicar.
+    """
+    # 1) Colunas novas (ALTER TABLE guardado por PRAGMA table_info).
+    _add_columns_if_missing(
+        conn, "learning_sessions", _V10_LEARNING_SESSIONS_COLUMNS
+    )
+    _add_columns_if_missing(conn, "user_learning", _V10_USER_LEARNING_COLUMNS)
+    _add_columns_if_missing(conn, "attempts", _V10_ATTEMPTS_COLUMNS)
+    _add_columns_if_missing(conn, "vocab", _V10_VOCAB_COLUMNS)
+    _add_columns_if_missing(conn, "user_prefs", _V10_USER_PREFS_COLUMNS)
+
+    # 2) Tabelas novas (criadas COM a migracao: a retencao e o ladder
+    # dependem delas).
+    conn.execute(_V10_REVIEW_OPPORTUNITIES_TABLE)
+    conn.execute(_V10_LADDER_STATE_TABLE)
+    conn.execute(_V10_STT_PROOFS_TABLE)
+
+    # 3) Indices.
+    for ddl in _V10_REVIEW_OPPORTUNITIES_INDEXES_DDL:
+        conn.execute(ddl)
+    for ddl in _V10_INDEXES_DDL:
+        conn.execute(ddl)
+
+    # 4) MARCA + CONVERSAO dos `vocab` legados. A marcacao (`unit_id`
+    # = '__legado__') roda SO na transicao v9->v10: e ela que separa
+    # o legado de uma palavra que o `new_vocab` do LLM cria DEPOIS
+    # da migracao (que fica com `unit_id` NULL). A conversao entao
+    # so alcanca o legado marcado, e a garantia de nao-duplicacao e
+    # por EXISTENCIA (user_id, vocab_id, unit_id) — nao so pelo
+    # indice unico (que nao impede outro `review_due_at`, e o SM-2
+    # reescreve `vocab.due_at`).
+    if current < 10:
+        _marcar_vocab_legado(conn)
+    _convert_legacy_vocab_to_opportunities(conn, utcnow_iso())
+
+
 def init_db() -> None:
-    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (5).
+    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (10).
 
     - v0/v1: cria users/sessions (auth) + tabelas v3 + v4 + v5.
     - v2 (schema inicial do Todo 5, divergente do plano): DROPa as
@@ -289,10 +746,36 @@ def init_db() -> None:
       'aprender') SO se faltar; dados v7 intactos, todos em aprender.
     - v9 (R7): ALTER messages (client_turn_id) SO se faltar + indice
       unico parcial (session_id, client_turn_id); legados ficam NULL.
+    - v10 (plano de estudo): ALTER learning_sessions/user_learning/
+      attempts/vocab/user_prefs (colunas novas, SO se faltarem) + as 3
+      tabelas novas (review_opportunities, ladder_state, stt_proofs) +
+      a conversao UNICA dos `vocab` legados em oportunidades de
+      revisao (vencidas E nao vencidas, `source='llm'` para legado sem
+      origem). ADITIVA: nada e apagado, nada e reescrito.
     users/sessions (auth) nunca sao alterados.
+
+    A v10 roda DENTRO de uma transacao EXPLICITA (BEGIN/COMMIT): o
+    sqlite3 do Python nao abre transacao implicita antes de DDL, entao
+    um `ALTER TABLE` dentro de `with conn:` NAO reverte ao levantar
+    excecao. `PRAGMA user_version = 10` e o ULTIMO passo, dentro da
+    mesma transacao — se algo falhar no meio, o banco fica
+    INTOCADO (versao anterior + colunas + indices + dados).
     """
-    with get_connection() as conn:
+    conn = _connect_for_migration()
+    try:
+        # BEGIN IMMEDIATE: pega o lock de escrita JA no inicio, para
+        # que duas migracoes concorrentes nao se intercalem (a segunda
+        # espera o lock em vez de falhar com "database is locked" no
+        # meio da transacao).
+        conn.execute("BEGIN IMMEDIATE")
         current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+        if current > SCHEMA_USER_VERSION:
+            # Banco de um schema MAIS NOVO: escrever aqui seria
+            # downgrade destrutivo. Recusa em vez de tocar.
+            raise RuntimeError(
+                f"schema do banco (v{current}) e mais novo que o suportado"
+                f" (v{SCHEMA_USER_VERSION}); migrate o codigo antes"
+            )
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -327,31 +810,29 @@ def init_db() -> None:
             conn.execute(ddl)
         for ddl in _V6_TABLES_DDL:
             conn.execute(ddl)
-        colunas_ul = {
-            r["name"] for r in conn.execute("PRAGMA table_info(user_learning)")
-        }
-        for nome_coluna, ddl_alter in _V6_USER_LEARNING_COLUMNS:
-            if nome_coluna not in colunas_ul:
-                conn.execute(ddl_alter)
-        colunas_prefs = {
-            r["name"] for r in conn.execute("PRAGMA table_info(user_prefs)")
-        }
-        for nome_coluna, ddl_alter in _V7_USER_PREFS_COLUMNS:
-            if nome_coluna not in colunas_prefs:
-                conn.execute(ddl_alter)
-        for nome_coluna, ddl_alter in _V8_USER_PREFS_COLUMNS:
-            if nome_coluna not in colunas_prefs:
-                conn.execute(ddl_alter)
-        colunas_msgs = {
-            r["name"] for r in conn.execute("PRAGMA table_info(messages)")
-        }
-        for nome_coluna, ddl_alter in _V9_MESSAGES_COLUMNS:
-            if nome_coluna not in colunas_msgs:
-                conn.execute(ddl_alter)
+        _add_columns_if_missing(conn, "user_learning", _V6_USER_LEARNING_COLUMNS)
+        _add_columns_if_missing(conn, "user_prefs", _V7_USER_PREFS_COLUMNS)
+        _add_columns_if_missing(conn, "user_prefs", _V8_USER_PREFS_COLUMNS)
+        _add_columns_if_missing(conn, "messages", _V9_MESSAGES_COLUMNS)
         for ddl in _V9_INDEXES_DDL:
             conn.execute(ddl)
-        if current <= SCHEMA_USER_VERSION:
-            conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
+        _migrate_to_v10(conn, current)
+        # `PRAGMA user_version` e o ULTIMO passo, dentro da MESMA
+        # transacao: se algo falhar antes, o ROLLBACK devolve a
+        # versao anterior E desfaz as colunas/indices/dados.
+        conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
+        conn.execute("COMMIT")
+    except Exception:
+        # ROLLBACK pode falhar se a transacao ja foi encerrada (ex.: o
+        # proprio COMMIT falhou): nesse caso o erro original e o que
+        # importa.
+        try:
+            conn.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -650,18 +1131,35 @@ def upsert_vocab(user_id: int, en: str, pt=None, example_en=None, now=None):
 
     Novo: due_at=now (ja vencido), ease 2.5, repetitions/interval 0.
     Duplicado: atualiza pt/example_en, NAO reseta o estado SRS.
+
+    v10: a palavra nasce com `source='llm'` (o `new_vocab` do LLM e
+    a origem desta palavra — ela nunca foi exposta por seeding
+    curado) e com `first_seen_at` = o instante da 1a exposicao. O
+    seeding curado (todo 11) e o unico produtor de `source='curated'`.
     """
     normalized = _normalize_en(en)
     now_iso = _now_arg(now).isoformat() if now is not None else utcnow_iso()
     with get_connection() as conn:
-        conn.execute(
-            "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
-            " repetitions, interval_days, due_at, created_at)"
-            " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)"
-            " ON CONFLICT (user_id, en) DO UPDATE SET"
-            " pt = excluded.pt, example_en = excluded.example_en",
-            (user_id, normalized, pt, example_en, now_iso, now_iso),
-        )
+        cols = {r["name"] for r in conn.execute("PRAGMA table_info(vocab)")}
+        tem_v10 = {"source", "first_seen_at"} <= cols
+        if tem_v10:
+            conn.execute(
+                "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
+                " repetitions, interval_days, due_at, created_at, source,"
+                " first_seen_at) VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?, 'llm', ?)"
+                " ON CONFLICT (user_id, en) DO UPDATE SET"
+                " pt = excluded.pt, example_en = excluded.example_en",
+                (user_id, normalized, pt, example_en, now_iso, now_iso, now_iso),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO vocab (user_id, en, pt, example_en, ease,"
+                " repetitions, interval_days, due_at, created_at)"
+                " VALUES (?, ?, ?, ?, 2.5, 0, 0, ?, ?)"
+                " ON CONFLICT (user_id, en) DO UPDATE SET"
+                " pt = excluded.pt, example_en = excluded.example_en",
+                (user_id, normalized, pt, example_en, now_iso, now_iso),
+            )
         return conn.execute(
             f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? AND en = ?",
             (user_id, normalized),
@@ -791,7 +1289,11 @@ def set_user_learning(
         ).fetchone()
         meta = meta_dia_min
         if meta is None:
-            meta = int(existing["meta_dia_min"]) if existing is not None else 15
+            meta = (
+                int(existing["meta_dia_min"])
+                if existing is not None
+                else META_DIA_MIN_DEFAULT
+            )
         fonte = level_source
         if fonte is None:
             fonte = existing["level_source"] if existing is not None else None
