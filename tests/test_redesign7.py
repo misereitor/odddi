@@ -314,7 +314,7 @@ def test_migration_v8_to_v9_idempotent_partial_unique(tmp_path, monkeypatch):
     conn = sqlite3.connect(str(path))
     conn.row_factory = sqlite3.Row
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
         cols = {r["name"] for r in conn.execute("PRAGMA table_info(messages)")}
         assert "client_turn_id" in cols
         assert conn.execute(
