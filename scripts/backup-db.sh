@@ -1055,13 +1055,15 @@ mode_verify_gate() {
 # --restore-real (a unica operacao que escreve no volume; DUAS autorizacoes)
 # ==========================================================================
 mode_restore_real() {
-    resolve_target
+    # As DUAS autorizacoes sao conferidas ANTES de qualquer interacao com o
+    # Docker e antes de qualquer escrita no volume.
     if [ "${ALLOW_RESTORE:-0}" != "1" ]; then
         die "restauracao real exige ALLOW_RESTORE=1 no ambiente (autorizacao 1 de 2) — nada foi escrito"
     fi
     if [ "$CONFIRM_RESTORE" -ne 1 ]; then
         die "restauracao real exige --confirm-restore (autorizacao 2 de 2) — nada foi escrito"
     fi
+    resolve_target
     require_quiesce_vigente
 
     local snap meta
