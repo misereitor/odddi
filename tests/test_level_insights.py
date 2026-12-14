@@ -657,6 +657,21 @@ def test_insights_reads_only_the_session_user(client, ana):
 # ===========================================================================
 
 
+def test_insights_accuracy_is_null_below_the_minimum_denominator(client, ana):
+    """Regra 6: a taxa de acerto só é EXIBIDA com denominador (`n >=
+    EVIDENCE_MIN_ITEMS_FOR_RATE`); abaixo disso é `null` — nunca 0. O
+    denominador (`bateria_itens`) continua visível."""
+    _perfil(ana["id"], nivel="A1", level_source="placement")
+    sessao = _sessao(ana["id"], T0)
+    _bateria_com_erro(ana["id"], sessao, "A1-U1", T0, acertos=1, total=2)
+
+    corpo = _insights(client)
+
+    evidencia = corpo["evidence"]
+    assert evidencia["bateria_itens"] == 2
+    assert evidencia["accuracy"] is None
+
+
 def test_insights_returns_the_contracted_shape(client, ana):
     """O payload tem as chaves do contrato: faixa, faixa anterior,
     confiança, razão, origem, apoio, histórico e evidência."""
@@ -699,3 +714,23 @@ def test_insights_reason_says_the_band_was_not_re_evaluated(client, ana):
     corpo = _insights(client)
 
     assert "ainda não reavaliada" in corpo["reason"]
+
+
+def test_insights_reason_has_no_pending_note_after_the_evaluation(client, ana):
+    """Depois da reavaliação (a sessão avaliada tem `band_evaluated_at`),
+    o `reason` é o da decisão gravada e NÃO carrega a nota de "faixa
+    ainda não reavaliada"."""
+    _perfil(ana["id"], nivel="A1", level_source="placement")
+    _retencao_alta(ana["id"], prefixo="v")
+    sessao_antiga = _sessao(ana["id"], T0)
+    _bateria(ana["id"], sessao_antiga, "A1-U1", T0)
+    sessao_nova = _sessao(ana["id"], T0 + DIA)
+    _bateria(ana["id"], sessao_nova, "A1-U1", T0 + DIA)
+    _sondagem(ana["id"], sessao_nova, "A2-U1", score=1.0, quando=T0 + DIA)
+    level.evaluate_session(ana["id"], sessao_nova, T0 + DIA)
+
+    corpo = _insights(client)
+
+    assert corpo["nivel"] == "A2"
+    assert "ainda não reavaliada" not in corpo["reason"]
+    assert "promovida de A1 para A2" in corpo["reason"]

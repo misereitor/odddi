@@ -809,6 +809,16 @@ def learning_level_insights(current_user: dict = Depends(get_current_user)):
     taxa_acerto = scoring.evidence_rate(tentativas)
 
     bateria = evidencia_motor.get("bateria_sessao_avaliada") or {}
+    # Regra 6: a taxa de acerto só é EXIBIDA com denominador
+    # (`n >= EVIDENCE_MIN_ITEMS_FOR_RATE`); abaixo disso é `null`
+    # ("ainda não há evidência suficiente"), NUNCA 0. O denominador
+    # (`bateria_itens`/`bateria_acertos`) continua visível.
+    itens_bateria = int(bateria.get("itens") or 0)
+    accuracy = (
+        bateria.get("accuracy")
+        if itens_bateria >= scoring.EVIDENCE_MIN_ITEMS_FOR_RATE
+        else None
+    )
     fonte = perfil.get("level_source")
     nivel_persistido = perfil.get("nivel")
     historico = _historico_de_faixa(perfil.get("level_history_json"))
@@ -853,10 +863,8 @@ def learning_level_insights(current_user: dict = Depends(get_current_user)):
         "level_updated_at": perfil.get("level_updated_at"),
         "evidence": {
             "sessions_elegiveis": len(elegiveis),
-            "accuracy": (
-                bateria.get("accuracy") if bateria.get("itens") else None
-            ),
-            "bateria_itens": bateria.get("itens"),
+            "accuracy": accuracy,
+            "bateria_itens": itens_bateria,
             "bateria_acertos": bateria.get("acertos"),
             "retention_7d": retencao.get("rate"),
             "retention_n": retencao.get("n"),
