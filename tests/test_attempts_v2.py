@@ -333,7 +333,7 @@ def test_cursor_avanca_um_item_e_grava_o_passo_ativo(client):
 # ---------------------------------------------------------------------------
 
 
-def test_resposta_errada_grava_verificada_com_score_0_e_nao_avanca(client):
+def test_resposta_wrong_grava_verificada_com_score_0_e_nao_avanca(client):
     """(2) 200, `score=0.0`, `acertos=0`, `total=1` (o erro conta no
     denominador da bateria) e o cursor NAO avanca."""
     user = _aluno(client)
@@ -483,7 +483,7 @@ def test_mesma_submission_id_devolve_200_e_uma_linha(client):
     assert len(_tentativas(user["id"])) == 1
 
 
-def test_mesma_submission_id_com_session_id_diferente_409(client):
+def test_mesma_submission_id_com_session_id_different_409(client):
     """(2d2d) A MESMA `submission_id` com `session_id` DIFERENTE -> 409
     `submission_id_conflitante` e nada gravado."""
     user = _aluno(client)
@@ -520,7 +520,7 @@ def test_replay_exato_apos_o_finish_200_e_sem_linha_nova(client):
 # ---------------------------------------------------------------------------
 
 
-def test_session_id_alheio_404_e_nada_gravado(client):
+def test_session_id_foreign_404_e_nada_gravado(client):
     """(4) A `session_id` de OUTRO usuario -> 404 e nada gravado."""
     ana = _aluno(client, email="ana@example.com")
     # O Bruno tem o SEU proprio cliente (o cookie e dele).
@@ -575,7 +575,7 @@ def test_item_de_outra_unidade_que_nao_foi_atribuido_409(client):
     assert _tentativas(user["id"]) == []
 
 
-def test_step_id_incompativel_com_a_unidade_422(client):
+def test_step_id_mismatch_com_a_unidade_422(client):
     """(6) O `step_id` que nao pertence a `unit_id` do item -> 422 (a
     evidencia e sempre contra a unidade do ITEM)."""
     user = _aluno(client)
@@ -1353,6 +1353,57 @@ def test_confianca_baixa_da_desconhecida_sem_422(client):
     assert corpo["score"] == 1.0
     detalhes = json.loads(_tentativas(user["id"])[-1]["details_json"])
     assert detalhes.get("confidence_low") is True
+
+
+def test_replay_tem_precedencia_sobre_a_sessao_encerrada(client):
+    """(12e2) O reenvio EXATO (mesma `submission_id` + mesma prova) e
+    verificado PRIMEIRO: devolve 200 com a tentativa existente, mesmo
+    depois do `plan/finish` (a idempotencia vence o 409)."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    ativo = itens[0]
+    item_id = str(ativo["item_id"])
+    prova_id = _prova_stt(user["id"], session_id, _chave_de(item_id), client_turn_id="s1")
+    primeiro = _submeter(
+        client,
+        session_id,
+        ativo,
+        _chave_de(item_id),
+        submission_id="s1",
+        action="transcricao",
+        stt_proof_id=prova_id,
+    )
+    assert primeiro.status_code == 200, primeiro.text
+    assert client.post(
+        "/api/learning/plan/finish", json={"session_id": int(session_id)}
+    ).status_code == 200
+    # O replay EXATO: 200, a tentativa existente e NENHUMA linha nova.
+    replay = _submeter(
+        client,
+        session_id,
+        ativo,
+        _chave_de(item_id),
+        submission_id="s1",
+        action="transcricao",
+        stt_proof_id=prova_id,
+    )
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["evidence_state"] == "verificada"
+    assert len(_tentativas(user["id"])) == 1
+    # Uma submissao NOVA (nova `submission_id`) na sessao encerrada ->
+    # 409 e nada gravado.
+    nova = _submeter(
+        client,
+        session_id,
+        ativo,
+        _chave_de(item_id),
+        submission_id="s2",
+        action="transcricao",
+        stt_proof_id=prova_id,
+    )
+    assert nova.status_code == 409, nova.text
+    assert nova.json()["detail"]["reason"] == "sessao_encerrada"
+    assert len(_tentativas(user["id"])) == 1
 
 
 def test_reuso_da_prova_422_e_replay_idempotente(client):
