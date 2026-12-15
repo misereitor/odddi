@@ -2712,7 +2712,11 @@ const ITEM_S1 = {
 };
 
 /* O item ATIVO de PRODUCAO LIVRE (`s4`): sem frase-modelo, sem
- * gabarito, sem traducao das palavras-alvo. */
+ * gabarito, sem traducao das palavras-alvo.
+ *
+ * O `support` esta PRESENTE no payload (o item traz o apoio no
+ * envelope do servidor) — o runner NAO pode usa-lo no `s4`: o `s4`
+ * e a producao livre (regra 2) e o apoio so se manifesta no `s3`. */
 const ITEM_S4 = {
   occurrence_id: "occ-s4",
   item_id: "A1-U1-s4-i1",
@@ -2724,6 +2728,12 @@ const ITEM_S4 = {
   can_do: "Cumprimentar pessoas e me apresentar em inglês",
   repair_state: "nenhum",
   rung: 0,
+  support: {
+    phrase: "How are you ____",
+    blank: "____",
+    word_bank: ["today", "friend", "morning"],
+    hint_pt: "Escolha no banco de apoio a palavra que completa a frase.",
+  },
 };
 
 /* O item ATIVO de PRODUCAO GUIADA (`s3`): o apoio (a frase com o
