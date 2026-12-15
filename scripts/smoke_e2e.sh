@@ -980,15 +980,23 @@ check_consistency() {
         # na linha seguinte). O checker normaliza as quebras ANTES de
         # casar, e varre TODAS as ocorrencias do arquivo (nao so o
         # headline).
+        #
+        # Um hash VELHO e aceito quando ele esta DECLARADO SUPERSEDED:
+        #  - na MESMA linha da ocorrencia, ou
+        #  - na janela de 600 caracteres DEPOIS da ocorrencia, ou
+        #  - em QUALQUER linha do arquivo que contenha o hash e o token
+        #    SUPERSEDED (o "REGISTRO DE HASHES SUPERSEDED" da rodada).
+        # Isso permite que a nota/evidencia sejam **APPEND** (o briefing
+        # manda APPEND) sem que o checker tenha de reescrever o bloco ja
+        # publicado: o bloco novo declara os hashes antigos como
+        # supersedidos.
         local normalizado="$TMPV/normalized.$(basename "$f")"
         tr '\n' ' ' < "$f" > "$normalizado"
-        # cada ocorrencia do motivo + o hash citado + se esta SUPERSEDED
         local achados
         achados="$(python3 - "$normalizado" "$f" <<'PYEOF'
 import re, sys
 normalizado, arquivo = sys.argv[1], sys.argv[2]
 texto = open(normalizado, encoding="utf-8").read()
-# motivo do SKIPPED do registro de build: com o hash 40-hex no fim
 padrao = re.compile(
     r"SKIPPED\s*\(\s*registro de build\s.*?commit\s+`?([0-9a-f]{40})`?"
     r"(?:[^)]*)",
@@ -996,7 +1004,6 @@ padrao = re.compile(
 )
 for m in padrao.finditer(texto):
     inicio = m.start()
-    # a janela seguinte (ate 400 chars) diz se o bloco e SUPERSEDED
     janela = texto[inicio:inicio + 600]
     superseded = "SUPERSEDED" in janela
     linha = texto.count("\n", 0, inicio) + 1
@@ -1012,13 +1019,31 @@ PYEOF
             n=$(grep -c "^$arq	$h	" <<< "$achados")
             if [ "$h" = "$autoritativo" ]; then
                 echo "[check] OK: hash $h em $n motivo(s) de SKIPPED (== autoritativo), linha(s) $linha"
-            elif [ "$sup" = "1" ]; then
-                echo "[check] OK: hash $h aparece marcado como SUPERSEDED (rodada anterior), linha $linha"
+            elif [ "$sup" = "1" ] || grep -qE "$h.*SUPERSEDED|SUPERSEDED.*$h" "$f"; then
+                echo "[check] OK: hash $h declarado SUPERSEDED (rodada anterior), linha $linha"
             else
                 echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo), linha $linha de $f"
                 rc=1
             fi
         done <<< "$achados"
+
+        # --- as declaracoes "HASH UNICO DO DESFECHO" -----------------------
+        # A AUTORITATIVA e a ULTIMA (a rodada mais recente). As anteriores
+        # sao declaracoes de rodadas velhas: so passam se estiverem
+        # marcadas como SUPERSEDED no proprio arquivo.
+        local decls decl
+        decls="$(grep -oE '^HASH UNICO DO DESFECHO: [0-9a-f]{40}$' "$f" | awk '{print $NF}')"
+        while IFS= read -r decl; do
+            [ -n "$decl" ] || continue
+            if [ "$decl" = "$autoritativo" ]; then
+                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $decl (== autoritativo)"
+            elif grep -qE "$decl.*SUPERSEDED|SUPERSEDED.*$decl" "$f"; then
+                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $decl esta marcada SUPERSEDED (rodada anterior)"
+            else
+                echo "[check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = $decl divergente do autoritativo ($autoritativo) e nao esta marcada SUPERSEDED"
+                rc=1
+            fi
+        done <<< "$decls"
     done
 
     # o script tem de imprimir o hash que ele mesmo checa
