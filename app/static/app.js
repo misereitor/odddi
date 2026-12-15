@@ -3107,23 +3107,6 @@ function renderUnidadeAtual(unidades) {
   }
   var passoEl = $("unidade-atual-passo");
   var statusEl = $("unidade-atual-status");
-  /* (b) Se o aluno JA escolheu uma unidade na trilha, o cartao fala
-   * DELA — nunca de uma unidade antiga (o objetivo, o status e o
-   * motivo sao os do servidor para AQUELA unidade). */
-  var selecionada = unidadeDaTrilha(unidadeSelecionadaId);
-  if (selecionada) {
-    unidadeAtualId = selecionada.id || null;
-    objetivo.textContent = (selecionada.titulo || selecionada.id)
-      + " — " + (selecionada.can_do || "");
-    btn.textContent = "Continuar unidade";
-    btn.classList.remove("oculto");
-    if (statusEl) {
-      statusEl.textContent = "Status: " + rotuloStatusUnidade(selecionada.status)
-        + (selecionada.motivo ? " — " + selecionada.motivo : "");
-    }
-    carregarPassoAtivoDaUnidade(selecionada.id);
-    return;
-  }
   if (indice < 0) {
     unidadeAtualId = null;
     unidadeAtualPasso = null;
@@ -3148,37 +3131,6 @@ function renderUnidadeAtual(unidades) {
   carregarPassoAtivoDaUnidade(atual.id);
 }
 
-/* (b) O cartao "Unidade atual" fala da unidade que o aluno SELECIONOU
- * na trilha — nunca de uma unidade antiga. O objetivo, o status e o
- * motivo sao os do SERVIDOR para aquela unidade. */
-function atualizarCartaoUnidadeAtual(unitId, escada) {
-  var objetivo = $("unidade-atual-objetivo");
-  if (!objetivo) return;
-  var unidade = unidadeDaTrilha(unitId);
-  if (!unidade && !escada) return;
-  var status = escada && escada.status ? escada.status
-    : (unidade ? unidade.status : "");
-  var motivo = escada && escada.motivo ? escada.motivo
-    : (unidade ? unidade.motivo : "");
-  var titulo = unidade ? (unidade.titulo || unidade.id) : (unitId || "");
-  var canDo = escada && escada.can_do ? escada.can_do
-    : (unidade ? unidade.can_do : "");
-  objetivo.textContent = titulo + (canDo ? " — " + canDo : "");
-  var statusEl = $("unidade-atual-status");
-  if (statusEl) {
-    statusEl.textContent = "Status: " + rotuloStatusUnidade(status)
-      + (motivo ? " — " + motivo : "");
-  }
-  /* O botao de retomar passa a retomar a unidade selecionada. */
-  var btn = $("btn-unidade-atual");
-  if (btn) {
-    unidadeAtualId = unitId || null;
-    btn.textContent = escada && escada.steps && escada.steps.length
-      ? "Continuar unidade" : "Começar unidade";
-    btn.classList.remove("oculto");
-  }
-}
-
 /* (b) O passo ATIVO da unidade: o primeiro passo que ainda nao
  * esta completo (o estado vem do servidor). */
 function passoAtivoDaEscada(escada) {
@@ -3192,113 +3144,28 @@ function passoAtivoDaEscada(escada) {
   return null;
 }
 
-/* (c)/(e) A escada da unidade: o cliente combina as DUAS rotas do
- * SERVIDOR.
- *
- * - `GET /api/learning/units/{unit_id}/steps` (todo 7): a escada com o
- *   `kind` do passo (`verificada`/`praticada`), o `can_do`, o
- *   `prompt_pt` e os `itens` (SEM gabarito).
- * - `GET /api/learning/units/{unit_id}` (todo 8): o `estado` DERIVADO
- *   de cada passo + o `status`/`motivo` da unidade. Esta rota NAO
- *   devolve o `kind` do passo.
- *
- * O `kind` vem do `/steps`; o `estado` vem do DETALHE. O `estado` NUNCA
- * e recalculado aqui: quando o detalhe nao devolve o estado, a tela
- * diz "Estado nao informado" — ela NUNCA inventa `pendente`. Se a rota
- * de detalhe nao existir (404), o fallback e o `/steps` (a escada SEM
- * o estado). */
+/* (c)/(e) A escada da unidade. O ESTADO de cada passo vem do
+ * SERVIDOR: `GET /api/learning/units/{unit_id}` (o detalhe, que traz
+ * o status derivado e o estado por passo). Sem essa rota (o backend
+ * ainda nao a tem), o cliente cai para
+ * `GET /api/learning/units/{unit_id}/steps` (a escada SEM o estado) —
+ * o estado do passo e sempre do servidor, nunca recalculado aqui. */
 async function carregarEscadaDaUnidade(unitId) {
   if (!unitId) return null;
-  var escadaDetalhe = null;
-  var passosSteps = null;
+  var escada = null;
   try {
-    escadaDetalhe = await apiFetch("/api/learning/units/" + unitId);
+    escada = await apiFetch("/api/learning/units/" + unitId);
   } catch (e) {
-    escadaDetalhe = null;
-  }
-  try {
-    var passos = await apiFetch("/api/learning/units/" + unitId + "/steps");
-    passosSteps = (passos && passos.steps) || [];
-  } catch (e2) {
-    passosSteps = null;
-  }
-  if (!escadaDetalhe && !passosSteps) {
-    /* A unidade pode nao estar no curriculo (id invalido): a tela
-     * nao pode quebrar por isso. */
-    return null;
-  }
-  /* O aluno trocou de unidade no meio da carga: esta resposta e
-   * ANTIGA e nao pode pintar a escada. */
-  if (unidadeSelecionadaId && unidadeSelecionadaId !== unitId) return null;
-  var escada = combinarEscada(unitId, passosSteps, escadaDetalhe);
-  renderEscada(unitId, escada);
-  return escada;
-}
-
-/* O `kind` do passo: a ETIQUETA do servidor (`verificada`/`praticada`).
- * A fonte e o SERVIDOR: o `kind` do passo na rota `/steps`; quando so o
- * DETALHE veio (que nao devolve o `kind` do passo), usa-se o `kind` do
- * PRIMEIRO item — que tambem e a etiqueta do servidor. O JS NUNCA
- * inventa a etiqueta (nem a deduce do `tipo`). */
-function kindDoPasso(passo) {
-  if (!passo) return "";
-  if (passo.kind) return passo.kind;
-  var itens = passo.items || passo.itens || [];
-  for (var i = 0; i < itens.length; i++) {
-    if (itens[i] && itens[i].kind) return itens[i].kind;
-  }
-  return "";
-}
-
-/* (c) A combinacao das DUAS rotas: o `kind`/`can_do`/`prompt_pt`/
- * `itens` do `/steps` com o `estado` (e o `status`/`motivo` da
- * unidade) do DETALHE. O `estado` e COPIADO do servidor — nunca
- * recalculado no cliente. */
-function combinarEscada(unitId, passosSteps, escadaDetalhe) {
-  var escada = {
-    unit_id: unitId,
-    steps: [],
-    status: (escadaDetalhe && escadaDetalhe.status) || "",
-    motivo: (escadaDetalhe && escadaDetalhe.motivo) || "",
-    can_do: (escadaDetalhe && escadaDetalhe.can_do) || "",
-    nivel: (escadaDetalhe && escadaDetalhe.nivel) || "",
-  };
-  var pares = [];
-  var passosDetalhe = (escadaDetalhe && escadaDetalhe.steps) || [];
-  passosDetalhe.forEach(function (passo) {
-    pares.push({ detalhe: passo, steps: null });
-  });
-  (passosSteps || []).forEach(function (passo) {
-    var achou = false;
-    for (var i = 0; i < pares.length; i++) {
-      if (pares[i].detalhe && pares[i].detalhe.step_id === passo.step_id) {
-        pares[i].steps = passo;
-        achou = true;
-        break;
-      }
+    try {
+      var passos = await apiFetch("/api/learning/units/" + unitId + "/steps");
+      escada = { unit_id: unitId, steps: (passos && passos.steps) || [] };
+    } catch (e2) {
+      /* A unidade pode nao estar no curriculo (id invalido): a tela
+       * nao pode quebrar por isso. */
+      return null;
     }
-    if (!achou) pares.push({ detalhe: null, steps: passo });
-  });
-  pares.forEach(function (par) {
-    var d = par.detalhe || {};
-    var s = par.steps || {};
-    var itens = s.items || s.itens || d.itens || d.items || [];
-    /* O `can_do` do passo e o do SERVIDOR: o do passo na rota `/steps`.
-     * O JS NUNCA escreve um `can_do` proprio (e nem usa o `can_do` da
-     * UNIDADE como fallback: o `s3` nao o traz de proposito, para nao
-     * vazar a traducao da palavra em branco). */
-    escada.steps.push({
-      step_id: d.step_id || s.step_id || "",
-      tipo: s.tipo || d.tipo || "",
-      ordem: s.ordem !== undefined ? s.ordem : (d.ordem || 0),
-      kind: kindDoPasso(s) || kindDoPasso(d),
-      prompt_pt: s.prompt_pt || d.prompt_pt || "",
-      can_do: s.can_do || d.can_do || "",
-      itens: itens,
-      /* O ESTADO e do DETALHE (o servidor). NUNCA recalculado aqui. */
-      estado: d.estado || "",
-    });
-  });
+  }
+  renderEscada(unitId, escada);
   return escada;
 }
 
@@ -3366,18 +3233,6 @@ async function carregarPlano() {
 /* (c) A ESCADA DE PASSOS: os 4 passos da unidade selecionada, com o
  * `step_id`, o `kind`, o estado (do servidor), o `can_do` e o
  * `prompt_pt` de cada passo. */
-
-/* A unidade da trilha (a MESMA lista que `GET /api/learning/units`
- * devolveu) — para o cartao "Unidade atual" falar da unidade que o
- * aluno selecionou, e nao de uma antiga. */
-function unidadeDaTrilha(unitId) {
-  if (!unitId) return null;
-  for (var i = 0; i < unidadesTrilha.length; i++) {
-    if (unidadesTrilha[i] && unidadesTrilha[i].id === unitId) return unidadesTrilha[i];
-  }
-  return null;
-}
-
 function renderEscada(unitId, escada) {
   var lista = $("escada-passos");
   var titulo = $("escada-unidade");
@@ -3422,7 +3277,6 @@ function renderEscada(unitId, escada) {
     li.appendChild(cabecalho);
     li.appendChild(elemento("span", "status status-" + estado,
       estado ? rotuloEstadoPasso(estado) : "Estado não informado"));
-    /* O `kind` e a ETIQUETA do servidor (`verificada`/`praticada`). */
     li.appendChild(elemento("span", "escada-passo-kind", "Tipo: " + (passo.kind || "")));
     if (passo.can_do) {
       li.appendChild(elemento("span", "escada-passo-can-do", "Objetivo: " + passo.can_do));
@@ -3442,9 +3296,6 @@ function renderEscada(unitId, escada) {
         + " (" + rotuloEstadoPasso(ativo.estado) + ")"
       : "Todos os passos desta unidade estão concluídos.";
   }
-  /* (b) O cartao "Unidade atual" passa a falar da unidade
-   * SELECIONADA (o objetivo e o status sao os do servidor). */
-  atualizarCartaoUnidadeAtual(unitId, escada);
   var btnIniciar = $("btn-iniciar-passo");
   if (btnIniciar) {
     if (unitId) {
@@ -3465,10 +3316,6 @@ function renderEscada(unitId, escada) {
 /* (c) Clicar em uma unidade da trilha abre a escada dela. */
 async function abrirUnidade(unitId) {
   if (!unitId) return;
-  /* A unidade escolhida passa a ser a "atual" ANTES da carga: o
-   * cartao "Unidade atual" e o botao de retomar ja falam dela (e uma
-   * carga antiga nao pode sobrescrever a escolha). */
-  unidadeSelecionadaId = unitId;
   var escada = await carregarEscadaDaUnidade(unitId);
   if (!escada) {
     mostrarErro("escada-erro", "Não foi possível carregar os passos desta unidade.");
