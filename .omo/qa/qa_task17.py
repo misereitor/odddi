@@ -26,7 +26,7 @@ Cenarios:
  10. (9) Todos os `app/static/*.html` declaram `lang="pt-BR"`.
 
 Uso:
-    python3 .omo/evidence/plano-estudo-real/qa_task17.py
+    python3 .omo/qa/qa_task17.py
 """
 
 import importlib.util
@@ -43,7 +43,7 @@ import time
 import wave
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
 from playwright.sync_api import sync_playwright  # noqa: E402

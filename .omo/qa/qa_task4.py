@@ -15,7 +15,7 @@ banco (não pelo relatório):
 (f) a fronteira de dia (02:59:59Z x 03:00:00Z → dias locais distintos);
 (g) `save_assignment`/`get_assignment` persistem e leem o plano congelado.
 
-Uso: python3 .omo/evidence/plano-estudo-real/qa_task4.py
+Uso: python3 .omo/qa/qa_task4.py
 """
 
 import json
@@ -26,7 +26,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parents[3]
+RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
 
 TMP = tempfile.mkdtemp(prefix="qa-task4-")

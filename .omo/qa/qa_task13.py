@@ -28,7 +28,7 @@ Cenarios (o aceite do briefing):
      RECARREGA `today` e REFAZ o `start` com o `plan_id` novo
      (exatamente 2 requests a `plan/start`, UMA sessao nova).
 
-Uso: python3 .omo/evidence/plano-estudo-real/qa_task13.py
+Uso: python3 .omo/qa/qa_task13.py
 """
 
 import importlib.util
@@ -42,7 +42,7 @@ import threading
 import time
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parents[3]
+RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
 
 TMP = tempfile.mkdtemp(prefix="qa-task13-")

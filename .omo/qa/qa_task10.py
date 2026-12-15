@@ -30,7 +30,7 @@ efemera) — prova, no ARTEFATO capturado pelo proprio mock:
     mock (o `request_count` e o prompt capturado), não do relatório;
 (l) `flaky_tests` — 2 execuções do pytest do todo 10.
 
-Uso: python3 .omo/evidence/plano-estudo-real/qa_task10.py
+Uso: python3 .omo/qa/qa_task10.py
 """
 
 import importlib.util
@@ -42,7 +42,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parents[3]
+RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
 
 TMP = tempfile.mkdtemp(prefix="qa-task10-")

@@ -24,7 +24,7 @@ Cenarios:
   9. (7) o `textContent` do `#chat-messages` nao contem chaves internas.
 
 Uso:
-    python3 .omo/evidence/plano-estudo-real/qa_task16.py
+    python3 .omo/qa/qa_task16.py
 """
 
 import importlib.util
@@ -41,7 +41,7 @@ import wave
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[3]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
 
 from playwright.sync_api import sync_playwright  # noqa: E402
