@@ -684,6 +684,22 @@ def test_todo18_payload_do_placement_continua_sendo_id_value(client):
     assert resp.status_code == 400, resp.text
 
 
+def test_todo18_sem_tarefas_nao_chama_o_backend_de_placement():
+    """Sem as tarefas da API, o cliente NAO chama o POST de placement.
+
+    O servidor barraria com 400 "faltam N perguntas"; o cliente mostra o
+    erro de carga e nao faz a chamada (sem payload vazio).
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("async function enviarPlacement(")
+    bloco = js[inicio:inicio + 1200]
+    assert "if (!tarefas || tarefas.length === 0)" in bloco
+    # O POST vem DEPOIS do guard.
+    assert bloco.index("tarefas.length === 0") < bloco.index(
+        '"/api/learning/placement"'
+    )
+
+
 # ------------------------------------------------- todo 18: autoplay na voz
 
 

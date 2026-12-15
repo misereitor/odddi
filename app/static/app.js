@@ -3224,7 +3224,14 @@ async function carregarTarefasPlacement() {
 }
 
 async function enviarPlacement() {
-  await carregarTarefasPlacement();
+  var tarefas = await carregarTarefasPlacement();
+  if (!tarefas || tarefas.length === 0) {
+    /* Sem as tarefas da API nao ha o que responder: nao chama o backend
+     * (ele barraria com 400 "faltam N perguntas"). */
+    mostrarErro("placement-resumo",
+      "Não foi possível carregar as perguntas do teste de nível. Tente de novo em instantes.");
+    return;
+  }
   placementEnvioTentado = true;
   var faltantes = atualizarContadorPlacement();
   var respostas = placementTarefas.map(function (task) {
@@ -3332,6 +3339,7 @@ async function avaliarSrs(botao) {
 
 var frasesPratica = [];
 var fraseIndice = 0;
+var frasesCarregando = null;
 var praticaRecorder = null;
 var praticaStream = null;
 var praticaChunks = [];
@@ -3471,15 +3479,21 @@ async function alternarGravacaoPratica() {
 
 async function carregarFrases() {
   if (!$("pratica-painel")) return;
-  mostrarErro("pratica-erro", "");
-  try {
-    var itens = await apiFetch("/api/learning/phrases");
-    frasesPratica = Array.isArray(itens) ? itens : [];
-    fraseIndice = 0;
-    renderFraseAtual();
-  } catch (e) {
-    mostrarErro("pratica-erro", "Não foi possível carregar as frases de prática: " + e.message);
-  }
+  if (frasesCarregando) return frasesCarregando;
+  frasesCarregando = (async function () {
+    mostrarErro("pratica-erro", "");
+    try {
+      var itens = await apiFetch("/api/learning/phrases");
+      frasesPratica = Array.isArray(itens) ? itens : [];
+      fraseIndice = 0;
+      renderFraseAtual();
+    } catch (e) {
+      mostrarErro("pratica-erro", "Não foi possível carregar as frases de prática: " + e.message);
+    } finally {
+      frasesCarregando = null;
+    }
+  })();
+  return frasesCarregando;
 }
 
 function initPratica() {
