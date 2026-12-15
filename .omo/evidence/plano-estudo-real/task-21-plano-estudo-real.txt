@@ -693,7 +693,7 @@ continua valida e completa.
 14. RODADA DE REPARO (D1..D6) — APPEND
 ================================================================================
 
-HASH UNICO DO DESFECHO: a5f414878e8677cea475cc0364a2a0015c70419d
+HASH UNICO DO DESFECHO: 44131ebe5681c8f07c106acfdfd61fefb988ebb2
 
 O verificador (`ses_d84be287cffeYyawqn1VYGl9ge`) CONFIRMOU que o desfecho
 SKIPPED e honesto e correto. O que faltava eran as lacunas de cobertura do
@@ -701,7 +701,7 @@ SCRIPT (D1..D5) e a completude do roteiro (D6). O desfecho CONTINUA
 SKIPPED, com o MESMO motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
+  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
 
 FUNDO DA D1 (tres hashes para o mesmo desfecho): o hash do motivo e agora
 calculado em TEMPO DE EXECUCAO pelo proprio script — a UNICA fonte. O
@@ -781,36 +781,36 @@ MORDIDA (controle C1, copia em /tmp, mutacao NAO commitada):
 D4 — `!override` top-level ino cuo + volume de voz no `llm` (FECHADO)
 --------------------------------------------------------------------------------
 (a) O QUE FOI DESCUBERTO (por medicao, nao por suposicao):
-    o \`!override\` no nivel TOP-LEVEL do arquivo e INOCU para volumes. O
+    o `!override` no nivel TOP-LEVEL do arquivo e INOCU para volumes. O
     Compose CONCATENA o mapa top-level do arquivo base com o do override, e
     um volume top-level NAO REFERENCIADO por nenhum servico e PRUNADO do
     config resolvido. Medicao (as duas variantes renderizam IGUAL):
-      com \`dados_db_smoke: !override {name: ...}\`  -> top volumes: {dados_db_smoke}
-      com \`dados_db_smoke: {name: ...}\`             -> top volumes: {dados_db_smoke}
-    JA o \`!override\` da REDE no top-level e EFICAZ (o mapa top-level de
-    rede e MESCLADO por chave, e \`internal: true\` substitui o valor
-    herdado) — medido: com e sem a tag, \`networks.smoke.internal = true\`.
+      com `dados_db_smoke: !override {name: ...}`  -> top volumes: {dados_db_smoke}
+      com `dados_db_smoke: {name: ...}`             -> top volumes: {dados_db_smoke}
+    JA o `!override` da REDE no top-level e EFICAZ (o mapa top-level de
+    rede e MESCLADO por chave, e `internal: true` substitui o valor
+    herdado) — medido: com e sem a tag, `networks.smoke.internal = true`.
 
-    CORRECAO: o \`!override\` top-level ino cuo do volume foi REMOVIDO do
-    \`compose.smoke.yaml\` (e o comentario do arquivo passou a dizer
+    CORRECAO: o `!override` top-level ino cuo do volume foi REMOVIDO do
+    `compose.smoke.yaml` (e o comentario do arquivo passou a dizer
     explicitamente que a garantia NAO vem de la). A garantia real dos
-    volumes vem do \`!override\` do NIVEL DO SERVICO
-    (\`services.app.volumes\`) — que e a tag que substitui a lista — e e
+    volumes vem do `!override` do NIVEL DO SERVICO
+    (`services.app.volumes`) — que e a tag que substitui a lista — e e
     conferida pelo preflight pela AUSENCIA EFETIVA no config resolvido.
     O script nao depende de nenhuma tag top-level.
 
 (b) O gate agora recusa volume de voz / volume padrao em QUALQUER servico
-    do smoke — inclusive o \`llm\`. O que o \`llm\` monta DE FATO (lido do
+    do smoke — inclusive o `llm`. O que o `llm` monta DE FATO (lido do
     config resolvido, nao suposto):
-      \`llm\` volumes = [ bind /usr/share/ollama/.ollama/models -> /root/.ollama/models (read_only) ]
-      \`app\` volumes = [ volume dados_db_smoke -> /data/db ]
-    O \`llm\` usa o BIND de MODELOS do host (o \`modelos_voz\` e o volume de
-    VOZ da app e nao tem relacao com o modelo — \`compose.yaml:61-63\` vs
-    \`compose.yaml:78-84\`). O \`modelos_voz\` NAO e montado pelo \`app\` (o
+      `llm` volumes = [ bind /usr/share/ollama/.ollama/models -> /root/.ollama/models (read_only) ]
+      `app` volumes = [ volume dados_db_smoke -> /data/db ]
+    O `llm` usa o BIND de MODELOS do host (o `modelos_voz` e o volume de
+    VOZ da app e nao tem relacao com o modelo — `compose.yaml:61-63` vs
+    `compose.yaml:78-84`). O `modelos_voz` NAO e montado pelo `app` (o
     smoke e de TEXTO) e o gate exige isso.
 
     A deteccao e por SUFIXO do nome EFETIVO (o Compose prefixa o nome do
-    projeto: \`<proj>_modelos_voz\`), e vale para todo servico do config
+    projeto: `<proj>_modelos_voz`), e vale para todo servico do config
     resolvido (top-level E por servico).
 
     MORDIDA:
@@ -828,12 +828,12 @@ D4 — `!override` top-level ino cuo + volume de voz no `llm` (FECHADO)
 D5 — a imagem do `llm` e validada no config resolvido (FECHADO)
 --------------------------------------------------------------------------------
 O gate agora exige, no config RESOLVIDO:
-  - \`services.llm.image\` EXATAMENTE a pinada
-    (\`ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2\`);
-  - SEM tag flutuante (\`:latest\` e recusado);
-  - COM digest pinado (a string tem de conter \`@sha256:\`);
-  - e a imagem pinada e conferida com \`docker image inspect\` ANTES de
-    qualquer \`up\` (o passo 4.6 do preflight ja o fazia; o gate agora
+  - `services.llm.image` EXATAMENTE a pinada
+    (`ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2`);
+  - SEM tag flutuante (`:latest` e recusado);
+  - COM digest pinado (a string tem de conter `@sha256:`);
+  - e a imagem pinada e conferida com `docker image inspect` ANTES de
+    qualquer `up` (o passo 4.6 do preflight ja o fazia; o gate agora
     tambem exige que a referencia RENDERIZADA seja a mesma).
 
     MORDIDA (controle C2, exit 1):
@@ -846,42 +846,61 @@ O gate agora exige, no config RESOLVIDO:
 --------------------------------------------------------------------------------
 D6 — o roteiro `--run` foi COMPLETADO (nao foi EXECUTADO)
 --------------------------------------------------------------------------------
-O caminho \`--run\` (que so sera alcancado com um registro de build
+O caminho `--run` (que so sera alcancado com um registro de build
 legitimo) agora implementa o roteiro do briefing:
   1. preflight (que aborta antes de tudo, enquanto o registro faltar);
-  2. \`up -d --no-build --pull never\` no projeto ISOLADO;
-  3. \`ps\` (app e llm Up);
-  4. POS-START: \`docker inspect --format '{{.Image}}' <container>\` do
-     container do \`app\` conferido contra o ID da imagem local verificada
+  2. `up -d --no-build --pull never` no projeto ISOLADO;
+  3. `ps` (app e llm Up);
+  4. POS-START: `docker inspect --format '{{.Image}}' <container>` do
+     container do `app` conferido contra o ID da imagem local verificada
      (divergencia = FAIL, com teardown isolado — nao SKIPPED, porque o
      projeto ja foi iniciado);
-  5. \`GET /health\` = 200 na porta de loopback;
+  5. `GET /health` = 200 na porta de loopback;
   6. FLUXO HTTP REAL, com o codigo POR ETAPA
-     (\`http_flow.py\`, embutido no script):
+     (`http_flow.py`, embutido no script):
      register (201) -> onboarding -> placement/tasks -> placement ->
      plan/today (>=1 item) -> plan/start -> plan/current -> attempts/v2
-     (canal TEXTUAL: \`action='texto'\`, sem \`stt_proof_id\`) ->
-     units/A1-U1 (com \`status\`) -> level/insights -> POST /api/chat (200,
-     \`origem: "app-chat-200"\`) -> POST /api/chat com o \`llm\` parado
-     (502 legivel). O usuario e de smoke (\`aluno.smoke@example.invalid\`);
+     (canal TEXTUAL: `action='texto'`, sem `stt_proof_id`) ->
+     units/A1-U1 (com `status`) -> level/insights -> POST /api/chat (200,
+     `origem: "app-chat-200"`) -> POST /api/chat com o `llm` parado
+     (502 legivel). O usuario e de smoke (`aluno.smoke@example.invalid`);
      nenhum dado real de aluno;
   7. TELEMETRIA SEPARADA via streaming NATIVO do Ollama
-     (\`POST http://llm:11434/api/chat\` com \`stream: true\`): o primeiro
-     fragmento real da o TTFT; o corpo final traz \`prompt_eval_count\`,
-     \`eval_count\` e \`eval_duration\` => tok/s = \`eval_count/(eval_duration/1e9)\`;
-     \`origem: "ollama-stream-direto"\`; o baseline de \`docs/model-decision.md\`
+     (`POST http://llm:11434/api/chat` com `stream: true`): o primeiro
+     fragmento real da o TTFT; o corpo final traz `prompt_eval_count`,
+     `eval_count` e `eval_duration` => tok/s = `eval_count/(eval_duration/1e9)`;
+     `origem: "ollama-stream-direto"`; o baseline de `docs/model-decision.md`
      (TTFT 108 ms, 38.0 tok/s, VRAM 8601 MiB) e a co-residencia historica
-     (10.759/12.288 MiB) sao impressos ao lado;
-  8. pico de VRAM (\`nvidia-smi --query-gpu=...\`);
-  9. FALLBACK: \`compose stop llm\` (SO o \`llm\` do projeto isolado) e o
-     \`POST /api/chat\` devolvendo 502 legivel;
-  10. TEARDOWN ISOLADO: \`compose stop\` + \`compose down\` SEM \`-v\` +
-     \`docker volume rm dados_db_smoke_<ts>\` NOMEADO (o \`modelos_voz\` e
+     (10.759/12.288 MiB) sao impressos ao lado.
+     **O `llm` NAO publica porta** (so `expose: 11434`), logo ele so e
+     alcancavel de dentro da rede interna `smoke`. A medicao roda num
+     container EFEMERO do MESMO projeto
+     (`compose run --rm --no-deps --entrypoint python`), que entra na rede
+     interna — sem publicar porta no host (`compose run` so publica com
+     `--service-ports`, que o script NAO usa) e sem tocar o projeto padrao;
+  8. pico de VRAM (`nvidia-smi --query-gpu=...`);
+  9. FALLBACK: `compose stop llm` (SO o `llm` do projeto isolado) e o
+     `POST /api/chat` devolvendo 502 legivel (o script exige 502 E uma
+     mensagem legivel no corpo, e confere que NENHUMA sessao de chat foi
+     persistida pelo 502 — `app/tutor.py` grava a sessao SO depois de uma
+     resposta valida do LLM);
+  10. TEARDOWN ISOLADO: `compose stop` + `compose down` SEM `-v` +
+     `docker volume rm dados_db_smoke_<ts>` NOMEADO (o `modelos_voz` e
      preservado).
 
+  DOIS BUGS DO ROTEIRO FORAM CORRIGIDOS NESTA RODADA (achados por LEITURA,
+  nao por execucao):
+    (i) a telemetria apontava para `http://llm:11434` a partir do HOST —
+        inacessivel, porque o `llm` nao publica porta; agora roda no
+        container efemero do projeto, dentro da rede interna;
+    (ii) o teste do 502 estava DENTRO do `http_flow.py`, ou seja, rodava
+         com o `llm` AINDA DE PE (o `stop llm` acontecia depois) — agora
+         ele e feito pelo shell, depois de derrubar o `llm`, e o
+         `http_flow.py` termina no `POST /api/chat` de pe.
+
   **O ROTEIRO `--run` NAO FOI EXECUTADO.** O desfecho desta rodada e
-  SKIPPED e o gate do registro de build aborta ANTES de qualquer \`up\`
-  (exit 10, provado na secao 13 e no \`pf_main.out\`). O roteiro esta
+  SKIPPED e o gate do registro de build aborta ANTES de qualquer `up`
+  (exit 10, provado na secao 15 e no `pf_main.out`). O roteiro esta
   completo e correto POR LEITURA; ele NAO foi exercitado nesta rodada e a
   evidencia NAO afirma nenhum resultado de runtime (nenhum HTTP 200
   ficticio, nenhuma telemetria inventada, nenhum pico de VRAM medido).
@@ -968,7 +987,7 @@ CONTROLE c15-volume-voz-nome-efetivo: MORDE (exit=1, esperado 1)
 CONTROLE c16-positivo-sem-mutacao: MORDE (exit=10, esperado 10)
     | arvore versionada (HEAD) vs disco: <identicos>
     | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
-    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
+    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
 ===== FIM DOS CONTROLES =====
 CONTROLES QUE MORDERAM = 16
 CONTROLES QUE NAO MORDERAM = 0
@@ -978,9 +997,9 @@ SAIDA DO PREFLIGHT (rodada de reparo)
 --------------------------------------------------------------------------------
 
 === PREFLIGHT [compose.smoke.yaml] ===
-df -B1 --output=avail / = 43010994176 bytes
+df -B1 --output=avail / = 43036381184 bytes
 gate: bytes_livres >= 25 * 1024**3 = 26843545600
-OK gate de disco: 43010994176 >= 26843545600
+OK gate de disco: 43036381184 >= 26843545600
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 arvore versionada (HEAD) vs disco: <identicos>
 OK arvore versionada limpa (conteudo commitado == conteudo em disco)
@@ -1101,8 +1120,8 @@ OK todos os asserts do config resolvido passaram
 ollama: sha256:f20f6fefe882b1a162f5a0fb1db92d0709b21fa7ba82efbf86405dcb7d6d1c1b 2026-08-28T20:08:42.541436857Z
 [smoke] inspecionando a imagem da app: ingles-ia-local-app:latest
 app: sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
-git rev-parse HEAD = a5f414878e8677cea475cc0364a2a0015c70419d
-commit do CODIGO do smoke (compose.smoke.yaml + scripts/smoke_e2e.sh) = a5f414878e8677cea475cc0364a2a0015c70419d
+git rev-parse HEAD = 44131ebe5681c8f07c106acfdfd61fefb988ebb2
+commit do CODIGO do smoke (compose.smoke.yaml + scripts/smoke_e2e.sh) = 44131ebe5681c8f07c106acfdfd61fefb988ebb2
 git diff --stat HEAD -- compose.smoke.yaml scripts/smoke_e2e.sh = '<vazio: checkout limpo>'
 app: Created/Id/Size = sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
 source efetivo do mount do 'llm' = /usr/share/ollama/.ollama/models
@@ -1116,7 +1135,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
 EXIT=10
 
 --------------------------------------------------------------------------------
@@ -1267,7 +1286,7 @@ ollama/ollama	0.33.2	sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e6
 15. VERDICTO DA RODADA DE REPARO (D1..D6)
 ================================================================================
 
-HASH UNICO DO DESFECHO: a5f414878e8677cea475cc0364a2a0015c70419d
+HASH UNICO DO DESFECHO: 44131ebe5681c8f07c106acfdfd61fefb988ebb2
 
 | Defeito | Situacao | Prova |
 |---|---|---|
@@ -1285,7 +1304,7 @@ CONTROLES NEGATIVOS PROPRIOS: **16 controles, 16 mordem, 0 nao mordem**
 O DESFECHO **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
+  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`.
