@@ -1,37 +1,54 @@
 ===================================================================
 EVIDÊNCIA DO TODO 9 — API de insights de nível (GET /api/learning/level/insights)
 Worktree: /opt/odddi-wt/plano-estudo-real-wave2 (branch feature/plano-estudo-real-wave2)
-Data: 2026-12-14T23:56:18Z
-Commit deste todo: fada5c34c77c3764549cccc2aac7e751a7436a70  (feat(api): insights de nível e separação de meta vs override manual)
+Data: 2026-12-15T00:16:34Z
+Commit deste todo: 031950c1e343132bd836dd1e4cc878f140560c90  (feat(api): insights de nível e separação de meta vs override manual)
 ===================================================================
 
 --- ESCOPO (arquivos deste todo) ---
- app/learning.py              |  6 +++++-
- tests/test_level_insights.py | 33 +++++++++++++++++++++++++++++++++
- 2 files changed, 38 insertions(+), 1 deletion(-)
+app/learning.py: +1 rota (GET /api/learning/level/insights) + helpers privados
+tests/test_level_insights.py: NOVO (21 testes)
 
 --- 1) python3 -m pytest -q tests/test_level_insights.py ---
-...................                                                      [100%]
-19 passed in 6.16s
+.....................                                                    [100%]
+21 passed in 6.66s
 
 --- 1b) QA scenario happy: -k 'insights or promote' ---
-...................                                                      [100%]
-19 passed in 6.17s
+.....................                                                    [100%]
+21 passed in 7.21s
 
 --- 1c) QA scenario failure: -k 'manual_override or meta_only or llm_suggestion' ---
 ..                                                                       [100%]
-2 passed, 17 deselected in 0.85s
+2 passed, 19 deselected in 0.94s
 
 --- 2) python3 -m pytest -q (suíte completa) ---
 ........................................................................ [ 81%]
 ........................................................................ [ 91%]
-...........................................................              [100%]
-707 passed in 141.93s (0:02:21)
+.............................................................            [100%]
+709 passed in 172.34s (0:02:52)
 
 --- 3) python3 -m pyflakes app/learning.py tests/test_level_insights.py ---
 exit=0
 
---- 4) MANUAL-QA (script executado DE VERDADE, DB TEMPORÁRIO) ---
+--- 4) PROVA DE LEITURA PURA (runtime: TODO SQL emitido pela ROTA, interceptado) ---
+status: 200
+SQL de escrita emitido pela rota: NENHUM
+(as 3 chamadas de GET não emitiram NENHUMA instrução INSERT/UPDATE/DELETE/BEGIN/COMMIT)
+
+--- 5) MUTATION TESTING (os testes detectam a rota quebrada?) ---
+Cada mutação quebra a rota de propósito; o arquivo é restaurado em seguida.
+[DETECTADA] rota chama evaluate_session (escreve!) -> 5 failed, 16 passed in 5.64s
+[DETECTADA] remover a precedência 'manual' -> 1 failed, 20 passed in 5.79s
+[DETECTADA] reimplementar a retenção (0.99 fixo) -> 1 failed, 20 passed in 5.77s
+[DETECTADA] remover a nota 'ainda não reavaliada' -> 2 failed, 19 passed in 7.75s
+[DETECTADA] mostrar a faixa ESTIMADA em vez da persistida -> 1 failed, 20 passed in 6.65s
+[DETECTADA] nivel_anterior = nivel atual -> 1 failed, 20 passed in 6.77s
+[DETECTADA] accuracy sem o mínimo do denominador (regra 6) -> 1 failed, 20 passed in 6.62s
+--- restaurado; confere que a suíte volta a ficar verde ---
+.....................                                                    [100%]
+21 passed in 6.75s
+
+--- 6) MANUAL-QA (script executado DE VERDADE, DB TEMPORÁRIO) ---
 script: .omo/evidence/plano-estudo-real/qa_task9.py
 === (e) malformed_input: autenticação ===
 [OK  ] (e) sem sessão → 401/403 (nunca 500) — 401
@@ -93,39 +110,38 @@ script: .omo/evidence/plano-estudo-real/qa_task9.py
 [OK  ] (h) o currículo real carrega 34 unidades — 34
 
 === (i) flaky_tests: 2 execuções do pytest do todo 9 ===
-[OK  ] (i) pytest tests/test_level_insights.py (execução 1) — 19 passed in 8.07s
-[OK  ] (i) pytest tests/test_level_insights.py (execução 2) — 19 passed in 8.04s
+[OK  ] (i) pytest tests/test_level_insights.py (execução 1) — 21 passed in 7.40s
+[OK  ] (i) pytest tests/test_level_insights.py (execução 2) — 21 passed in 7.07s
 
 === RESULTADO ===
 TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM
-[cleanup] DB temporário removido: /tmp/qa-task9-8n4hy_mk (existe=False)
+[cleanup] DB temporário removido: /tmp/qa-task9-qdnukdph (existe=False)
 exit=0
 
---- 5) PROIBIÇÕES DE PRODUÇÃO ---
+--- 7) PROIBIÇÕES DE PRODUÇÃO ---
 portas 3000 (WAHA) / 443 / 80 / 8000: NÃO tocadas — nenhum up/down, nenhum curl de produção
 docker compose down -v / docker system prune: NÃO executados; nenhum container tocado
 download de imagem/modelo: NENHUM
 QA: 100% em DB TEMPORÁRIO (DB_PATH em tmp) — o banco de produção não foi aberto
 git add -A / git add .: NÃO usados (só app/learning.py, tests/test_level_insights.py e a evidência com -f)
 
---- 6) CLASSES ADVERSARIAIS (resultado OBSERVADO, não declarado) ---
+--- 8) CLASSES ADVERSARIAIS (resultado OBSERVADO, não declarado) ---
 malformed_input  APLICADO — sem sessão → 401; cookie de sessão INVÁLIDO → 401; sessão de usuário REMOVIDO → 401
                           (nunca 500, nunca vazamento de dados de outro aluno).
 stale_state     APLICADO — 2 chamadas devolvem o MESMO corpo (byte-a-byte); mudar `user_learning.nivel` (A2→B1)
                           muda a resposta para B1 → a rota lê o estado persistido, não um cache.
-dirty_worktree  APLICADO — worktree com o WIP do executor paralelo (app/db.py + tests/test_srs_seeding.py não commitados):
-                          o currículo real carrega 34 unidades; PRAGMA integrity_check=ok; foreign_key_check=0 linhas;
-                          user_version=10; a rota funciona normalmente.
+dirty_worktree  APLICADO — worktree com o WIP do executor paralelo: o currículo real carrega 34 unidades;
+                          PRAGMA integrity_check=ok; foreign_key_check=0 linhas; user_version=10; a rota funciona.
 misleading_success_output APLICADO — a faixa mostrada foi confrontada com `user_learning.nivel` lido por SELECT PRÓPRIO
                           (resposta=A2 banco=A2); `level_source` e `level_history_json` conferidos por SELECT direto;
-                          as contagens (attempts/learning_sessions/review_opportunities/vocab/band_evaluated_at) lidas
-                          por SELECT próprio antes e depois de 5 chamadas.
-flaky_tests     APLICADO — 2 execuções de `pytest -q tests/test_level_insights.py` (19 passed nas duas) dentro do QA.
+                          as contagens lidas por SELECT próprio antes e depois de 5 chamadas; e a LEITURA PURA foi
+                          provada por interceptação de TODO SQL emitido pela rota (NENHUM).
+flaky_tests     APLICADO — 2 execuções de `pytest -q tests/test_level_insights.py` (21 passed nas duas) dentro do QA.
 prompt_injection NÃO APLICÁVEL — a rota é LEITURA pura do estado do aluno autenticado: o body do request é ignorado
                           (não há entrada de texto livre do usuário), não há prompt de LLM e o LLM não decide faixa.
 cancel/resume   NÃO APLICÁVEL — a rota não tem operação longa/cancelável nem estado de execução resumível.
 hung_commands   NÃO APLICÁVEL — GET síncrono sem I/O externo (sem LLM, sem rede, sem Docker, sem subprocess).
 repeated_interruptions NÃO APLICÁVEL — a rota não escreve nada; uma interrupção no meio do GET deixa o banco inalterado.
 
---- 7) COMMIT DESTE TODO ---
-fada5c34c77c3764549cccc2aac7e751a7436a70 feat(api): insights de nível e separação de meta vs override manual
+--- 9) COMMIT DESTE TODO ---
+031950c1e343132bd836dd1e4cc878f140560c90 feat(api): insights de nível e separação de meta vs override manual
