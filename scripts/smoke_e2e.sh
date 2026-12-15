@@ -496,7 +496,7 @@ print(find(d, {"image_id","imageId","image","Id","id_imagem"}))
     echo "candidatos com 'commit' em .omo/**/*.json: [$(grep -rlE '"commit"|"git_commit"|commit_sha' .omo --include='*.json' 2>/dev/null | tr '\n' ' ')]"
     echo "candidatos com 'image' em .omo/**/*.json: [$(grep -rlE '"image"|"image_id"|"Id"' .omo --include='*.json' 2>/dev/null | tr '\n' ' ')]"
     if [ -z "$reg_found" ]; then
-        skip "registro de build \`commit -> image ID\` ausente para o commit \`$head_sha\`; esta onda não tem gate de build"
+        skip "registro de build \`commit → image ID\` ausente para o commit \`$head_sha\`; esta onda não tem gate de build"
     fi
     if [ "$reg_commit" != "$head_sha" ]; then
         skip "registro de build registra o commit \`$reg_commit\`, diferente do HEAD \`$head_sha\`; esta onda não tem gate de build"
