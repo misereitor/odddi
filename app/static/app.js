@@ -578,18 +578,74 @@ function mostrarErro(id, mensagem) {
   if (id === "chat-erro" && mensagem) definirPillEstado("erro", mensagem);
 }
 
-/* O texto legivel de um `detail` do servidor: string simples OU objeto
- * `{reason, message}` (o 409 do plano) — nunca "[object Object]". */
+/* O texto que o aluno ve de um erro: NUNCA HTML bruto, NUNCA stack
+ * trace e NUNCA "[object Object]". */
+function textoSeguroDoErro(texto) {
+  var limpo = String(texto === null || texto === undefined ? "" : texto);
+  if (!limpo.trim()) return "";
+  /* Stack trace: nao vaza para a tela. */
+  if (/traceback \(most recent call last\)/i.test(limpo)) return "";
+  /* HTML bruto: as tags saem, o texto continua legivel. */
+  limpo = limpo.replace(/<[^>]*>/g, " ");
+  limpo = limpo.replace(/\s+/g, " ").trim();
+  if (limpo.length > 300) limpo = limpo.slice(0, 300) + "...";
+  return limpo;
+}
+
+/* O nome do campo de um `loc` do FastAPI (["body","grade"] -> "grade"). */
+function rotuloDoCampo(loc) {
+  if (loc === null || loc === undefined) return "";
+  if (Array.isArray(loc)) {
+    for (var i = loc.length - 1; i >= 0; i--) {
+      var parte = String(loc[i] === null || loc[i] === undefined ? "" : loc[i]).trim();
+      if (parte) return parte;
+    }
+    return "";
+  }
+  return String(loc).trim();
+}
+
+/* O texto legivel de um `detail` do servidor. Formas observadas:
+ *   - string simples;
+ *   - objeto `{reason, message}` (o 409 do plano);
+ *   - objeto `{loc, msg}` (o 422 de validacao do FastAPI);
+ *   - LISTA de objetos `{loc, msg}` (o 422) ou de strings.
+ * NUNCA devolve "" nem "[object Object]" quando ha conteudo. */
 function textoDoDetalhe(detalhe) {
   if (detalhe === null || detalhe === undefined) return "";
-  if (typeof detalhe === "string") return detalhe;
+  if (typeof detalhe === "string") return textoSeguroDoErro(detalhe);
+  if (Array.isArray(detalhe)) {
+    var partes = [];
+    for (var i = 0; i < detalhe.length; i++) {
+      var parte = textoDoDetalhe(detalhe[i]);
+      if (parte) partes.push(parte);
+    }
+    return partes.join("; ");
+  }
   if (typeof detalhe === "object") {
     var motivo = String(detalhe.reason || "");
     var mensagem = String(detalhe.message || "");
-    if (mensagem && motivo) return mensagem + " (" + motivo + ")";
-    return mensagem || motivo;
+    if (mensagem && motivo) return textoSeguroDoErro(mensagem + " (" + motivo + ")");
+    if (mensagem) return textoSeguroDoErro(mensagem);
+    if (motivo) return textoSeguroDoErro(motivo);
+    /* 422 do FastAPI: `{loc, msg, type}`. */
+    var msg = String(detalhe.msg || "");
+    var campo = rotuloDoCampo(detalhe.loc);
+    if (msg && campo) return textoSeguroDoErro(campo + ": " + msg);
+    if (msg) return textoSeguroDoErro(msg);
+    return "";
   }
-  return String(detalhe);
+  return textoSeguroDoErro(String(detalhe));
+}
+
+/* O motivo de um erro HTTP: NUNCA vazio (cai no status), NUNCA
+ * "[object Object]" e NUNCA HTML/stack trace. */
+function textoDoErroHttp(dados, status) {
+  var texto = "";
+  if (dados && dados.detail) texto = textoDoDetalhe(dados.detail);
+  else if (dados && dados.message) texto = textoSeguroDoErro(String(dados.message));
+  if (!texto || !texto.trim()) texto = "HTTP " + status;
+  return texto;
 }
 
 async function apiFetch(caminho, opcoes) {
@@ -597,9 +653,7 @@ async function apiFetch(caminho, opcoes) {
   var dados = null;
   try { dados = await resp.json(); } catch (e) { dados = null; }
   if (!resp.ok) {
-    var detalhe = dados && dados.detail ? textoDoDetalhe(dados.detail)
-      : dados && dados.message ? String(dados.message)
-      : "HTTP " + resp.status;
+    var detalhe = textoDoErroHttp(dados, resp.status);
     var erro = new Error(detalhe);
     erro.status = resp.status;
     /* O corpo da resposta viaja com o erro (o `detail.reason` do 409 do
@@ -933,7 +987,7 @@ async function buscarAudioDireto(texto, lang, controller) {
   if (!resp.ok) {
     var dadosErro = null;
     try { dadosErro = await resp.json(); } catch (e) { dadosErro = null; }
-    throw new Error(dadosErro && dadosErro.detail ? String(dadosErro.detail) : "HTTP " + resp.status);
+    throw new Error(textoDoErroHttp(dadosErro, resp.status));
   }
   var blob = await resp.blob();
   return URL.createObjectURL(blob);
@@ -1504,7 +1558,7 @@ async function transcreverBlob(blob, mime, langOverride) {
   var dados = null;
   try { dados = await resp.json(); } catch (e) { dados = null; }
   if (!resp.ok) {
-    throw new Error(dados && dados.detail ? String(dados.detail) : "HTTP " + resp.status);
+    throw new Error(textoDoErroHttp(dados, resp.status));
   }
   return dados;
 }
@@ -3656,8 +3710,44 @@ function sessaoAtivaDoPlano(payload) {
 function motivoDoConflito(erro) {
   if (!erro || !erro.dados) return "";
   var detalhe = erro.dados.detail;
-  if (detalhe && typeof detalhe === "object") return String(detalhe.reason || "");
+  if (detalhe && typeof detalhe === "object" && !Array.isArray(detalhe)) {
+    return String(detalhe.reason || "");
+  }
   return "";
+}
+
+/* O plano tem ITENS para iniciar uma sessao? (0 itens = estado "sem
+ * plano" — nao ha o que iniciar). */
+function temItensDoPlano(plano) {
+  return !!(plano && Array.isArray(plano.itens) && plano.itens.length > 0);
+}
+
+/* O ESTADO do CTA da home — o ROTULO (e o botao) seguem o estado:
+ *   "carregando" — a API do plano ainda nao respondeu;
+ *   "erro"        — a API do plano falhou (o botao de RETRY e a acao);
+ *   "erro-inicio" — o `plan/start` falhou (o motivo esta no alerta);
+ *   "sem-plano"   — o plano veio com 0 itens (a acao e RECARREGAR);
+ *   "plano"       — ha itens (iniciar a sessao ou retomar a aberta).
+ * O rotulo e SEMPRE o do estado atual: nada sobrescreve o outro. */
+var estadoDoCta = "carregando";
+
+/* O ROTULO do CTA para o estado atual (a sessao aberta e o ultimo
+ * valor conhecido; os dois parametros sao opcionais para o teste). */
+function rotuloDoCta(estado, sessao) {
+  var atual = estado || estadoDoCta;
+  var temSessao = sessao === undefined ? !!sessaoAbertaDaHome : !!sessao;
+  if (atual === "carregando") return "Carregando...";
+  if (atual === "erro") return "Plano indisponível";
+  if (atual === "erro-inicio") return "Tentar de novo";
+  if (atual === "sem-plano") {
+    /* Sem itens: nao ha sessao nova para iniciar — mas pode haver uma
+     * sessao ABERTA para retomar (o `plan/current` e consultado no
+     * clique). */
+    return temSessao ? "Continuar a sessão de hoje" : "Tentar de novo";
+  }
+  return temSessao
+    ? "Continuar a sessão de hoje"
+    : "Começar a sessão de hoje";
 }
 
 function renderPlanoNaHome(plano) {
@@ -3672,9 +3762,11 @@ function renderPlanoNaHome(plano) {
   if (lista) lista.textContent = "";
   if (!plano || itens.length === 0) {
     /* Estado "sem plano": a home NAO fica vazia nem quebrada — o aluno
-     * ve o que pode fazer (o plano completo e a conversa livre). O botao
-     * do CTA NAO fica travado: o retry devolve a home a um estado
-     * utilizavel (o plano pode ter sido montado depois). */
+     * ve o que pode fazer (o plano completo e a conversa livre). O CTA
+     * NAO promete iniciar uma sessao que nao existe: o rotulo e o do
+     * estado ("Tentar de novo" = RECARREGAR o plano) e o clique
+     * recarrega o `plan/today` SEM chamar o `plan/start`. */
+    estadoDoCta = "sem-plano";
     if (texto) texto.textContent = "Hoje não há itens no plano.";
     if (motivo) motivo.textContent = "";
     if (canDo) canDo.textContent = "";
@@ -3682,8 +3774,10 @@ function renderPlanoNaHome(plano) {
       btn.disabled = false;
       btn.textContent = "Tentar de novo";
     }
+    atualizarRotuloDoCta();
     return false;
   }
+  estadoDoCta = "plano";
   if (texto) texto.textContent = tituloDoPlano(plano);
   if (motivo) motivo.textContent = String(plano.reason || "");
   var alvo = canDoDoPlano(plano);
@@ -3694,21 +3788,17 @@ function renderPlanoNaHome(plano) {
       lista.appendChild(elemento("li", null, razoes[i]));
     }
   }
-  if (btn) {
-    btn.disabled = false;
-    btn.textContent = sessaoAbertaDaHome
-      ? "Continuar a sessão de hoje"
-      : "Começar a sessão de hoje";
-  }
+  if (btn) btn.disabled = false;
+  atualizarRotuloDoCta();
   return true;
 }
 
+/* Aplica o ROTULO do estado atual no botao (nunca sobrescreve o rotulo
+ * de erro pelo padrao, nem o "sem plano" pelo "Comecar a sessao"). */
 function atualizarRotuloDoCta() {
   var btn = $("home-recomendado-link");
-  if (!btn || btn.disabled) return;
-  btn.textContent = sessaoAbertaDaHome
-    ? "Continuar a sessão de hoje"
-    : "Começar a sessão de hoje";
+  if (!btn) return;
+  btn.textContent = rotuloDoCta();
 }
 
 /* Carrega o plano de hoje (texto do CTA) + a sessao aberta (rotulo). */
@@ -3722,12 +3812,14 @@ async function carregarPlanoNaHome() {
   if (texto) texto.textContent = "Carregando o plano de hoje...";
   mostrarErro("home-plano-erro", "");
   mostrarOculto("home-plano-retry-btn", true);
+  estadoDoCta = "carregando";
   var plano = null;
   try {
     plano = await apiFetch("/api/learning/plan/today");
     planoAtualDaHome = plano;
   } catch (e) {
     planoAtualDaHome = null;
+    estadoDoCta = "erro";
     if (texto) texto.textContent = "Não foi possível carregar o plano de hoje.";
     if (btn) {
       btn.disabled = true;
@@ -3747,6 +3839,8 @@ async function carregarPlanoNaHome() {
   } catch (e) {
     sessaoAbertaDaHome = null;
   }
+  /* O rotulo final e o do estado ATUAL (a sessao aberta muda o texto:
+   * "Continuar" em vez de "Comecar"). */
   atualizarRotuloDoCta();
   return planoAtualDaHome;
 }
@@ -3815,6 +3909,14 @@ async function iniciarSessaoDoPlano() {
       planoAtualDaHome = plano;
       renderPlanoNaHome(plano);
     }
+    /* Estado "sem plano" (0 itens): NAO ha sessao para iniciar — o
+     * `plan/start` responderia 409 `plano_desatualizado` cru. O clique
+     * RECARREGA o plano (a acao prometida pelo rotulo) e fica na home
+     * sem erro. */
+    if (!temItensDoPlano(plano)) {
+      await carregarPlanoNaHome();
+      return;
+    }
     var nova = await iniciarPlanoDoDia(plano);
     irParaConversaDoPlano(nova);
   } catch (e) {
@@ -3822,12 +3924,12 @@ async function iniciarSessaoDoPlano() {
       "home-plano-erro",
       "Não foi possível iniciar a sessão de hoje: " + (e && e.message ? e.message : "")
     );
-    /* O botao volta a funcionar: a falha NUNCA trava o CTA. */
+    /* O botao volta a funcionar: a falha NUNCA trava o CTA — e o ROTULO
+     * e o do estado (erro / sem plano / plano), nunca o padrao. */
     if (btn) {
       btn.disabled = false;
-      btn.textContent = sessaoAbertaDaHome
-        ? "Continuar a sessão de hoje"
-        : "Começar a sessão de hoje";
+      estadoDoCta = "erro-inicio";
+      atualizarRotuloDoCta();
     }
   } finally {
     ctaEmAndamento = false;
@@ -4125,7 +4227,15 @@ if (typeof module !== "undefined" && module.exports) {
     rotuloPalavrasVencidas: rotuloPalavrasVencidas,
     sessaoAtivaDoPlano: sessaoAtivaDoPlano,
     motivoDoConflito: motivoDoConflito,
+    temItensDoPlano: temItensDoPlano,
+    rotuloDoCta: rotuloDoCta,
+    apiFetch: apiFetch,
+    renderPlanoNaHome: renderPlanoNaHome,
+    atualizarRotuloDoCta: atualizarRotuloDoCta,
+    iniciarPlanoDoDia: iniciarPlanoDoDia,
+    iniciarSessaoDoPlano: iniciarSessaoDoPlano,
     textoDoDetalhe: textoDoDetalhe,
+    textoDoErroHttp: textoDoErroHttp,
     VOZ_CONFIG_CHAVE: VOZ_CONFIG_CHAVE,
     VOZ_SILENCIOS_MS: VOZ_SILENCIOS_MS,
     limiaresSensibilidade: limiaresSensibilidade,

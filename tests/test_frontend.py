@@ -817,3 +817,367 @@ def test_home_cta_o_botao_nunca_fica_travado():
     # O estado "sem plano" NAO desabilita o botao para sempre.
     assert 'btn.textContent = "Sem plano para hoje"' not in js
     assert 'btn.textContent = "Tentar de novo"' in js
+
+
+# ---------------------------------------------------------------------------
+# Todo 13 — POLIMENTO pos-verificacao: D1 (detail lista), D2/D3 (estado
+# "sem plano" coerente) e D5 (o 409 discrimina o motivo da retentativa).
+# ---------------------------------------------------------------------------
+
+
+def _node_home_cta(script: str, marcador: str = "NODE_HOME_CTA_OK"):
+    """Roda um script node contra o app.js e exige o marcador de saida."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run(
+        [node, "-e", _NODE_DOM_STUB + script, app_js],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert marcador in run.stdout
+
+
+def test_home_cta_detalhe_lista_vira_motivo_legivel():
+    """D1: o `detail` LISTA do FastAPI (422) vira texto legivel — nunca
+    vazio e nunca "[object Object]"."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// O 422 do FastAPI: `detail` e uma LISTA de `{loc, msg, type}`.
+const lista422 = [{
+  type: "less_than_equal", loc: ["body", "grade"], msg: "Input should be less than or equal to 5",
+  input: 99, ctx: {ge: 0},
+}];
+const t = m.textoDoDetalhe(lista422);
+assert.ok(t && t.trim().length > 0, "detail lista nao pode virar texto vazio");
+assert.ok(!t.includes("[object Object]"), "detail lista nao pode virar [object Object]");
+assert.ok(t.includes("Input should be less than or equal to 5"), "o `msg` aparece: " + t);
+assert.ok(t.includes("grade"), "o campo (`loc`) aparece: " + t);
+// Varias entradas: os `msg`s sao juntos.
+const multi = [
+  {loc: ["body", "a"], msg: "primeiro erro"},
+  {loc: ["body", "b"], msg: "segundo erro"},
+];
+const tm = m.textoDoDetalhe(multi);
+assert.ok(tm.includes("primeiro erro") && tm.includes("segundo erro"), "os msgs sao juntos: " + tm);
+// Uma LISTA de STRINGS tambem vira texto.
+assert.strictEqual(m.textoDoDetalhe(["erro um", "erro dois"]), "erro um; erro dois");
+// Um objeto `{loc, msg}` (o 422 de um item so).
+const um = m.textoDoDetalhe({loc: ["body", "grade"], msg: "valor invalido"});
+assert.ok(um.includes("grade") && um.includes("valor invalido"), "objeto 422: " + um);
+// O 409 do plano (objeto `{reason, message}`) continua igual.
+assert.strictEqual(
+  m.textoDoDetalhe({reason: "plano_desatualizado", message: "o plano mudou"}),
+  "o plano mudou (plano_desatualizado)");
+// A string simples continua igual.
+assert.strictEqual(m.textoDoDetalhe("erro simples"), "erro simples");
+// O `apiFetch` NUNCA devolve uma mensagem VAZIA (cai no status HTTP).
+assert.strictEqual(m.textoDoErroHttp({detail: lista422}, 422),
+  "grade: Input should be less than or equal to 5");
+assert.strictEqual(m.textoDoErroHttp({}, 500), "HTTP 500");
+assert.strictEqual(m.textoDoErroHttp({detail: []}, 500), "HTTP 500");
+// NUNCA stack trace nem HTML bruto na tela.
+assert.strictEqual(m.textoDoErroHttp({detail: "Traceback (most recent call last): File x"}, 500), "HTTP 500");
+assert.ok(!m.textoDoErroHttp({detail: "<b>erro</b>"}, 500).includes("<b>"));
+console.log("NODE_HOME_CTA_OK");
+"""
+    _node_home_cta(script)
+
+
+def test_home_cta_todas_as_mensagens_da_ui_tem_motivo():
+    """D1: NENHUMA mensagem da UI que embute `e.message` fica sem motivo
+    (o `apiFetch` nunca lanca um erro de mensagem vazia)."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// O `apiFetch` real: um 422 com `detail` LISTA -> a mensagem do erro
+// tem de ter MOTIVO (o antigo regressao devolvia "").
+global.fetch = async function (caminho, opcoes) {
+  return {
+    ok: false, status: 422,
+    json: async () => ({detail: [
+      {type: "less_than_equal", loc: ["body", "grade"],
+       msg: "Input should be less than or equal to 5", input: 99},
+    ]}),
+  };
+};
+(async () => {
+  let erro = null;
+  try { await m.apiFetch("/api/vocab/1/review", {method: "POST"}); }
+  catch (e) { erro = e; }
+  assert.ok(erro, "o apiFetch lancou o erro");
+  assert.ok(erro.message && erro.message.trim().length > 0,
+    "a mensagem do erro nao pode ser vazia: " + JSON.stringify(erro.message));
+  assert.ok(!erro.message.includes("[object Object]"),
+    "a mensagem nao pode ser [object Object]");
+  assert.ok(erro.message.includes("Input should be less than or equal to 5"),
+    "a mensagem traz o motivo: " + erro.message);
+  assert.strictEqual(erro.status, 422, "o `status` continua exposto");
+  console.log("NODE_HOME_CTA_OK");
+})();
+"""
+    _node_home_cta(script)
+
+
+def test_home_cta_rotulo_coerente_com_o_estado():
+    """D3: o rotulo exibido e SEMPRE o do estado atual — o de erro nao e
+    sobrescrito pelo padrao, e o "sem plano" nao vira "Comecar a sessao"."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// Estado "sem plano" (0 itens): o rotulo NAO promete iniciar uma sessao.
+assert.strictEqual(m.rotuloDoCta("sem-plano", false), "Tentar de novo");
+assert.strictEqual(m.rotuloDoCta("sem-plano", true), "Continuar a sessão de hoje");
+// Estado normal: o rotulo do plano.
+assert.strictEqual(m.rotuloDoCta("plano", false), "Começar a sessão de hoje");
+assert.strictEqual(m.rotuloDoCta("plano", true), "Continuar a sessão de hoje");
+// Estado de ERRO: o rotulo e o de erro (nunca o padrao sobrescreve).
+assert.strictEqual(m.rotuloDoCta("erro", false), "Plano indisponível");
+assert.strictEqual(m.rotuloDoCta("erro", true), "Plano indisponível");
+assert.strictEqual(m.rotuloDoCta("erro-inicio", false), "Tentar de novo");
+// O estado "sem plano" e reconhecido pelo plano (0 itens).
+assert.strictEqual(m.temItensDoPlano({itens: []}), false);
+assert.strictEqual(m.temItensDoPlano({itens: [{kind: "srs"}]}), true);
+assert.strictEqual(m.temItensDoPlano(null), false);
+console.log("NODE_HOME_CTA_OK");
+"""
+    _node_home_cta(script)
+
+
+def test_home_cta_o_rotulo_assentado_e_o_do_estado():
+    """D3: o ROTULO ASSENTADO na tela e o do estado atual — o
+    `atualizarRotuloDoCta` nao pode sobrescrever o rotulo do estado
+    "sem plano" (nem o de erro) pelo rotulo padrao."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+const PLANO_VAZIO = {
+  plan_id: "plano-vazio", plan_date: "2026-12-15",
+  meta_dia_min: 15, meta_efetiva: 15, total_min: 0,
+  reason: "hoje: 0 palavras para revisar", unidade_alvo: "A1-U1",
+  itens: [],
+};
+const PLANO_COM_ITENS = {
+  plan_id: "plano-cheio", plan_date: "2026-12-15",
+  meta_dia_min: 15, meta_efetiva: 15, total_min: 15,
+  reason: "hoje: 3 palavras para revisar", unidade_alvo: "A1-U1",
+  itens: [{kind: "new", item_id: "A1-U1-s1-1", unit_id: "A1-U1",
+           step_id: "A1-U1-s1", reason: "nova: viagem",
+           can_do: "Cumprimentar pessoas"}],
+};
+// O estado "sem plano": o rotulo assentado e o do estado.
+m.renderPlanoNaHome(PLANO_VAZIO);
+let rotulo = slots["home-recomendado-link"].textContent;
+assert.ok(rotulo && rotulo.trim().length > 0, "o rotulo nao pode ser vazio");
+assert.ok(!rotulo.includes("Começar a sessão de hoje"),
+  "o estado 'sem plano' NAO pode anunciar 'Começar a sessão de hoje': " + rotulo);
+assert.ok(!rotulo.includes("undefined") && !rotulo.includes("NaN"), rotulo);
+// O `atualizarRotuloDoCta` (o que roda DEPOIS do render, quando a
+// sessao aberta e consultada) NAO pode sobrescrever o rotulo.
+m.atualizarRotuloDoCta();
+rotulo = slots["home-recomendado-link"].textContent;
+assert.ok(!rotulo.includes("Começar a sessão de hoje"),
+  "o rotulo do estado 'sem plano' nao pode ser sobrescrito: " + rotulo);
+// O estado NORMAL: o rotulo e o do plano.
+m.renderPlanoNaHome(PLANO_COM_ITENS);
+m.atualizarRotuloDoCta();
+rotulo = slots["home-recomendado-link"].textContent;
+assert.ok(rotulo.includes("Começar a sessão de hoje"),
+  "o estado normal anuncia 'Começar a sessão de hoje': " + rotulo);
+console.log("NODE_HOME_CTA_OK");
+"""
+    _node_home_cta(script, marcador="NODE_HOME_CTA_OK")
+
+
+# O harness do 409: um `fetch` falso que conta as chamadas e devolve o
+# 409 com o `reason` pedido. Serve para PROVAR que o cliente so
+# retenta no `plano_desatualizado` (o `unidade_conflitante` NAO tem
+# retentativa automatica — o briefing do todo 13).
+_NODE_DOM_STUB = """
+const slots = {};
+function slot(id) {
+  if (!slots[id]) slots[id] = {textContent: "", disabled: false,
+    classList: {toggle: () => {}, add: () => {}, remove: () => {}},
+    appendChild: () => {}};
+  return slots[id];
+}
+global.document = {
+  getElementById: (id) => slot(id),
+  createElement: () => ({textContent: "", className: "", appendChild: () => {}}),
+  querySelectorAll: () => [],
+  /* "loading": o `init()` do app.js NAO roda (so o que o teste chama). */
+  readyState: "loading",
+  addEventListener: () => {},
+};
+global.window = {localStorage: null, location: {href: ""}};
+"""
+
+_HARNESS_409 = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+const REASON = process.argv[2];
+const chamadas = {today: 0, start: 0};
+global.fetch = async function (caminho, opcoes) {
+  const metodo = (opcoes && opcoes.method) || "GET";
+  if (caminho.endsWith("/plan/today")) {
+    chamadas.today += 1;
+    return {ok: true, status: 200, json: async () => ({
+      plan_id: "plano-" + chamadas.today, plan_date: "2026-12-15",
+      meta_dia_min: 15, meta_efetiva: 15, total_min: 15,
+      reason: "hoje: 3 palavras para revisar", unidade_alvo: "A1-U1",
+      itens: [{kind: "new", item_id: "A1-U1-s1-1", unit_id: "A1-U1",
+               step_id: "A1-U1-s1", reason: "nova: viagem",
+               can_do: "Cumprimentar pessoas"}],
+    })};
+  }
+  if (caminho.endsWith("/plan/start")) {
+    chamadas.start += 1;
+    if (chamadas.start === 1) {
+      return {ok: false, status: 409, json: async () => ({detail: {
+        reason: REASON,
+        message: "o servidor recusou: " + REASON,
+      }})};
+    }
+    return {ok: true, status: 200, json: async () => ({
+      session_id: 91, step_id: "A1-U1-s1", plan_id: "plano-novo",
+      sessao: {session_id: 91, status: "em_andamento",
+               unit_id: "A1-U1", step_id: "A1-U1-s1"},
+      itens: [], item_ativo: {unit_id: "A1-U1", step_id: "A1-U1-s1"},
+    })};
+  }
+  return {ok: true, status: 200, json: async () => ({})};
+};
+(async () => {
+  const plano = await m.apiFetch("/api/learning/plan/today");
+  let erro = null;
+  let saida = null;
+  try { saida = await m.iniciarPlanoDoDia(plano); }
+  catch (e) { erro = e; }
+  console.log("RESULTADO " + JSON.stringify({
+    starts: chamadas.start, today: chamadas.today,
+    erro: erro ? erro.message : null,
+    erroStatus: erro ? erro.status : null,
+    erroReason: erro ? m.motivoDoConflito(erro) : null,
+    sessao: saida ? (saida.session_id || null) : null,
+  }));
+})();
+"""
+
+
+def _roda_harness_409(reason: str) -> dict:
+    """Roda o harness node do 409 e devolve o resultado (JSON)."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run(
+        [node, "-e", _NODE_DOM_STUB + _HARNESS_409, app_js, reason],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    linha = next(
+        (l for l in run.stdout.splitlines() if l.startswith("RESULTADO ")), None
+    )
+    assert linha, run.stdout
+    return json.loads(linha[len("RESULTADO "):])
+
+
+def test_home_cta_409_plano_desatualizado_retenta_uma_vez():
+    """D5: o 409 `plano_desatualizado` RECARREGA o `today` e REFAZ o
+    `plan/start` — 2 `plan/start` e 1 sessao."""
+    resultado = _roda_harness_409("plano_desatualizado")
+    assert resultado["starts"] == 2, resultado
+    assert resultado["today"] == 2, resultado  # a carga + a recarga
+    assert resultado["sessao"] == 91, resultado
+    assert resultado["erro"] is None, resultado
+
+
+def test_home_cta_409_unidade_conflitante_nao_retenta():
+    """D5: o 409 `unidade_conflitante` NAO tem retentativa — 1
+    `plan/start` e o `today` NAO recarregado."""
+    resultado = _roda_harness_409("unidade_conflitante")
+    assert resultado["starts"] == 1, resultado
+    assert resultado["today"] == 1, resultado  # so a carga: sem recarga
+    assert resultado["sessao"] is None, resultado
+    assert resultado["erroStatus"] == 409, resultado
+    assert resultado["erroReason"] == "unidade_conflitante", resultado
+    assert resultado["erro"] and resultado["erro"].strip(), resultado
+
+
+def test_home_cta_retentativa_so_no_motivo_certa():
+    """D5: o cliente so retenta no motivo CERTO — a mutacao que faz o
+    CTA retentar em QUALQUER 409 tem de FALHAR aqui."""
+    resultado = _roda_harness_409("outro_motivo")
+    assert resultado["starts"] == 1, resultado
+    assert resultado["today"] == 1, resultado
+    assert resultado["erroReason"] == "outro_motivo", resultado
+
+
+def test_home_cta_estado_sem_plano_nao_chama_plan_start():
+    """D2: no estado "sem plano" (0 itens) o CLIQUE do CTA NAO chama o
+    `plan/start` — o `plan/start` responderia 409 `plano_desatualizado`
+    cru — e o `today` e recarregado (a acao prometida pelo rotulo
+    "Tentar de novo")."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+const chamadas = {today: 0, start: 0};
+global.fetch = async function (caminho, opcoes) {
+  const metodo = (opcoes && opcoes.method) || "GET";
+  if (caminho.endsWith("/plan/today")) {
+    chamadas.today += 1;
+    return {ok: true, status: 200, json: async () => ({
+      plan_id: "plano-vazio", plan_date: "2026-12-15",
+      meta_dia_min: 15, meta_efetiva: 15, total_min: 0,
+      reason: "hoje: 0 palavras para revisar", unidade_alvo: "A1-U1",
+      itens: [],
+    })};
+  }
+  if (caminho.endsWith("/plan/current")) {
+    return {ok: true, status: 200, json: async () => ({sessao: null})};
+  }
+  if (caminho.endsWith("/plan/start")) {
+    chamadas.start += 1;
+    return {ok: true, status: 200, json: async () => ({session_id: 1})};
+  }
+  return {ok: true, status: 200, json: async () => ({})};
+};
+// Um DOM minimo: os slots da home que o CTA toca.
+(async () => {
+  // O HOME carrega o plano VAZIO (o estado "sem plano"): o `render`
+  // do estado "sem plano" e o que assenta o rotulo do CTA.
+  const plano = await m.apiFetch("/api/learning/plan/today");
+  m.renderPlanoNaHome(plano);
+  const rotulo = slots["home-recomendado-link"].textContent;
+  // O CLIQUE do CTA no estado "sem plano".
+  await m.iniciarSessaoDoPlano();
+  console.log("RESULTADO " + JSON.stringify({
+    starts: chamadas.start,
+    today: chamadas.today,
+    rotulo: rotulo,
+    erro: slots["home-plano-erro"].textContent,
+  }));
+})();
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run(
+        [node, "-e", _NODE_DOM_STUB + script, app_js],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    linha = next(
+        (l for l in run.stdout.splitlines() if l.startswith("RESULTADO ")), None
+    )
+    assert linha, run.stdout
+    resultado = json.loads(linha[len("RESULTADO "):])
+    # NENHUM `plan/start` no estado "sem plano" (era o 409 cru).
+    assert resultado["starts"] == 0, resultado
+    # O `today` foi recarregado (a acao "Tentar de novo" = recarregar).
+    assert resultado["today"] >= 2, resultado
+    # NENHUM erro cru na tela.
+    assert not resultado["erro"], resultado
