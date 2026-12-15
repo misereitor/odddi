@@ -2,12 +2,13 @@ todo 13 — Home: CTA primário do plano de hoje
 ==============================================
 branch: feature/w3-todo13   (worktree /opt/odddi-wt/w3-todo13)
 base:   da2e7a8 (feat(api): currículo, passos e plano de hoje)
-commits: 2b7d84f + aaf71ac  — "feat(ui): CTA do plano de hoje na home"
+commits: 2b7d84f, aaf71ac, e49b4d4, 1c0e9aa, 7c3cd76, e2de0ef
+         — todos "feat(ui): CTA do plano de hoje na home"
 
 
 1. O QUE FOI IMPLEMENTADO
 -------------------------
-app/static/index.html  (o bloco "O que faço agora" — o CONTEUDO abaixo do
+app/static/index.html  (o bloco "O que faço agora" — só o CONTEUDO abaixo do
 titulo `<h2 id="titulo-recomendado">O que faço agora</h2>`, que ficou
 INTACTO):
   - #home-recomendado-texto  → o TITULO do plano de hoje ("Sessão de hoje ·
@@ -36,9 +37,10 @@ app/static/app.js:
   - `renderPlanoNaHome` (estados: carregando / plano / sem plano / erro),
     `carregarPlanoNaHome` (GET plan/today + GET plan/current),
     `iniciarPlanoDoDia` (POST plan/start + UMA retentativa no 409
-    `plano_desatualizado`), `iniciarSessaoDoPlano` (o clique) e
-    `irParaConversaDoPlano` (navega para /conversa com session_id/unit_id/
-    step_id na URL + `inglesia.pendingUnit` no storage).
+    `plano_desatualizado`), `iniciarSessaoDoPlano` (o clique, com trava de
+    REENTRADA — `ctaEmAndamento`) e `irParaConversaDoPlano` (navega para
+    /conversa com session_id/unit_id/step_id na URL +
+    `inglesia.pendingUnit` no storage).
   - Os DOIS ramos antigos ("Você tem N frases para revisar hoje" ->
     /plano | "Que tal uma conversa curta" -> /conversa) foram REMOVIDOS.
 
@@ -48,7 +50,7 @@ tests/test_frontend.py:
     CTA do plano (#home-recomendado-link + "Sessão de hoje" + "Objetivo de
     hoje") e ganhou a assert de AUSENCIA dos rotulos antigos. Todos os
     demais asserts do teste foram preservados.
-  - 8 testes NOVOS (todos casam `-k "home or cta"`).
+  - 9 testes NOVOS (todos casam `-k "home or cta"`).
 
 
 2. VERIFICAÇÃO — COMANDOS E SAÍDAS
@@ -57,10 +59,10 @@ $ node --check app/static/app.js
 exit=0 (OK)   [sem saída = sem erro de sintaxe]
 
 $ python3 -m pytest -q tests/test_frontend.py -k "home or cta"
-.........                                                                [100%]
-9 passed, 25 deselected in 1.33s
+..........                                                               [100%]
+10 passed, 25 deselected in 1.36s
 
-  (contagem conferida no output: 9 testes COLETADOS — >= 1. Nenhum `-k`
+  (contagem conferida no output: 10 testes COLETADOS — >= 1. Nenhum `-k`
   vazio.)
 
 $ python3 -m pytest -q tests/test_frontend.py -k "home or cta" --collect-only
@@ -73,15 +75,16 @@ tests/test_frontend.py::test_home_cta_node_helpers_do_plano
 tests/test_frontend.py::test_home_cta_rota_do_plano_responde_para_o_aluno
 tests/test_frontend.py::test_home_cta_html_renderizado_nao_diz_frases_para_revisar
 tests/test_frontend.py::test_home_cta_rotulo_da_contagem_de_palavras_vencidas
+tests/test_frontend.py::test_home_cta_o_botao_nunca_fica_travado
 
-9/34 tests collected (25 deselected) in 0.26s
+10/35 tests collected (25 deselected) in 0.26s
 
 $ python3 -m pytest -q tests/test_frontend.py
-..................................                                       [100%]
-34 passed in 9.10s
+...................................                                      [100%]
+35 passed in 9.10s
 
 $ python3 -m pytest -q            (suite completa)
-811 passed in 184.59s (0:03:04)
+812 passed in 200.74s (0:03:20)
 
 $ grep -rn "Revisar frases de hoje\|Fazer uma conversa curta\|frases para revisar" app/static/
 grep exit=1   (1 = ZERO ocorrencias — os dois ramos foram REMOVIDOS,
@@ -98,7 +101,7 @@ Artefato do QA: `.omo/evidence/plano-estudo-real/qa_task13.py`
 uvicorn em porta efemera de loopback, Playwright chromium a 390x844 —
 NENHUMA porta de producao tocada, NENHUM container tocado).
 
-Saida (30 verificacoes, 0 falhas):
+Saida (33 verificacoes, 0 falhas):
 
 ==============================================================================
 (2) HAPPY — plan/today com 3 itens: 1 CTA, meta, can-do e 3 razoes
@@ -139,6 +142,8 @@ Saida (30 verificacoes, 0 falhas):
 [PASS] o estado 'sem plano' mantem uma acao possivel
          href=/plano#plano-hoje
 [PASS] sem plano nao mostra erro nem retry
+[PASS] sem plano nao trava o CTA
+         rotulo='Tentar de novo'
 
 ==============================================================================
 (6) CLIQUE — o CTA cria a sessao (plan/start REAL) e navega p/ /conversa
@@ -155,6 +160,10 @@ Saida (30 verificacoes, 0 falhas):
          status=['em_andamento']
 [PASS] o storage leva a unidade pendente
          storage='{"unit_id":"A1-U1"}'
+[PASS] clique duplo nao dispara um segundo plan/start (trava de reentrada)
+         requests=1
+[PASS] o aluno novo tem 1 sessao de plano (sem duplicata)
+         sessoes_plano=1
 
 ==============================================================================
 (6c) RETOMADA — sessao ATIVA: o CTA NAO chama plan/start (0 requests)
@@ -187,7 +196,7 @@ Saida (30 verificacoes, 0 falhas):
 ==============================================================================
 RESULTADO
 ==============================================================================
-total: 30 verificacoes
+total: 33 verificacoes
 falhas: 0
 
 Mapa do aceite -> onde esta provado:
@@ -201,26 +210,32 @@ Mapa do aceite -> onde esta provado:
       409 (2 starts, 1 sessao) ............ QA (6c), (6c-b), (6c-c)
  (6b) teste estatico atualizado ........... test_r2_home_onboarding_placement_static_contracts
  (d)  rotulo "palavras" .................. QA (d) + test_home_cta_rotulo_da_contagem_de_palavras_vencidas
+ (+)  o CTA nao trava nem duplica sessao .. QA (6) + test_home_cta_o_botao_nunca_fica_travado
 
 
-4. GIT DIFF --STAT (base da2e7a8 -> HEAD aaf71ac)
+4. GIT DIFF --STAT (base da2e7a8 -> HEAD e2de0ef)
 -------------------------------------------------
- .omo/evidence/plano-estudo-real/qa_task13.py | 528 +++++++++++++++++++++++++++
- app/static/app.js                            | 323 +++++++++++++++-
- app/static/index.html                        |  14 +-
- tests/test_frontend.py                      | 217 ++++++++++-
- 4 files changed, 1064 insertions(+), 18 deletions(-)
+ .omo/evidence/plano-estudo-real/qa_task13.py       | 570 +++++++++++++++++++++
+ .omo/evidence/plano-estudo-real/task-13-plano-estudo-real.txt | 247 +++++++++
+ .omo/issues.md                                     |  21 +
+ .omo/notepads/task13.md                            | 136 ++++++
+ app/static/app.js                                  | 333 +++++++++++-
+ app/static/index.html                              |  14 +-
+ tests/test_frontend.py                            | 232 ++++++++-
+ 7 files changed, 1535 insertions(+), 18 deletions(-)
 
-commits:
- 2b7d84f feat(ui): CTA do plano de hoje na home
-   app/static/app.js | 325 +++++++++++++++++++++++++++++++++++++++++++++++--
-   app/static/index.html |  13 +-
-   tests/test_frontend.py | 189 +++++++++++++++-
- aaf71ac feat(ui): CTA do plano de hoje na home
-   .omo/evidence/plano-estudo-real/qa_task13.py | 528 +++++++++++++++++++++++++++
-   app/static/app.js                            |  12 +-
-   app/static/index.html                        |   1 +
-   tests/test_frontend.py                      |  28 ++
+commits (todos "feat(ui): CTA do plano de hoje na home"):
+ 2b7d84f  app/static/app.js, app/static/index.html, tests/test_frontend.py
+          (a implementacao + o teste estatico atualizado + 8 testes novos)
+ aaf71ac  app/static/app.js, app/static/index.html, tests/test_frontend.py
+          (o slot da contagem de vencidas + o teste do rotulo) + o harness
+          de QA (.omo/evidence/plano-estudo-real/qa_task13.py)
+ e49b4d4  .omo/evidence/plano-estudo-real/task-13-plano-estudo-real.txt
+ 1c0e9aa  .omo/notepads/task13.md
+ 7c3cd76  .omo/issues.md
+ e2de0ef  app/static/app.js, tests/test_frontend.py, qa_task13.py
+          (as 2 correcoes da revisao: a trava de REENTRADA do CTA e o
+          estado "sem plano" que nao trava o botao)
 
 
 5. FORA DO ESCOPO / DECISÕES DE CONFLITO
@@ -238,10 +253,14 @@ commits:
   distinguir `plano_desatualizado` (que TEM retentativa) de
   `unidade_conflitante` (que NAO tem) — e a home mostraria
   "[object Object]" ao aluno.
+- DUAS correcoes feitas na auto-revisao (commit e2de0ef): (a) a trava
+  de REENTRADA (`ctaEmAndamento`) impede que um clique duplo dispare
+  dois `plan/start`; (b) o estado "sem plano" NAO desabilita o botao
+  para sempre (ele vira "Tentar de novo") — a falha NUNCA trava o CTA.
 - Nenhuma rota nova no backend; nenhuma dependencia nova; nada tocado
   em `app/tutor.py`, `app/learning.py`, `app/db.py`, `app/plan.py`,
   `app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`,
   `Dockerfile`, `requirements.txt`, `.env`, `app/static/sw.js`,
   `app/static/manifest.webmanifest` ou `app/static/style.css`.
-- O `streak` continua exibido (nao e o herói: o bloco "Seu progresso"
+- O `streak` continua exibido (nao e o heroi: o bloco "Seu progresso"
   fica DEPOIS do CTA, e o CTA nao mostra pontuacao/XP/medalha).

@@ -76,8 +76,10 @@ O cabeçalho `<h2 id="titulo-recomendado">O que faço agora</h2>` ficou
 - `test_home_cta_html_renderizado_nao_diz_frases_para_revisar`
 - `test_home_cta_rotulo_da_contagem_de_palavras_vencidas` (node,
   `NODE_HOME_ROTULO_OK`)
+- `test_home_cta_o_botao_nunca_fica_travado` (a trava de reentrada + o
+  estado "sem plano" que não trava o botão)
 
-## Arquivos tocados (3 commits)
+## Arquivos tocados (6 commits)
 
 - `2b7d84f` — `app/static/app.js`, `app/static/index.html`,
   `tests/test_frontend.py` (a implementação + o teste estático atualizado
@@ -86,24 +88,41 @@ O cabeçalho `<h2 id="titulo-recomendado">O que faço agora</h2>` ficou
   `app/static/index.html`, `tests/test_frontend.py` (o teste do rótulo) +
   `.omo/evidence/plano-estudo-real/qa_task13.py` (o harness de QA).
 - `e49b4d4` — `.omo/evidence/plano-estudo-real/task-13-plano-estudo-real.txt`.
+- `1c0e9aa` — `.omo/notepads/task13.md`.
+- `7c3cd76` — `.omo/issues.md` (append-only).
+- `e2de0ef` — `app/static/app.js`, `tests/test_frontend.py`,
+  `qa_task13.py` (as 2 correções da auto-revisão: a trava de REENTRADA do
+  CTA e o estado "sem plano" que não trava o botão).
 
 Nenhum `git add -A` (o `__pycache__` e o `.omo/briefs/` NÃO entraram).
 Nenhum `git reset --amend` (nenhum commit foi reescrito).
 
+## Correções da auto-revisão (commit e2de0ef)
+
+Duas falhas reais encontradas na revisão do próprio diff e corrigidas
+ANTES de fechar:
+1. **Reentrada do CTA**: um clique duplo podia disparar DOIS
+   `plan/start` (a primeira chamada ainda estava em voo). Agora há a
+   trava `ctaEmAndamento` (o segundo clique é ignorado) e o `finally`
+   libera a trava — a falha NUNCA deixa o botão travado.
+2. **Estado "sem plano" travado**: o botão ficava `disabled` para sempre
+   (o aluno não tinha como sair dali). Agora ele vira "Tentar de novo"
+   (o retry reabilita o CTA).
+
 ## Verificação
 
 - `node --check app/static/app.js` → exit 0.
-- `python3 -m pytest -q tests/test_frontend.py -k "home or cta"` → **9
-  passed, 25 deselected** (contagem conferida no output: 9 COLETADOS,
+- `python3 -m pytest -q tests/test_frontend.py -k "home or cta"` → **10
+  passed, 25 deselected** (contagem conferida no output: 10 COLETADOS,
   >= 1 — nenhum `-k` vazio).
-- `python3 -m pytest -q tests/test_frontend.py` → **34 passed**.
-- `python3 -m pytest -q` (suíte completa) → **811 passed, 0 failed**.
+- `python3 -m pytest -q tests/test_frontend.py` → **35 passed**.
+- `python3 -m pytest -q` (suíte completa) → **812 passed, 0 failed**.
 - `grep -rn "Revisar frases de hoje\|Fazer uma conversa curta\|frases
   para revisar" app/static/` → exit 1 (ZERO ocorrências).
 - Manual-QA Playwright (390x844, mock LLM, API mockada, DB temporário):
-  **30 verificações, 0 falhas** — `python3
+  **33 verificações, 0 falhas** — `python3
   .omo/evidence/plano-estudo-real/qa_task13.py` (exit 0). Cobre (2)(3)(4)
-  (5)(6)(6b)(6c) + o rótulo (d).
+  (5)(6)(6b)(6c) + o rótulo (d) + a trava de reentrada.
 
 ## Coberto por teste x fora do escopo
 
