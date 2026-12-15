@@ -14,6 +14,7 @@
 import importlib.util
 import json
 import math
+import re
 import shutil
 import struct
 import subprocess
@@ -589,3 +590,183 @@ def test_pages_still_200_after_e2e_flow(client):
     client.post("/api/learning/placement", json={"answers": _perfect_answers()})
     for path in ("/", "/login", "/conversa", "/onboarding", "/plano"):
         assert client.get(path).status_code == 200, path
+
+
+# ------------------------------------------------- todo 18: fonte unica + gloss
+
+
+def test_todo18_js_nao_duplica_as_tarefas_do_placement():
+    """(a) O array duplicado `PLACEMENT_TASKS` saiu do app.js.
+
+    A fonte UNICA das 8 tarefas e a API
+    (`GET /api/learning/placement/tasks`); o JS nao embute mais
+    enunciado/opcao — o que elimina o drift de CONTEUDO com o
+    `curriculum.json`.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "PLACEMENT_TASKS" not in js
+    # E o consume a API (nao uma lista local).
+    assert "/api/learning/placement/tasks" in js
+    assert "carregarTarefasPlacement" in js
+    assert "placementTarefas" in js
+
+
+def test_todo18_api_de_tarefas_devolve_8_itens_com_gloss_e_sem_gabarito(client):
+    """(b) A API devolve as 8 tarefas, SEM gabarito, COM gloss PT-BR."""
+    _register(client)
+    resp = client.get("/api/learning/placement/tasks")
+    assert resp.status_code == 200, resp.text
+    tarefas = resp.json()
+    assert len(tarefas) == 8
+    assert [t["id"] for t in tarefas] == [f"p{i}" for i in range(1, 9)]
+    for t in tarefas:
+        # Sem gabarito no payload publico (regra 19).
+        assert "answer" not in t
+        assert "keywords" not in t
+        # Gloss PT-BR presente, nao vazio.
+        assert t["gloss_pt"].strip(), t
+        assert t["prompt_en"].strip(), t
+        if t["kind"] == "choice":
+            assert t["options"], t
+        else:
+            assert "options" not in t, t
+
+
+def test_todo18_gloss_explica_o_pedido_sem_revelar_a_resposta(client):
+    """(b) O gloss explica O QUE SE PEDE — nunca entrega a resposta.
+
+    Regra 19: nada de traducao curada revelada antes da resposta. O
+    gloss nao pode conter a alternativa correta nem a palavra-chave da
+    resposta da tarefa correspondente.
+    """
+    _register(client)
+    tarefas = client.get("/api/learning/placement/tasks").json()
+    gabarito = {t["id"]: t for t in CURRICULUM["placement"]}
+
+    def contem_palavra(texto, palavra):
+        """A palavra aparece como PALAVRA INTEIRA (nao como substring)."""
+        return re.search(r"(?<!\w)" + re.escape(palavra.casefold()) + r"(?!\w)", texto) is not None
+
+    for t in tarefas:
+        gloss = t["gloss_pt"].casefold()
+        task = gabarito[t["id"]]
+        if task["kind"] == "choice":
+            # A alternativa CORRETA nao pode estar no gloss (e nem as
+            # erradas: o gloss explica o comando, nao as opcoes).
+            for op in task["options"]:
+                assert not contem_palavra(gloss, op), (t["id"], op, t["gloss_pt"])
+        # Nenhuma keyword do gabarito escrito e revelada.
+        for kw in task.get("keywords") or []:
+            assert not contem_palavra(gloss, kw), (t["id"], kw, t["gloss_pt"])
+
+
+def test_todo18_gloss_renderiza_um_por_tarefa_no_formulario(client):
+    """(b) O JS renderiza UM gloss por tarefa (marcado no DOM)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "gloss_pt" in js
+    assert "data-gloss-task-id" in js
+    assert 'className = "aviso gloss-pt"' in js
+
+
+def test_todo18_payload_do_placement_continua_sendo_id_value(client):
+    """O cliente envia {id, value} e o servidor pontua por id."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "return { id: task.id, value: campo ? campo.value : \"\" };" in js
+    _register(client)
+    # Respostas fora de ordem (por id, nao por indice) pontuam igual.
+    answers = list(reversed(_perfect_answers()))
+    resp = client.post("/api/learning/placement", json={"answers": answers})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["score"] == 8
+    # Faltando uma -> 400 com a contagem (o servidor barra).
+    parcial = _perfect_answers()[:-1]
+    resp = client.post("/api/learning/placement", json={"answers": parcial})
+    assert resp.status_code == 400, resp.text
+
+
+# ------------------------------------------------- todo 18: autoplay na voz
+
+
+def test_todo18_voz_continua_consulta_o_toggle_de_autoplay():
+    """(c) A voz continua passa pelo gate do `#autoplay-toggle`.
+
+    Com o autoplay OFF, `falarPayloadVoz` NAO chama `/api/tts/reply`
+    (o `tocarTutor` faz a sintese); com ON, o comportamento antigo
+    (fala automatica) e' preservado.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    # O gate existe dentro de `falarPayloadVoz`.
+    inicio = js.index("async function falarPayloadVoz(")
+    bloco = js[inicio:inicio + 1400]
+    assert "registrarDecisaoAutoplay" in bloco
+    assert "tocarTutor" in bloco
+    # O gate vem ANTES do `tocarTutor` (autoplay OFF nao sintetiza).
+    assert bloco.index("registrarDecisaoAutoplay") < bloco.index("tocarTutor")
+    # E o `tocarTutor` faz a chamada de TTS.
+    assert "/api/tts/reply" in js
+
+
+def test_todo18_botao_de_ouvir_continua_disponivel_com_autoplay_off():
+    """(c) O clique EXPLICITO de ouvir continua disponivel (o gate so
+    muda o automatico)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert '"▶ Ouvir tutora"' in js
+    assert "avisarToqueParaOuvir" in js
+
+
+# ------------------------------------------------- todo 18: hashes do boot
+
+
+def test_todo18_trata_os_hashes_de_placement_revisao_e_pratica():
+    """(d) O boot trata #placement, #revisao e #pratica."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "function hashDoBoot(" in js
+    assert 'hash.indexOf("placement") >= 0' in js
+    assert 'hash.indexOf("revisao") >= 0' in js
+    assert 'hash.indexOf("pratica") >= 0' in js
+    # #revisao abre o painel SRS (a API de vencidas e' chamada).
+    assert "await carregarSrs();" in js
+    # #pratica abre a pratica (as frases sao carregadas).
+    assert "await carregarFrases();" in js
+
+
+def test_todo18_hash_revisao_e_pratica_abrem_o_painel_certo(client):
+    """(d)/(6) A API que o painel SRS usa responde e a de frases tambem.
+
+    O `GET /api/vocab/due` (usado por `#revisao`) e o
+    `GET /api/learning/phrases` (usado por `#pratica`) respondem 200 —
+    o hash so nao consegue abrir um painel vazio por erro de rota.
+    """
+    _register(client)
+    assert client.get("/api/vocab/due").status_code == 200
+    assert client.get("/api/learning/phrases").status_code == 200
+
+
+# ------------------------------------------------- todo 18: service worker
+
+
+def test_todo18_service_worker_nao_cacheia_api_e_tem_versao_nova():
+    """(g)/(10) `CACHE_NAME` com versao nova e o CacheStorage NUNCA
+    recebe resposta de `/api/`."""
+    sw = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
+    assert re.search(r'CACHE_NAME = "mia-shell-v\d+"', sw)
+    assert 'CACHE_NAME = "mia-shell-v2"' in sw
+    # Guarda anti-/api/ (o fetch handler NAO intercepta API).
+    assert 'url.pathname.indexOf("/api/") === 0' in sw
+    # O precache NUNCA tem /api/.
+    precache = sw.split("PRECACHE = [")[1].split("]")[0]
+    assert "/api/" not in precache
+
+
+def test_todo18_manifest_continua_valido_e_sem_mudanca_de_escopo():
+    """O bump do SW nao mexeu no manifest (identidade do PWA)."""
+    manifest = json.loads(
+        (STATIC_DIR / "manifest.webmanifest").read_text(encoding="utf-8")
+    )
+    assert manifest["name"] == "Inglês com a Mia"
+    assert manifest["lang"] == "pt-BR"
+    assert manifest["start_url"] == "/"
+    assert manifest["scope"] == "/"
+    assert manifest["display"] == "standalone"
+    assert manifest["theme_color"] == "#1f3a5f"
+    assert len(manifest["icons"]) >= 3
