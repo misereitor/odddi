@@ -442,15 +442,37 @@ cat > "$TMPV/http_flow.py" <<'PYEOF'
 Executa o fluxo real contra o app do projeto ISOLADO e registra o codigo
 HTTP POR ETAPA. Nao toca voz (o smoke e de TEXTO) e nao usa dado real de
 aluno: o usuario e criado com e-mail de smoke.
+
+CONTRATO DA API (lido do codigo, nao suposto):
+  - a autenticacao e SO por COOKIE (`session`), criado em
+    `app/auth.py:159-167` (`response.set_cookie`) e lido em
+    `app/auth.py:174-176` (`request.cookies.get(COOKIE_NAME)`) => o
+    cliente PRECISA manter o cookie entre as requisicoes (cookie jar).
+  - `POST /api/auth/register` responde **201** (`app/auth.py:192`).
+  - o placement le `{"id": ..., "value": ...}` (`app/tutor.py:1117-1126`):
+    `task_id`/`answer` sao RECUSADOS (400 com `missing`).
+  - as sessoes de chat ficam em `GET /api/sessions`
+    (`app/learning.py:255`) — NAO em `/api/learning/sessions` (404).
+  - `POST /api/learning/attempts/v2` exige `action` explicito
+    (`texto` | `transcricao`); o canal TEXTUAL usa `action='texto'` e
+    NAO leva `stt_proof_id` (o smoke nao exercita voz).
 """
+import http.cookiejar
 import json
 import sys
-import time
 import urllib.error
 import urllib.request
 
 BASE = sys.argv[1].rstrip("/")
-JAR = {}
+
+# --- cookie jar: a sessao da app e SO por cookie ------------------------
+# `http.cookiejar.CookieJar` + `HTTPCookieProcessor` mantem o cookie
+# `session` entre as requisicoes. Sem isso, toda etapa autenticada
+# responde 401 (`app/auth.py:176`).
+_JAR = http.cookiejar.CookieJar()
+_OPENER = urllib.request.build_opener(
+    urllib.request.HTTPCookieProcessor(_JAR)
+)
 
 
 def req(method, path, body=None, expect=None):
@@ -462,7 +484,7 @@ def req(method, path, body=None, expect=None):
         headers["Content-Type"] = "application/json"
     r = urllib.request.Request(url, data=data, headers=headers, method=method)
     try:
-        with urllib.request.urlopen(r) as resp:
+        with _OPENER.open(r) as resp:
             codigo = resp.status
             bruto = resp.read()
     except urllib.error.HTTPError as exc:
@@ -487,7 +509,8 @@ def main():
     if codigo != 200:
         sys.exit(1)
 
-    # (1) registro do aluno de smoke -> 201 (app/auth.py:192)
+    # (1) registro do aluno de smoke -> 201 (app/auth.py:192). O cookie
+    #     `session` nasce aqui e e mantido pelo jar.
     codigo, _ = req("POST", "/api/auth/register",
                     {"nome": "Aluno Smoke", "email": "aluno.smoke@example.invalid",
                      "senha": "senha-smoke-1"}, expect=201)
@@ -495,26 +518,41 @@ def main():
     if codigo != 201:
         sys.exit(1)
 
-    # (2) onboarding
+    # (2) login explicito (a API tem `POST /api/auth/login`): torna o
+    #     cookie deterministico em vez de depender so do registro.
+    codigo, _ = req("POST", "/api/auth/login",
+                    {"email": "aluno.smoke@example.invalid",
+                     "senha": "senha-smoke-1"}, expect=200)
+    etapas.append(("login", codigo, 200))
+    if codigo != 200:
+        sys.exit(1)
+
+    # (3) onboarding. Os valores tem de ser dos CONJUNTOS SANEADOS
+    #     (`app/learning.py:48-49`): goal em GOALS e familiarity em
+    #     FAMILIARITIES — um valor fora do conjunto devolve 422.
     codigo, _ = req("POST", "/api/learning/onboarding",
                     {"display_name": "Aluno Smoke", "goal": "viagem",
-                     "familiarity": "basico", "pt_support": True,
+                     "familiarity": "um_pouco", "pt_support": True,
                      "conversation_mode": "aprender"}, expect=200)
     etapas.append(("onboarding", codigo, 200))
 
-    # (3) placement: as 8 tarefas + as 8 respostas
+    # (4) placement: as 8 tarefas + as 8 respostas. A API le as chaves
+    #     `id` e `value` (app/tutor.py:1117-1126) — `task_id`/`answer`
+    #     dariam 400 com `missing`.
     codigo, tarefas = req("GET", "/api/learning/placement/tasks", expect=200)
     etapas.append(("placement/tasks", codigo, 200))
     respostas = []
     if isinstance(tarefas, list):
         for t in tarefas:
-            r = {"task_id": t.get("id"), "answer": (t.get("options") or [""])[0]}
-            respostas.append(r)
+            opts = t.get("options") or []
+            # item `choice`: a 1a opcao; item `written`: uma frase
+            valor = opts[0] if opts else "Yesterday I met a friend at the station."
+            respostas.append({"id": t.get("id"), "value": valor})
     codigo, _ = req("POST", "/api/learning/placement",
                     {"answers": respostas}, expect=200)
     etapas.append(("placement", codigo, 200))
 
-    # (4) plano de hoje (>=1 item)
+    # (5) plano de hoje (>=1 item)
     codigo, plano = req("GET", "/api/learning/plan/today", expect=200)
     etapas.append(("plan/today", codigo, 200))
     itens = (plano or {}).get("itens") or []
@@ -523,14 +561,14 @@ def main():
         print("ERRO: plan/today devolveu 0 itens")
         sys.exit(1)
 
-    # (5) plan/start
+    # (6) plan/start
     codigo, sessao = req("POST", "/api/learning/plan/start",
                          {"plan_id": (plano or {}).get("plan_id")}, expect=200)
     etapas.append(("plan/start", codigo, 200))
     session_id = (sessao or {}).get("session_id")
     print("ETAPA plan/start -> session_id=%s" % session_id)
 
-    # (6) plan/current: o item ATIVO (com occurrence_id)
+    # (7) plan/current: o item ATIVO (com occurrence_id)
     codigo, atual = req("GET", "/api/learning/plan/current", expect=200)
     etapas.append(("plan/current", codigo, 200))
     item = (atual or {}).get("item_ativo") or {}
@@ -538,7 +576,7 @@ def main():
     item_id = item.get("item_id")
     print("ETAPA plan/current -> item_ativo=%s occurrence=%s" % (item_id, occ))
 
-    # (7) attempt v2 — canal TEXTUAL (action='texto', sem stt_proof_id):
+    # (8) attempt v2 — canal TEXTUAL (action='texto', sem stt_proof_id):
     #     um item FECHADO -> evidencia `verificada`; um item de PRODUCAO ->
     #     evidencia `praticada`. Nenhum item de voz e exercitado.
     if session_id and occ and item_id:
@@ -550,14 +588,17 @@ def main():
                          "action": "texto"}, expect=200)
         etapas.append(("attempts/v2", codigo, 200))
 
-    # (8) derive da unidade + insights de nivel
+    # (9) derive da unidade + insights de nivel
     codigo, unidade = req("GET", "/api/learning/units/A1-U1", expect=200)
     etapas.append(("units/A1-U1", codigo, 200))
     print("ETAPA units/A1-U1 -> status=%s" % ((unidade or {}).get("status")))
     codigo, insights = req("GET", "/api/learning/level/insights", expect=200)
     etapas.append(("level/insights", codigo, 200))
 
-    # (9) POST /api/chat — prova de INTEGRACAO com o modelo real
+    # (10) POST /api/chat — prova de INTEGRACAO com o modelo real.
+    #      O teste do FALLBACK (502 com o `llm` parado) e feito pelo
+    #      CHAMADOR (o shell), DEPOIS de derrubar o `llm`: aqui o `llm`
+    #      ainda esta de pe.
     codigo, chat = req("POST", "/api/chat",
                        {"message_en": "Hello! I am ready to practice English today.",
                         "topic": "travel"}, expect=200)
@@ -565,13 +606,29 @@ def main():
     print("ETAPA chat -> reply_en presente=%s" % bool((chat or {}).get("reply_en")))
 
     print("RESUMO ETAPAS:")
+    divergentes = 0
     for nome, cod, esp in etapas:
+        ok = cod == esp
+        if not ok:
+            divergentes += 1
         print("  %-20s %s (esperado %s)%s" % (nome, cod, esp,
-              "" if cod == esp else "  <<< DIVERGENTE"))
+              "" if ok else "  <<< DIVERGENTE"))
 
-    # (10) O teste do FALLBACK (502 com o `llm` parado) e feito pelo
-    #      CHAMADOR (o shell), DEPOIS de derrubar o `llm` — aqui o `llm`
-    #      ainda esta de pe.
+    # o cookie que o shell precisa usar no `curl` do 502 (a autenticacao
+    # da app e SO por cookie) e o numero de sessoes ANTES do turno com o
+    # `llm` parado (para provar que o 502 nao persistiu nada)
+    sessao_cookie = "; ".join(
+        "%s=%s" % (c.name, c.value) for c in _JAR if c.name == "session")
+    print("COOKIE_SESSION=%s" % sessao_cookie)
+    codigo, sessoes = req("GET", "/api/sessions", expect=200)
+    etapas.append(("sessions", codigo, 200))
+    n_sessoes = len(sessoes) if isinstance(sessoes, list) else 0
+    print("SESSOES_ANTES=%d" % n_sessoes)
+
+    if divergentes:
+        print("ERRO: %d etapa(s) com codigo divergente do esperado" % divergentes)
+        sys.exit(1)
+    print("OK: todas as etapas HTTP bateram com o codigo esperado")
     sys.exit(0)
 
 
@@ -1005,14 +1062,26 @@ if [ "$code" != "200" ]; then
 fi
 
 # --- 6.2 o fluxo HTTP real (canal TEXTUAL; sem voz) ----------------------
-say "fluxo HTTP real (register 201 -> onboarding -> placement -> plano -> attempt -> unidade -> insights -> chat)"
-python3 "$TMPV/http_flow.py" "http://127.0.0.1:$SMOKE_PORT"
+say "fluxo HTTP real (register 201 -> login -> onboarding -> placement -> plano -> attempt -> unidade -> insights -> chat)"
+python3 "$TMPV/http_flow.py" "http://127.0.0.1:$SMOKE_PORT" > "$TMPV/http_flow.out" 2>&1
 rc=$?
+cat "$TMPV/http_flow.out"
 if [ $rc -ne 0 ]; then
     echo "[smoke] FALHA: o fluxo HTTP nao completou (exit=$rc)" >&2
     compose stop; compose down; docker volume rm "$DB_VOLUME" || true
     exit 1
 fi
+# o cookie de sessao e o numero de sessoes sao lidos do output do fluxo
+# (o shell precisa do cookie para o `curl` do 502)
+SMOKE_COOKIE="$(sed -n 's/^COOKIE_SESSION=//p' "$TMPV/http_flow.out" | head -n 1)"
+SMOKE_SESSIONS_ANTES="$(sed -n 's/^SESSOES_ANTES=//p' "$TMPV/http_flow.out" | head -n 1)"
+export SMOKE_COOKIE SMOKE_SESSIONS_ANTES
+if [ -z "$SMOKE_COOKIE" ]; then
+    echo "[smoke] FALHA: o http_flow.py nao devolveu o cookie de sessao" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+say "cookie de sessao obtido (${#SMOKE_COOKIE} chars); sessoes antes do 502 = ${SMOKE_SESSIONS_ANTES:-?}"
 
 # --- 6.3 telemetria SEPARADA via streaming NATIVO do Ollama -------------
 # O `POST /api/chat` NAO e a fonte do TTFT/tokens-s: o cliente Ollama usa
@@ -1091,10 +1160,19 @@ nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv 2>/dev/null ||
 say "derrubando SO o servico 'llm' do projeto isolado (stop llm)"
 compose stop llm
 sleep 3
+# O COOKIE da sessao e obrigatorio: a autenticacao da app e SO por cookie
+# (`session`, app/auth.py:174-176). Sem o cookie, o `POST /api/chat`
+# responderia 401 (FAIL FALSO) em vez de 502.
+if [ -z "${SMOKE_COOKIE:-}" ]; then
+    echo "[smoke] FALHA: o cookie de sessao nao foi propagado pelo http_flow.py" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
 say "POST /api/chat com o llm parado (esperado 502 legivel, sem persistencia)"
 code="$(curl -s -o "$TMPV/chat502.json" -w '%{http_code}' \
     -X POST "http://127.0.0.1:$SMOKE_PORT/api/chat" \
     -H 'Content-Type: application/json' \
+    -H "Cookie: $SMOKE_COOKIE" \
     -d '{"message_en":"Hello again, second turn.","topic":"travel"}')"
 echo "chat com llm parado -> $code"
 cat "$TMPV/chat502.json"; echo
@@ -1109,26 +1187,42 @@ if ! grep -q "tutora" "$TMPV/chat502.json" 2>/dev/null; then
     compose stop; compose down; docker volume rm "$DB_VOLUME" || true
     exit 1
 fi
-# a persistencia: o 502 nao pode gravar mensagem. A sessao do chat e lida
-# pela API (GET /api/learning/sessions -> as mensagens da sessao).
+# a persistencia: o 502 nao pode gravar mensagem. As sessoes de chat
+# ficam em `GET /api/sessions` (`app/learning.py:255` — o router tem
+# prefixo `/api`); `/api/learning/sessions` NAO EXISTE (404) e o check
+# seria pulado silenciosamente.
 say "conferindo que NENHUMA mensagem foi persistida pelo 502"
 code_sessions="$(curl -s -o "$TMPV/sessions.json" -w '%{http_code}' \
-    "http://127.0.0.1:$SMOKE_PORT/api/learning/sessions")"
-echo "GET /api/learning/sessions -> $code_sessions"
-if [ "$code_sessions" = "200" ]; then
-    python3 - "$TMPV/sessions.json" <<'PYEOF'
+    -H "Cookie: $SMOKE_COOKIE" \
+    "http://127.0.0.1:$SMOKE_PORT/api/sessions")"
+echo "GET /api/sessions -> $code_sessions"
+if [ "$code_sessions" != "200" ]; then
+    echo "[smoke] FALHA: a leitura das sessoes devolveu $code_sessions (esperado 200) — o check de persistencia nao pode ser pulado" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+python3 - "$TMPV/sessions.json" "$SMOKE_SESSIONS_ANTES" <<'PYEOF'
 import json, sys
 try:
     d = json.load(open(sys.argv[1], encoding="utf-8"))
-except Exception:
-    print("MENSAGENS: nao foi possivel ler o JSON")
-    sys.exit(0)
+except Exception as exc:
+    print("MENSAGENS: nao foi possivel ler o JSON (%s)" % exc)
+    sys.exit(1)
 sessoes = d if isinstance(d, list) else (d.get("sessoes") or d.get("sessions") or [])
-print("MENSAGENS: %d sessao(oes) de chat" % len(sessoes))
+antes = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].strip() else -1
+print("MENSAGENS: %d sessao(oes) de chat (antes do turno com o llm parado: %s)" % (len(sessoes), antes))
 for s in sessoes:
     if isinstance(s, dict):
-        print("MENSAGENS: sessao %s -> %s mensagem(ns)" % (s.get("id"), s.get("total_mensagens", s.get("n_mensagens", "?"))))
+        print("MENSAGENS: sessao %s -> %s" % (s.get("id"), s.get("total_mensagens", s.get("n_mensagens", "?"))))
+if antes >= 0 and len(sessoes) > antes:
+    print("ERRO: o 502 criou sessao nova (%d -> %d)" % (antes, len(sessoes)))
+    sys.exit(1)
+print("OK: o 502 NAO persistiu sessao nova")
 PYEOF
+if [ $? -ne 0 ]; then
+    echo "[smoke] FALHA: o 502 persistiu dados" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
 fi
 echo "[smoke] (o 502 nao grava nada: app/tutor.py grava a sessao SO depois de uma resposta valida do LLM)"
 
