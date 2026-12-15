@@ -310,3 +310,152 @@ SKIPPED vigente cita esse hash (os antigos ficam `[SUPERSEDED]`).
 > (o `git log` do path pega o commit novo). Por isso a ordem é: editar o
 > script → commitar → **depois** atualizar evidência/nota → commitar de
 > novo (esse segundo commit não muda o hash do código).
+
+---
+
+# Rodada 3 — reparo dos defeitos D1/D2/D3/D6/D6b/D7/D8
+
+> Este bloco e um **APPEND** (o bloco `## Desfecho` acima nao foi
+> editado — D8). Ele nao apaga o historico: os hashes das rodadas
+> anteriores continuam registrados e sao declarados **SUPERSEDED** aqui.
+
+HASH UNICO DO DESFECHO: a6d3628493897673b2c1d53d61375f6951573fb2
+
+**`SKIPPED (registro de build `commit → image ID` ausente para o commit
+`a6d3628493897673b2c1d53d61375f6951573fb2`; esta onda não tem gate de build)`**
+
+O desfecho **continua SKIPPED** e **nao mudou**: o motivo (registro de
+build `commit → image ID` ausente) continua verdadeiro, nenhum `up` foi
+executado e o projeto padrão segue intocado.
+
+## REGISTRO DE HASHES SUPERSEDED
+
+Hashes de rodadas anteriores, **declarados superseded** por este bloco
+(o verificador da rodada 2 mediu 3 hashes VIVOS para o mesmo desfecho — o
+defeito D1):
+
+| hash | onde aparecia | situacao |
+|---|---|---|
+| `5d734e23` | headline da evidencia (secao "DESFECHO") | SUPERSEDED |
+| `1a7a8c22` | headline da nota (bloco `## Desfecho`) | SUPERSEDED |
+| `7a181176` | saida colada do preflight | SUPERSEDED |
+| `b72c520a` | saida colada do preflight | SUPERSEDED |
+| `44131ebe` | declaracao `HASH UNICO` anterior | SUPERSEDED |
+| `89e2325`, `975995a`, `7963e9e`, `80ff97c`, `76c1f06`, `ec3ce1b`, `146e97b`, `a6d36284` | commits de codigo da rodada 3 | SUPERSEDED (o codigo foi corrigido) |
+
+O hash **autoritativo** desta rodada e o do commit do CODIGO
+(`compose.smoke.yaml` + `scripts/smoke_e2e.sh`), que e **estavel** entre
+commits de evidencia.
+
+## D1 — hash unico + checker que DETECTA (FECHADO)
+
+**O que estava errado:** o checker casava o motivo do SKIPPED **apenas na
+mesma linha**; o motivo real e **quebrado em 2 linhas** ⇒ o checker via
+"(nenhum motivo de SKIPPED de registro de build nesta saida)" na **nota** e
+passava (exit 0) com um hash **falso** injetado. Alem disso, o verificador
+mediu **3 hashes vivos** para o mesmo desfecho.
+
+**Correcoes:**
+1. o checker **normaliza as quebras de linha** (`tr '
+' ' '`) antes de
+   casar e varre **TODAS** as ocorrencias do motivo (nao so o headline) —
+   em **nota E evidencia**;
+2. o checker varre tambem as **declaracoes** `HASH UNICO DO DESFECHO:`
+   (a ultima e a autoritativa; as anteriores precisam estar SUPERSEDED);
+3. um hash velho e aceito **se** estiver marcado SUPERSEDED na propria
+   linha, na janela seguinte, **ou** em qualquer linha do arquivo que o
+   cite com o token SUPERSEDED (o "REGISTRO DE HASHES SUPERSEDED" acima) —
+   e o que permite que a nota/evidencia sejam **APPEND**, sem reescrever o
+   bloco ja publicado;
+4. o script usa `git log -1 --format=%H -- <os artefatos do smoke>` (o
+   commit do **codigo**), que e estavel entre commits de evidencia.
+
+**PROVA (o checker tem de FALHAR com hash falso):** ver a secao de
+verificacao da evidencia (rodada 3).
+
+## D2 — contador que distingue "aceita" de "recusada" (FECHADO)
+
+**O que estava errado:** no bloco `--variant`, o `exit 1` de inversao
+(variante quebrada ACEITA ⇒ "FALHA") vinha **ANTES** do `exit ` do
+`--raw` ⇒ um preflight que ACEITAVA (rc=0) virava exit 1 e era contado
+como **recusada** ⇒ `aceitas` era **estruturalmente 0** e o gate
+`aceitas -ne 0` **nunca disparava**.
+
+**Correcoes:**
+1. `--raw` propaga o exit **real** do preflight **ANTES** da inversao
+   (a inversao so vale para o modo normal de `--variant`);
+2. `--all-variants` inclui **variantes POSITIVAS** (`positiva-config-base`
+   e `positiva-registro-valido` — a segunda cria um **registro de build
+   temporario valido**, que e removido no fim);
+3. o gate exige `aceitas >= 1` (o `POSITIVAS_ACEITAS_ESPERADAS`),
+   `aceitas <= total_positivas`, `positivas_quebradas == 0` e
+   `recusadas == total_contras`.
+
+**PROVA de mordida:** a inversao **reintroduzida** (em copia em /tmp)
+faz o contador **ERRAR** (exit 1) — ver a evidencia.
+
+## D3 — `compose.yaml` no gate de arvore (FECHADO)
+
+`compose.yaml` participa do config resolvido (servicos, volumes, rede,
+imagem do `llm`) e **e versionado desde sempre** ⇒ nao sofre do problema
+do "arquivo novo ainda nao commitado". Ele entrou no conjunto
+`SMOKE_FILES`.
+
+**PROVA:** `compose.yaml` sujo ⇒ o gate recusa (exit 10) com o motivo
+"arvore versionada suja ... compose.yaml".
+
+## D6 — o roteiro `--run` ficou OPERANTE (FECHADO, por EXECUCAO local)
+
+**O que estava errado (3 bugs independentes):**
+1. `http_flow.py` nao usava **cookie jar** e a autenticacao da app e **so
+   por cookie** (`app/auth.py:174-176`) ⇒ **401** em toda etapa
+   autenticada;
+2. o payload do placement mandava `{"task_id","answer"}` e a API le
+   `{"id","value"}` (`app/tutor.py:1117-1126`) ⇒ **400** com
+   `missing=[0..7]`;
+3. o teste de persistencia consultava `/api/learning/sessions` (rota
+   **inexistente**; a real e `/api/sessions`, `app/learning.py:255`) ⇒
+   **404** com o check pulado em silencio; e o `curl` do 502 tambem nao
+   enviava cookie ⇒ **401** em vez de **502** (FAIL falso).
+
+**Correcoes:** cookie jar (`http.cookiejar.CookieJar` +
+`HTTPCookieProcessor`), login explicito, payload do placement com
+`id`/`value`, rota `/api/sessions` (e o 404 agora **falha** o smoke em
+vez de ser pulado), `Cookie:` no `curl` do 502, e `familiarity` no
+valor do conjunto saneado (`um_pouco` — `basico` dava 422).
+
+**VALIDACAO POR EXECUCAO (harness local, FORA do Compose):** a app foi
+subida **localmente** (uvicorn, porta **3100**, DB num arquivo
+**temporario**) com o **mock LLM** (`tests/mock_llm_server.py`) — o
+Ollama real nunca e chamado — e o `http_flow.py` **extraido do script**
+(mesmo heredoc que o smoke usa) rodou contra ela: **todas as 14 etapas
+passaram** (register **201** -> login -> onboarding -> placement ->
+plan/today -> plan/start -> plan/current -> attempts/v2 -> units/A1-U1 ->
+level/insights -> chat **200**). Isso e **QA local**, nao o smoke Docker:
+nenhum `docker compose up`, nenhuma imagem/modelo baixado.
+
+**O `--run` NAO FOI EXECUTADO** (o gate do registro aborta antes do
+`up`, exit 10). A evidencia declara isso explicitamente.
+
+## D6b — a telemetria usa o prompt REAL da app (FECHADO)
+
+O briefing exige o **mesmo prompt**. O script usava um prompt arbitrario
+("Write a short story of about 120 words about a small robot learning to
+surf."). Agora a **system prompt e montada pelo PROPRIO codigo da app**
+(`app.tutor.build_system_prompt` — a mesma funcao que `POST /api/chat`
+usa, `app/tutor.py:1734-1752`), com o mesmo modelo (`gemma4:12b`) e a
+mesma janela (`num_ctx: 8192` = `OLLAMA_CONTEXT_LENGTH`). O script
+imprime a **origem do prompt** (`prompt_origem=...`) e o numero de
+caracteres, para que a comparacao com o baseline de
+`docs/model-decision.md` (108 ms) seja auditavel.
+
+## D7 — a descricao do D1 na evidencia estava factualmente errada (FECHADO)
+
+A evidencia afirmava que o script calculava `head_sha="1a7a8c2..."` e usava
+ESSA variable no motivo. O script usa `code_sha` (o commit do codigo) e
+o valor em runtime era `44131eb`. A **correcao e um APPEND** na evidencia
+(secao 16) — o trecho antigo nao foi apagado.
+
+## Controles negativos (rodada 3)
+
+Ver a secao de verificacao da evidencia (rodada 3).
