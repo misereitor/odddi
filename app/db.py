@@ -1760,6 +1760,12 @@ def item_ativo_do_assignment(assignment) -> dict | None:
                     return item
                 if isinstance(item, dict) and item.get("opportunity_id") == bruto:
                     return item
+        if indice is not None:
+            # O cursor DECLARADO aponta para fora da lista: o plano
+            # ACABOU (todos os itens atribuidos foram executados). O
+            # item ativo e NONE — nunca o "primeiro item nao pulado"
+            # (que reofereceria um item ja entregue).
+            return None
 
     # Sem cursor declarado: o primeiro item NAO pulado.
     for item in itens:
@@ -1770,6 +1776,40 @@ def item_ativo_do_assignment(assignment) -> dict | None:
             continue
         return item
     return None
+
+
+def avancar_cursor_do_plano(conn, session_id: int, assignment: dict) -> int | None:
+    """Avança o cursor do plano EXATAMENTE 1 posição (todo 7 (9e1)).
+
+    O cursor é uma POSIÇÃO na lista ACHATADA de itens atribuídos (nunca
+    um `step_id`): o item ativo é o da posição atual e o novo cursor é
+    a posição seguinte. O `assignment_json` é devolvido para o chamador
+    gravar (o chamador é o dono da transação — regra 17).
+
+    Devolve o NOVO cursor (o índice) ou `None` quando o plano já acabou
+    (não há item seguinte).
+    """
+    if not isinstance(assignment, dict):
+        return None
+    itens = assignment.get("itens")
+    if not isinstance(itens, list) or not itens:
+        return None
+    ativo = item_ativo_do_assignment(assignment)
+    if ativo is None:
+        return None
+    # A posição do item ativo (a ocorrência manda: o mesmo `item_id`
+    # pode aparecer em `repeat` e em `new`).
+    occurrence = ativo.get("occurrence_id")
+    indice = None
+    for posicao, item in enumerate(itens):
+        if isinstance(item, dict) and occurrence and item.get("occurrence_id") == occurrence:
+            indice = posicao
+            break
+    if indice is None:
+        return None
+    novo = indice + 1
+    assignment["cursor"] = novo
+    return novo
 
 
 def get_user_learning(user_id: int):

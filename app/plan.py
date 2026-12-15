@@ -228,8 +228,14 @@ class PlanDomainError(ValueError):
 # ---------------------------------------------------------------------------
 
 
-def build_today_plan(user_id: int, now=None) -> dict:
+def build_today_plan(user_id: int, now=None, unit_id: str | None = None) -> dict:
     """Monta o plano de hoje. **SOMENTE LEITURA** — não grava nada.
+
+    `unit_id=` força a unidade da tarefa `new` (a ESCOLHA do aluno
+    dentro da faixa atual — todo 7 (f2)/(f4)): o `plan_id` devolvido é
+    o do plano montado COM aquela unidade, e é ele que o `plan/start`
+    valida. A unidade precisa ser da FAIXA ATUAL (a oferta é a faixa de
+    trabalho) — fora dela, `PlanDomainError('unidade_fora_da_faixa')`.
 
     Devolve o payload do plano:
 
@@ -298,6 +304,8 @@ def build_today_plan(user_id: int, now=None) -> dict:
 
     # --- (2) A tarefa nova -------------------------------------------------
     unidade_alvo = _unidade_alvo(unidades_faixa, analise)
+    if unit_id is not None:
+        unidade_alvo = _unidade_forcada(unidade_alvo, unit_id, unidades_faixa)
     tarefa_new = _montar_tarefa_new(
         unidade_alvo=unidade_alvo,
         unidades_faixa=unidades_faixa,
@@ -984,6 +992,26 @@ def _unidade_alvo(unidades_faixa: list[dict], analise: dict) -> str:
         if not _dominada(unit_id, analise):
             return unit_id
     return str(unidades_faixa[-1]["id"])
+
+
+def _unidade_forcada(
+    unidade_alvo: str, unit_id: str, unidades_faixa: list[dict]
+) -> str:
+    """Unidade ESCOLHIDA pelo aluno (todo 7 (f4)).
+
+    A escolha é dentro da FAIXA ATUAL (a faixa de trabalho é o que o
+    motor oferece): uma unidade de outra faixa é recusada com
+    `PlanDomainError('unidade_fora_da_faixa')` — nunca trocada em
+    silêncio.
+    """
+    escolhido = str(unit_id).strip()
+    if not escolhido:
+        raise PlanDomainError("unit_id invalido", "unidade_invalida")
+    if escolhido not in {str(u["id"]) for u in unidades_faixa}:
+        raise PlanDomainError(
+            f"unidade fora da faixa atual: {escolhido!r}", "unidade_fora_da_faixa"
+        )
+    return escolhido
 
 
 def _dominada(unit_id: str, analise: dict) -> bool:

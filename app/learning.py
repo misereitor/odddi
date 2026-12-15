@@ -11,6 +11,17 @@ Todo 4, via helpers de app/db.py + upsert_vocab quando new_vocab vier):
   GET  /api/progress                  nivel/unidades/streak/correcoes/dominio
   GET  /api/learning/level/insights   insights da FAIXA DE TRABALHO (todo 9)
 
+Mais o CICLO DO PLANO (todo 7 — fontes publicas do plano e dos passos):
+
+  GET  /api/learning/placement/tasks       as 8 tarefas do placement (sem gabarito)
+  GET  /api/learning/units                 as 34 unidades + status DERIVADO
+  GET  /api/learning/units/{unit_id}/steps a escada de 4 passos (sem gabarito)
+  GET  /api/learning/plan/today            o plano de hoje (?unit_id=)
+  GET  /api/learning/plan/current          a sessao/assignment ativa (reload)
+  POST /api/learning/plan/start            abre a sessao do dia (idempotente)
+  POST /api/learning/plan/finish           encerra a sessao (ATOMICO)
+  POST /api/learning/plan/skip             pula o item ATIVO (1 posicao)
+
 Regras: todo endpoint exige sessao (get_current_user); user_id vem da
 sessao, nunca do payload; recurso de outro usuario -> 404 (nunca 403,
 anti-enumeracao). Paths usam `sessions` mesmo com a tabela chamando-se
@@ -19,11 +30,15 @@ anti-enumeracao). Paths usam `sessions` mesmo com a tabela chamando-se
 
 import json
 import sqlite3
+import uuid
+from contextlib import contextmanager
+from datetime import datetime
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field, field_validator
 
-from app import curriculum, db, level, scoring, tts
+from app import curriculum, db, errors, level, plan, scoring, tts
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["learning"])
@@ -389,12 +404,27 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
     score, _detail = scoring.score_closed_item(item, payload.response)
     acertou = score >= scoring.STEP_COMPLETE_MIN_SCORE
     try:
-        resultado = scoring.record_autotest_result(
-            user_id,
-            int(payload.opportunity_id),
-            bool(acertou),
-            session_id=payload.session_id,
-        )
+        if payload.session_id is None:
+            # O CANAL EXTRA: a evidencia e gravada na transacao propria do
+            # produtor — o cursor do plano NAO e tocado (regra 13 (3b)).
+            resultado = scoring.record_autotest_result(
+                user_id,
+                int(payload.opportunity_id),
+                bool(acertou),
+                session_id=payload.session_id,
+            )
+        else:
+            # O CANAL DO PLANO: a evidencia E o AVANCO DO CURSOR sao
+            # gravados na MESMA transacao (todo 7 (9e1)) — um erro em
+            # qualquer passo deixa a oportunidade `pendente` e o cursor
+            # INTACTO.
+            resultado = _autoteste_do_plano(
+                user_id,
+                int(payload.opportunity_id),
+                bool(acertou),
+                int(payload.session_id),
+                agora,
+            )
     except scoring.ScoringDomainError as exc:
         # O guard do autoteste e reavaliado DENTRO da transacao do
         # produtor: numa corrida, a 2a submissao encontra a oportunidade
@@ -425,6 +455,89 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
         "review_source": "revisado",
         "attempt": resultado["attempt"],
     }
+
+
+def _autoteste_do_plano(
+    user_id: int,
+    opportunity_id: int,
+    acertou: bool,
+    session_id: int,
+    agora,
+):
+    """O AUTOTESTE DO PLANO: evidencia + avanco do cursor (todo 7 (9e1)).
+
+    Tudo na MESMA transacao (regra 17): a evidencia `verificada` e
+    gravada com o `session_id` da sessao ativa, a oportunidade e marcada
+    `respondida`, a sucessora e reagendada e o CURSOR do plano avanca
+    EXATAMENTE 1 posicao. Um erro em qualquer passo deixa a oportunidade
+    `pendente` e o cursor INTACTO.
+
+    No canal SRS a resposta ERRADA tambem consome a oportunidade e
+    avanca o cursor (a oportunidade foi respondida; o SM-2 define o
+    proximo vencimento) — a retencao do cursor na resposta errada vale
+    SO para o canal de CURRICULO (todo 8 (g0d)).
+    """
+    with _escrita() as conn:
+        sessao = conn.execute(
+            "SELECT id, user_id, status, assignment_json, plan_date, plan_id"
+            " FROM learning_sessions WHERE id = ? AND user_id = ? AND plan_id IS NOT NULL",
+            (int(session_id), int(user_id)),
+        ).fetchone()
+        if sessao is None:
+            raise HTTPException(
+                status_code=404,
+                detail="sessao de plano inexistente para este usuario",
+            )
+        if str(sessao["status"] or "") != "em_andamento":
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason": "sessao_encerrada",
+                    "message": "a sessao do plano ja foi encerrada",
+                },
+            )
+        assignment = db.assignment_do_plano(sessao)
+        ativo = db.item_ativo_do_assignment(assignment)
+        if ativo is None:
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason": "item_nao_ativo",
+                    "message": "o plano nao tem item ativo",
+                },
+            )
+        ativo_opportunity = ativo.get("opportunity_id")
+        try:
+            ativo_opportunity = int(ativo_opportunity)
+        except (TypeError, ValueError):
+            ativo_opportunity = None
+        if ativo_opportunity is None or ativo_opportunity != int(opportunity_id):
+            raise HTTPException(
+                status_code=409,
+                detail={
+                    "reason": "item_nao_ativo",
+                    "message": "esta oportunidade nao e o item ativo do plano",
+                },
+            )
+        resultado = scoring.record_autotest_result(
+            user_id,
+            int(opportunity_id),
+            bool(acertou),
+            session_id=session_id,
+            now=agora,
+            conn=conn,
+        )
+        # O cursor avanca EXATAMENTE 1 posicao (a lista ACHATADA de
+        # itens atribuidos — nunca um `step_id`).
+        novo_cursor = db.avancar_cursor_do_plano(conn, int(session_id), assignment)
+        if novo_cursor is not None:
+            corpo = json.dumps(assignment, ensure_ascii=False, sort_keys=True)
+            conn.execute(
+                "UPDATE learning_sessions SET assignment_json = ?, atualizado_em = ?"
+                " WHERE id = ? AND user_id = ?",
+                (corpo, agora.isoformat(), int(session_id), int(user_id)),
+            )
+    return resultado
 
 
 def _guardar_canal_do_plano(user_id: int, session_id: int, opportunity_id: int):
@@ -904,3 +1017,986 @@ def learning_level_insights(current_user: dict = Depends(get_current_user)):
             "unidades": _derive_de_unidades(nivel_persistido, tentativas),
         },
     }
+
+
+# ---------------------------------------------------------------------------
+# (todo 7) O CICLO DO PLANO — as rotas publicas do plano e dos passos
+# ---------------------------------------------------------------------------
+#
+# Este bloco fixa o contrato do todo 7:
+#
+# - `GET /api/learning/placement/tasks` → as 8 tarefas de
+#   `app.curriculum.placement_tasks()`, SEM `answer` e SEM `keywords`,
+#   cada uma com `gloss_pt` (regra 19: o gabarito nao sai do servidor);
+# - `GET /api/learning/units` → as 34 unidades com `id`, `nivel`,
+#   `titulo`, `can_do` e `status` DERIVADO (`nao_iniciada`|
+#   `em_andamento`|`dominada`) via `app.scoring.unit_mastery`;
+# - `GET /api/learning/units/{unit_id}/steps` → a escada de 4 passos
+#   SEM `answer_key`/`keywords`/`expected_word`;
+# - `GET /api/learning/plan/today` → o plano do dia (`app.plan`),
+#   aceitando `?unit_id=` (a unidade ESCOLHIDA pelo aluno); o `?date=`
+#   NAO EXISTE (o plano e so de hoje);
+# - `GET /api/learning/plan/current` → a sessao/assignment ATIVA (o
+#   payload do item ativo e da lista atribuida). **GET DE LEITURA**:
+#   nenhum INSERT em `attempts`, cursor e degrau intactos;
+# - `POST /api/learning/plan/start` → abre (ou recupera, idempotente)
+#   a sessao do dia. E o DONO da `occurrence_id` (uma por item
+#   atribuido);
+# - `POST /api/learning/plan/finish` → encerra a sessao. O ESTADO E DO
+#   SERVIDOR (`encerrada` com entrega / `abandonada` sem) e o
+#   encerramento + a reavaliacao da faixa sao ATOMICOS (regra 17);
+# - `POST /api/learning/plan/skip` → pula o item ATIVO (exatamente 1
+#   posicao), sem gravar evidencia, sem tocar `status` e sem reavaliar.
+#
+# Regras que NUNCA sao violadas aqui:
+#
+# - toda rota exige `Depends(get_current_user)`;
+# - o `user_id` vem da SESSAO, nunca do payload;
+# - o `plan_id` e um hash opaco: um `plan_id` alheio ou desatualizado
+#   recebe **409 `reason='plano_desatualizado'`** (o 404 fica reservado
+#   a `session_id`/`opportunity_id` ALHEIAS);
+# - o `unit_id` divergente da tarefa `new` CONGELADA recebe **409
+#   `reason='unidade_conflitante'`** (motivo DISTINTO do
+#   `plano_desatualizado` — o retry automatico do CTA so vale para o
+#   segundo);
+# - o gabarito (`answer_key`/`keywords`/`expected_word`) NUNCA sai;
+# - nenhum `datetime.now()` direto: o relogio e injetavel (`now=`,
+#   padrao `db._now_arg`).
+#
+# Relogio: `now=None` → `db._now_arg(None)` (UTC do servidor).
+
+# Motivos de recusa (409) do ciclo do plano. São ESTÁVEIS: o cliente
+# decide o retry por eles (o retry automatico vale SO para
+# `plano_desatualizado`).
+RAZAO_PLANO_DESATUALIZADO = "plano_desatualizado"
+RAZAO_UNIDADE_CONFLITANTE = "unidade_conflitante"
+RAZAO_ITEM_NAO_ATIVO = "item_nao_ativo"
+RAZAO_SESSAO_ENCERRADA = "sessao_encerrada"
+
+# Marcadores gravados no `assignment_json` pelo `skip`.
+MARCADOR_PULADO = "pulado"
+MARCADOR_PULADO_COM_EVIDENCIA = "pulado_com_evidencia"
+MARCADOR_CONCLUIDO = "concluido"
+
+# Estados de reparo derivados pelo `plan/current` (por OCORRENCIA).
+REPARO_NENHUM = "nenhum"
+REPARO_PENDENTE = "pendente"
+REPARO_RESOLVIDO = "resolvido"
+
+
+# ---------------------------------------------------------------------------
+# Requests
+# ---------------------------------------------------------------------------
+
+
+class PlanStartRequest(BaseModel):
+    """`POST /api/learning/plan/start` — `{plan_id, unit_id?}`.
+
+    O `unit_id` é OPCIONAL: quando vem, o servidor RECALCULA o plano do
+    dia com aquela unidade como a tarefa `new` e valida o `plan_id`
+    contra ESSE plano (o `plan_id` devolvido por
+    `GET /api/learning/plan/today?unit_id=<id>` é o dele).
+    """
+
+    plan_id: str
+    unit_id: str | None = None
+
+
+class PlanFinishRequest(BaseModel):
+    """`POST /api/learning/plan/finish` — SÓ `{session_id}`.
+
+    O `status`/`outcome` é do SERVIDOR: um campo enviado pelo cliente
+    é IGNORADO (e a divergência fica registrada no log da recusa).
+    """
+
+    session_id: int
+
+
+class PlanSkipRequest(BaseModel):
+    """`POST /api/learning/plan/skip` — `{session_id, occurrence_id}`.
+
+    A `occurrence_id` é do item ATIVO: um `occurrence_id` de outro item
+    é recusado com 409 `reason='item_nao_ativo'` e nada é gravado.
+    """
+
+    session_id: int
+    occurrence_id: str
+
+
+# ---------------------------------------------------------------------------
+# Helpers de leitura (TOLERANTES — nunca levantam por dado sujo)
+# ---------------------------------------------------------------------------
+
+
+def _relogio_do_servidor() -> datetime:
+    """O relógio INJETÁVEL do servidor (default: `db._now_arg(None)`).
+
+    Nenhuma rota temporal chama `datetime.now()` direto: o instante
+    entra por aqui (o mesmo padrão de `app/db.py:_now_arg`). Os testes
+    congelam o relógio sobrescrevendo esta função (ou o parametro
+    `now=` das funções internas).
+    """
+    return db._now_arg(None)
+
+
+def _agora(now=None) -> datetime:
+    """Instante com fuso (injetável; default `db._now_arg`)."""
+    return db._now_arg(now)
+
+
+def _dia_local(momento: datetime) -> str:
+    """Dia local do app (`America/Sao_Paulo`) — o mesmo do motor."""
+    return plan._dia_local(momento)
+
+
+def _conflito(reason: str, mensagem: str):
+    """Recusa 409 com `reason` ESTÁVEL no corpo."""
+    raise HTTPException(
+        status_code=409,
+        detail={"reason": reason, "message": mensagem},
+    )
+
+
+def _nao_encontrado(mensagem: str = "Nao encontrado"):
+    raise HTTPException(status_code=404, detail=mensagem)
+
+
+def _valor(linha: Any, chave: str, padrao: Any = None) -> Any:
+    """Leitura tolerante de um campo (dict OU `sqlite3.Row`)."""
+    if linha is None:
+        return padrao
+    if isinstance(linha, dict):
+        return linha.get(chave, padrao)
+    try:
+        return linha[chave]
+    except (KeyError, IndexError, TypeError):
+        return padrao
+
+
+def _score_da_linha(linha: Any) -> float:
+    """Score persistido da evidência (0..1)."""
+    detalhes = _detalhes(linha)
+    score = detalhes.get("score")
+    if isinstance(score, (int, float)) and not isinstance(score, bool):
+        return float(score)
+    try:
+        total = int(_valor(linha, "total") or 0)
+        acertos = int(_valor(linha, "acertos") or 0)
+    except (TypeError, ValueError):
+        return 0.0
+    if total <= 0:
+        return 0.0
+    return max(0.0, min(1.0, acertos / total))
+
+
+def _detalhes(linha: Any) -> dict:
+    """`details_json` da tentativa (parseado, tolerante)."""
+    bruto = _valor(linha, "details_json")
+    if isinstance(bruto, dict):
+        return bruto
+    if isinstance(bruto, str) and bruto:
+        try:
+            dados = json.loads(bruto)
+        except (TypeError, ValueError):
+            return {}
+        return dados if isinstance(dados, dict) else {}
+    return {}
+
+
+# ---------------------------------------------------------------------------
+# (a) Placement — as 8 tarefas, SEM gabarito
+# ---------------------------------------------------------------------------
+
+
+@router.get("/learning/placement/tasks")
+def learning_placement_tasks(current_user: dict = Depends(get_current_user)):
+    """As 8 tarefas do placement (`p1`..`p8`), SEM `answer`/`keywords`.
+
+    Fonte ÚNICA: `app.curriculum.placement_tasks()` (o currículo é a
+    fonte — o array duplicado no JS sai no todo 18). Cada item traz o
+    `gloss_pt` (o enunciado em português para o aluno).
+    """
+    return curriculum.placement_tasks()
+
+
+# ---------------------------------------------------------------------------
+# (b)/(c) Unidades e passos
+# ---------------------------------------------------------------------------
+
+
+@router.get("/learning/units")
+def learning_units(current_user: dict = Depends(get_current_user)):
+    """As 34 unidades com o status DERIVADO (`unit_mastery`).
+
+    O status NUNCA vem de `learning_sessions.status` (regra 12: fim de
+    sessão ≠ unidade dominada) — é o derive de `app.scoring`.
+    """
+    user_id = int(current_user["id"])
+    tentativas = _tentativas_do_aluno(user_id)
+    unidades = []
+    for unidade in curriculum.all_units():
+        derive = scoring.unit_mastery(unidade["id"], tentativas)
+        unidades.append(
+            {
+                "id": unidade["id"],
+                "nivel": unidade["nivel"],
+                "titulo": unidade["titulo"],
+                "can_do": unidade["can_do"],
+                "status": derive.get("status"),
+                "motivo": derive.get("motivo"),
+                "faltam": list(derive.get("faltam") or []),
+            }
+        )
+    return {"units": unidades}
+
+
+@router.get("/learning/units/{unit_id}/steps")
+def learning_unit_steps(
+    unit_id: str, current_user: dict = Depends(get_current_user)
+):
+    """A escada de 4 passos da unidade, SEM gabarito (regra 19).
+
+    O gabarito (`answer_key`/`keywords`/`expected_word`) vive só no
+    currículo (o servidor) — o endpoint público devolve os itens SEM
+    ele (`app.curriculum.public_steps`).
+    """
+    try:
+        passos = curriculum.unit_steps(unit_id)
+    except (curriculum.UnknownUnitError, KeyError, ValueError):
+        _nao_encontrado("unidade inexistente no curriculo")
+    return {
+        "unit_id": unit_id,
+        "steps": curriculum.public_steps(passos),
+    }
+
+
+# ---------------------------------------------------------------------------
+# (d) O plano de hoje
+# ---------------------------------------------------------------------------
+
+
+def _plano_do_dia(user_id: int, unit_id: str | None, now=None) -> dict:
+    """Monta o plano do dia (o motor) — SEM GRAVAR NADA."""
+    try:
+        return plan.build_today_plan(user_id, now=now, unit_id=unit_id)
+    except plan.PlanDomainError as exc:
+        raise HTTPException(
+            status_code=422,
+            detail={"reason": exc.reason, "message": str(exc)},
+        )
+
+
+@router.get("/learning/plan/today")
+def learning_plan_today(
+    unit_id: str | None = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """O plano de hoje (`app.plan.build_today_plan`).
+
+    Aceita `?unit_id=<id>`: o plano montado PARA AQUELA unidade (a
+    escolha do aluno dentro da faixa atual — todo 4 (i4)). O `?date=`
+    NÃO EXISTE: o plano é só de hoje.
+
+    É um GET **SOMENTE LEITURA**: o seeding do SRS NÃO acontece aqui
+    (regra do todo 11 (f0)) — o produtor do seeding é o `plan/start`.
+    """
+    user_id = int(current_user["id"])
+    plano = _plano_do_dia(user_id, unit_id, now=_relogio_do_servidor())
+    return plan.public_plan(plano)
+
+
+# ---------------------------------------------------------------------------
+# (f4) A `occurrence_id` — o dono é o `plan/start`
+# ---------------------------------------------------------------------------
+
+
+def _novo_occurrence_id() -> str:
+    """`occurrence_id` opaca e única (o mesmo `item_id` pode aparecer em
+    `repeat` e em `new` — e são DUAS ocorrências distintas)."""
+    return f"occ-{uuid.uuid4().hex}"
+
+
+def _com_occurrences(itens: list[dict]) -> list[dict]:
+    """Devolve os itens com a sua `occurrence_id` (uma por item)."""
+    saida = []
+    for item in itens or []:
+        if not isinstance(item, dict):
+            continue
+        copia = dict(item)
+        copia["occurrence_id"] = _novo_occurrence_id()
+        saida.append(copia)
+    return saida
+
+
+# ---------------------------------------------------------------------------
+# (f)/(i2) O `plan/start`
+# ---------------------------------------------------------------------------
+
+
+def _unidade_congelada(assignment: dict) -> str:
+    """A unidade da TAREFA `new` CONGELADA no assignment.
+
+    NUNCA a unidade do cursor (`learning_sessions.unit_id` muda a cada
+    item executado — o todo 8 (g) grava o item em execução).
+    """
+    if not isinstance(assignment, dict):
+        return ""
+    congelada = assignment.get("unidade_alvo")
+    if congelada:
+        return str(congelada)
+    itens = assignment.get("itens")
+    if not isinstance(itens, list):
+        return ""
+    for item in itens:
+        if not isinstance(item, dict):
+            continue
+        if str(item.get("kind") or "") == "new":
+            return str(item.get("unit_id") or "")
+    return ""
+
+
+def _sessao_de_plano_do_dia(user_id: int, plan_date: str):
+    """A sessão de plano do dia (a mais recente), ou None."""
+    with db.get_connection() as conn:
+        return conn.execute(
+            "SELECT id, user_id, status, unit_id, step_id, assignment_json,"
+            " plan_date, plan_id FROM learning_sessions"
+            " WHERE user_id = ? AND plan_date = ? AND plan_id IS NOT NULL"
+            " ORDER BY id DESC LIMIT 1",
+            (int(user_id), str(plan_date)),
+        ).fetchone()
+
+
+def _sessao_de_plano_aberta(user_id: int):
+    """A sessão de plano ABERTA (`em_andamento`) mais recente, ou None."""
+    return db.get_active_plan_session(user_id)
+
+
+def _assignment_da_sessao(sessao) -> dict:
+    """`assignment_json` da sessão (dict tolerante)."""
+    return db.assignment_do_plano(sessao)
+
+
+def _gravar_assignment(
+    conn, user_id: int, plan_id: str, plan_date: str, assignment: dict, agora_iso: str
+) -> int:
+    """Grava (ou atualiza) a sessão do dia com o assignment CONGELADO.
+
+    O `plan_id` preenchido é o que DISTINGUE a sessão de plano da
+    sessão de chat (regra 12/17).
+    """
+    corpo = json.dumps(assignment, ensure_ascii=False, sort_keys=True)
+    linha = conn.execute(
+        "SELECT id FROM learning_sessions"
+        " WHERE user_id = ? AND plan_date = ? AND plan_id IS NOT NULL"
+        " ORDER BY id DESC LIMIT 1",
+        (int(user_id), str(plan_date)),
+    ).fetchone()
+    if linha is None:
+        cur = conn.execute(
+            "INSERT INTO learning_sessions (user_id, titulo, criado_em,"
+            " atualizado_em, status, unit_id, step_id, assignment_json,"
+            " plan_date, plan_id) VALUES (?, ?, ?, ?, 'em_andamento', ?, ?, ?, ?, ?)",
+            (
+                int(user_id),
+                f"plano {plan_date}",
+                agora_iso,
+                agora_iso,
+                assignment.get("unit_id"),
+                assignment.get("step_id"),
+                corpo,
+                str(plan_date),
+                str(plan_id),
+            ),
+        )
+        return int(cur.lastrowid)
+    session_id = int(linha["id"])
+    conn.execute(
+        "UPDATE learning_sessions SET assignment_json = ?, plan_date = ?,"
+        " plan_id = ?, unit_id = ?, step_id = ?, atualizado_em = ?"
+        " WHERE id = ? AND user_id = ?",
+        (
+            corpo,
+            str(plan_date),
+            str(plan_id),
+            assignment.get("unit_id"),
+            assignment.get("step_id"),
+            agora_iso,
+            session_id,
+            int(user_id),
+        ),
+    )
+    return session_id
+
+
+@router.post("/learning/plan/start")
+def learning_plan_start(
+    payload: PlanStartRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Abre (ou recupera) a sessão do dia — a DONA da `occurrence_id`.
+
+    ORDEM FIXA (todo 7 (i2)):
+
+    1. o ROLLOVER fecha a sessão velha (a de ontem, ainda
+       `em_andamento`) e **COMMITA** o encerramento;
+    2. só então o `plan_id` recebido é validado contra o plano
+       RECALCULADO (depois da reavaliacao da faixa — o fechamento pode
+       mudar a faixa e, com ela, o plano);
+    3. se o `plan_id` NÃO bater → **409 `reason='plano_desatualizado'`**
+       e **NENHUMA** sessao nova e criada — o encerramento anterior e
+       PRESERVADO (a janela consumida e irreversivel por design);
+    4. se bater → a sessao e gravada (com a `occurrence_id` de cada
+       item) e devolvida.
+
+    IDEMPOTENCIA: um re-POST com o MESMO `plan_id` E a MESMA `unit_id`
+    devolve a MESMA `session_id` e nao cria outra linha. Se o
+    `unit_id` divergir da tarefa `new` CONGELADA → **409
+    `reason='unidade_conflitante'`** (motivo DISTINTO do
+    `plano_desatualizado` — o cliente nao retenta sozinho).
+    """
+    user_id = int(current_user["id"])
+    agora = _relogio_do_servidor()
+    agora_iso = agora.isoformat()
+    plan_date = _dia_local(agora)
+
+    # (1) ROLLOVER — confirmado e COMMITADO ANTES de validar o plan_id.
+    _encerra_sessoes_stale(user_id, agora, agora_iso)
+
+    # (2) O plano RECALCULADO (a unidade escolhida entra no motor).
+    plano = _plano_do_dia(user_id, payload.unit_id, now=agora)
+    plan_id_do_dia = str(plano.get("plan_id") or "")
+    plan_date_do_dia = str(plano.get("plan_date") or plan_date)
+
+    # (3) Uma sessao ABERTA (concorrente ou de hoje) — a comparacao usa
+    # a tarefa `new` CONGELADA, nunca a unidade do cursor.
+    sessao = _sessao_de_plano_do_dia(user_id, plan_date_do_dia)
+    sessao_aberta = sessao is not None and str(sessao["status"]) == "em_andamento"
+    if sessao_aberta:
+        assignment = _assignment_da_sessao(sessao)
+        unidade_congelada = _unidade_congelada(assignment)
+        if (
+            payload.unit_id
+            and unidade_congelada
+            and payload.unit_id != unidade_congelada
+        ):
+            # (i) A UNIDADE divergiu → 409 `unidade_conflitante` (o
+            # cliente NAO retenta sozinho: oferece "Encerrar a atual e
+            # comecar outra"). A sessao existente NAO e trocada.
+            _conflito(
+                RAZAO_UNIDADE_CONFLITANTE,
+                "ha uma sessao de plano aberta para outra unidade: "
+                "encerre a atual antes de comecar outra",
+            )
+        if str(sessao["plan_id"] or "") == str(payload.plan_id or ""):
+            # IDEMPOTENTE: o MESMO `plan_id` (e a MESMA `unit_id`) →
+            # a MESMA `session_id`, sem criar outra linha.
+            return _payload_da_sessao(sessao, assignment, agora)
+
+    # (4) O plan_id NAO bate com o plano recalculado → 409.
+    if str(payload.plan_id or "") != plan_id_do_dia:
+        _conflito(
+            RAZAO_PLANO_DESATUALIZADO,
+            "o plano mudou: recarregue GET /api/learning/plan/today",
+        )
+
+    # (5) Grava a sessao com a `occurrence_id` de cada item + o seeding
+    # curado da unidade alvo (todo 11 (f0) — o produtor do seeding).
+    assignment = _assignment_com_occurrences(plano)
+    unidade_alvo = _unidade_congelada(assignment) or str(plano.get("unidade_alvo") or "")
+    with _escrita() as conn:
+        session_id = _gravar_assignment(
+            conn, user_id, plan_id_do_dia, plan_date_do_dia, assignment, agora_iso
+        )
+        if unidade_alvo:
+            db.seed_unit_vocab(user_id, unidade_alvo, now=agora, conn=conn)
+    sessao = db.get_plan_session(user_id, session_id)
+    return _payload_da_sessao(sessao, assignment, agora)
+
+
+def _assignment_com_occurrences(plano: dict) -> dict:
+    """O assignment do plano COM a `occurrence_id` de cada item.
+
+    A lista de itens atribuídos é a ACHATADA (itens de topo + sub
+    itens): cada item atribuído tem a sua própria ocorrência.
+    """
+    itens = plano.get("itens") or []
+    atribuidos: list[dict] = []
+    for item in itens:
+        if not isinstance(item, dict):
+            continue
+        sub_itens = item.get("sub_itens")
+        if isinstance(sub_itens, list) and sub_itens:
+            atribuidos.extend(dict(sub) for sub in sub_itens if isinstance(sub, dict))
+        else:
+            atribuidos.append(dict(item))
+    atribuidos = _com_occurrences(atribuidos)
+    assignment = {
+        "plan_id": str(plano.get("plan_id") or ""),
+        "plan_date": str(plano.get("plan_date") or ""),
+        "unidade_alvo": plano.get("unidade_alvo"),
+        "itens": atribuidos,
+    }
+    primeiro = atribuidos[0] if atribuidos else {}
+    assignment["unit_id"] = primeiro.get("unit_id")
+    assignment["step_id"] = primeiro.get("step_id")
+    assignment["cursor"] = 0
+    return assignment
+
+
+# ---------------------------------------------------------------------------
+# (g) O `plan/current` — GET de LEITURA
+# ---------------------------------------------------------------------------
+
+
+def _itens_publicos(itens: list[dict]) -> list[dict]:
+    """Os itens atribuídos SEM o gabarito (regra 19)."""
+    saida = []
+    for item in itens or []:
+        if not isinstance(item, dict):
+            continue
+        saida.append(curriculum.public_item(item))
+    return saida
+
+
+def _indice_do_ativo(assignment: dict) -> int:
+    """A POSIÇÃO do item ativo (o cursor é um índice, nunca um step_id).
+
+    O `item_ativo_do_assignment` do `app/db.py` resolve o item ativo
+    (com o cursor persistido ou, na ausência dele, o primeiro item não
+    pulado); aqui devolve o ÍNDICE desse item na lista.
+    """
+    itens = assignment.get("itens") if isinstance(assignment, dict) else None
+    if not isinstance(itens, list) or not itens:
+        return -1
+    ativo = db.item_ativo_do_assignment(assignment)
+    if ativo is None:
+        return -1
+    occurrence = ativo.get("occurrence_id")
+    for indice, item in enumerate(itens):
+        if isinstance(item, dict) and occurrence and item.get("occurrence_id") == occurrence:
+            return indice
+    return 0
+
+
+def _repair_state(user_id: int, session_id: int, occurrence_id: str | None) -> str:
+    """O estado de reparo da OCORRÊNCIA (derivado do estado gravado).
+
+    - `pendente`: a ocorrência já tem uma evidência `verificada` ERRADA
+      e nenhum reparo valido depois;
+    - `resolvido`: existe, para a MESMA ocorrência, uma evidência de
+      reparo com `evidence_state='verificada'` E `score >= 1.0` (as DUAS
+      condicoes sao obrigatorias — uma evidencia `desconhecida` nunca
+      resolve o reparo);
+    - `nenhum`: nos demais casos.
+    """
+    if not occurrence_id:
+        return REPARO_NENHUM
+    with db.get_connection() as conn:
+        linhas = conn.execute(
+            "SELECT id, evidence_state, acertos, total, details_json,"
+            " repair_of FROM attempts"
+            " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?"
+            " ORDER BY id ASC",
+            (int(user_id), int(session_id), str(occurrence_id)),
+        ).fetchall()
+    errada = False
+    for linha in linhas:
+        estado = str(_valor(linha, "evidence_state") or "")
+        if estado != "verificada":
+            continue
+        score = _score_da_linha(linha)
+        eh_reparo = _valor(linha, "repair_of") is not None
+        if eh_reparo:
+            if score >= 1.0:
+                return REPARO_RESOLVIDO
+        elif score < 1.0:
+            errada = True
+    return REPARO_PENDENTE if errada else REPARO_NENHUM
+
+
+def _rung_do_ladder(user_id: int, session_id: int, occurrence_id: str | None) -> int:
+    """O degrau do ladder da ocorrência (0 quando ainda nao ha degrau)."""
+    if not occurrence_id:
+        return 0
+    try:
+        estado = errors.get_ladder_state(int(user_id), int(session_id), str(occurrence_id))
+    except errors.LadderDomainError:
+        return 0
+    if not estado:
+        return 0
+    try:
+        return int(estado.get("rung") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _payload_da_sessao(sessao, assignment: dict, agora: datetime) -> dict:
+    """O payload publico da sessao de plano (o `plan/current`).
+
+    O `session_id` e o `step_id` de partida ficam no NIVEL DE TOPO (o
+    `plan/start` os devolve assim) e a sessao completa vem em
+    `sessao` (o `plan/current` expoe o estado do reload).
+    """
+    if sessao is None:
+        return {
+            "sessao": None,
+            "itens": [],
+            "item_ativo": None,
+            "cursor": None,
+            "session_id": None,
+            "step_id": None,
+        }
+    session_id = int(sessao["id"])
+    user_id = int(sessao["user_id"])
+    itens = assignment.get("itens") if isinstance(assignment, dict) else []
+    if not isinstance(itens, list):
+        itens = []
+    indice = _indice_do_ativo(assignment)
+    ativo = itens[indice] if 0 <= indice < len(itens) else None
+    plan_date = str(_valor(sessao, "plan_date") or "")
+    stale = bool(plan_date) and plan_date < _dia_local(agora)
+    step_id = _valor(sessao, "step_id")
+    if not step_id and isinstance(ativo, dict):
+        step_id = ativo.get("step_id")
+    return {
+        "session_id": session_id,
+        "step_id": step_id,
+        "plan_id": _valor(sessao, "plan_id"),
+        "plan_date": plan_date,
+        "sessao": {
+            "session_id": session_id,
+            "plan_id": _valor(sessao, "plan_id"),
+            "plan_date": plan_date,
+            "status": str(_valor(sessao, "status") or ""),
+            "unit_id": _valor(sessao, "unit_id"),
+            "step_id": _valor(sessao, "step_id"),
+            "stale": stale,
+        },
+        "itens": _itens_publicos(itens),
+        "cursor": indice if indice >= 0 else None,
+        "item_ativo": _payload_do_item_ativo(ativo, user_id, session_id),
+    }
+
+
+def _payload_do_item_ativo(
+    ativo: dict | None, user_id: int, session_id: int
+) -> dict | None:
+    """O item ATIVO (payload publico) + o estado de reparo + o degrau."""
+    if not isinstance(ativo, dict):
+        return None
+    publico = curriculum.public_item(ativo)
+    occurrence = ativo.get("occurrence_id")
+    publico["occurrence_id"] = occurrence
+    publico["repair_state"] = _repair_state(user_id, session_id, occurrence)
+    publico["rung"] = _rung_do_ladder(user_id, session_id, occurrence)
+    return publico
+
+
+@router.get("/learning/plan/current")
+def learning_plan_current(current_user: dict = Depends(get_current_user)):
+    """A sessao/assignment ATIVA (para retomar depois do reload).
+
+    **GET DE LEITURA**: nenhum INSERT em `attempts`, nenhuma alteracao
+    do cursor, nenhum degrau gravado — o estado de reparo e o degrau
+    sao EXPOSTOS, nunca escritos.
+    """
+    user_id = int(current_user["id"])
+    agora = _relogio_do_servidor()
+    sessao = _sessao_de_plano_aberta(user_id)
+    if sessao is None:
+        return {
+            "sessao": None,
+            "itens": [],
+            "item_ativo": None,
+            "cursor": None,
+            "session_id": None,
+            "step_id": None,
+        }
+    assignment = _assignment_da_sessao(sessao)
+    return _payload_da_sessao(sessao, assignment, agora)
+
+
+# ---------------------------------------------------------------------------
+# (h) O `plan/finish` — ATOMICO (regra 17)
+# ---------------------------------------------------------------------------
+
+
+def _tem_entrega(user_id: int, session_id: int) -> bool:
+    """Houve ENTREGA nesta sessao?
+
+    Qualquer evidencia gravada COM o `session_id` da sessao conta —
+    inclusive a do canal SRS (a rota de revisao grava a evidencia com
+    o `session_id` da sessao do dia).
+    """
+    with db.get_connection() as conn:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS n FROM attempts WHERE user_id = ? AND session_id = ?",
+            (int(user_id), int(session_id)),
+        ).fetchone()
+    return int(linha["n"] or 0) > 0
+
+
+def _gravar_status(conn, session_id: int, user_id: int, status: str, agora_iso: str):
+    """Grava o `status` da sessao (o `band_evaluated_at` e do motor)."""
+    conn.execute(
+        "UPDATE learning_sessions SET status = ?, atualizado_em = ?"
+        " WHERE id = ? AND user_id = ?",
+        (str(status), agora_iso, int(session_id), int(user_id)),
+    )
+
+
+def finish_session(
+    user_id: int,
+    session_id: int,
+    now=None,
+    *,
+    conn=None,
+) -> dict:
+    """O ÚNICO caminho de fechamento de sessao (regra 17).
+
+    O `stale` (rollover) usa ESTA MESMA funcao — nao ha dois caminhos
+    de fechamento.
+
+    ORDENACAO FIXA (a que impede o consumo silencioso da janela):
+
+    1. grava `learning_sessions.status='encerrada'` PRIMEIRO (a
+       reavaliacao da faixa le o status da sessao — se ela ainda
+       nao fosse `'encerrada'`, faria no-op e a janela seria consumida
+       sem promocao);
+    2. só entao chama `app.level.evaluate_session(user_id, session_id)`;
+    3. o `band_evaluated_at` e gravado pelo motor, na MESMA transacao.
+
+    Se a reavaliacao falhar, o ROLLBACK desfaz TUDO (inclusive o
+    `status='encerrada'`) e a sessao CONTINUA ABERTA — o `plan/finish`
+    pode ser reexecutado.
+
+    `abandonada` (sem nenhum item executado) NAO reavalia a faixa.
+    """
+    agora = db._now_arg(now)
+    agora_iso = agora.isoformat()
+    with _escrita(conn) as c:
+        sessao = c.execute(
+            "SELECT id, user_id, status, plan_id, band_evaluated_at"
+            " FROM learning_sessions WHERE id = ? AND user_id = ?",
+            (int(session_id), int(user_id)),
+        ).fetchone()
+        if sessao is None:
+            _nao_encontrado("sessao de plano inexistente para este usuario")
+        status_atual = str(sessao["status"] or "")
+        if status_atual in ("encerrada", "abandonada"):
+            # Idempotente: a 2a chamada e no-op (a janela foi consumida).
+            return {
+                "session_id": int(session_id),
+                "status": status_atual,
+                "reavaliou": False,
+                "avaliacao": None,
+            }
+        houve_entrega = _tem_entrega(user_id, session_id)
+        status_novo = "encerrada" if houve_entrega else "abandonada"
+        _gravar_status(c, int(session_id), int(user_id), status_novo, agora_iso)
+        avaliacao = None
+        reavaliou = False
+        if houve_entrega:
+            # A faixa e reavaliada NA MESMA transacao (regra 17).
+            avaliacao = level.evaluate_session(
+                int(user_id), int(session_id), now=agora, conn=c
+            )
+            reavaliou = True
+        return {
+            "session_id": int(session_id),
+            "status": status_novo,
+            "reavaliou": reavaliou,
+            "avaliacao": avaliacao,
+        }
+
+
+@router.post("/learning/plan/finish")
+def learning_plan_finish(
+    payload: PlanFinishRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Encerra a sessao do dia e dispara UMA reavaliacao da faixa.
+
+    O ESTADO E DO SERVIDOR: o request leva SO `{session_id}` — o
+    servidor decide `encerrada` (houve entrega) ou `abandonada` (nenhum
+    item executado). Um `status`/`outcome` enviado pelo cliente e
+    IGNORADO.
+
+    ATOMICO (regra 17): se a reavaliacao da faixa falhar, a sessao
+    CONTINUA ABERTA (`status` inalterado, `band_evaluated_at`
+    inalterado) e o `plan/finish` pode ser reexecutado.
+    """
+    user_id = int(current_user["id"])
+    return finish_session(user_id, int(payload.session_id), now=_relogio_do_servidor())
+
+
+# ---------------------------------------------------------------------------
+# (i) O ROLLOVER — a sessao de ontem
+# ---------------------------------------------------------------------------
+
+
+def _encerra_sessoes_stale(user_id: int, agora: datetime, agora_iso: str) -> list[dict]:
+    """Fecha as sessoes de plano ABERTAS de dias anteriores (rollover).
+
+    O fechamento e CONFIRMADO (COMMITADO) ANTES de qualquer validacao
+    do `plan_id` (todo 7 (i2)): se o `plan/start` rolar depois, o
+    encerramento e PRESERVADO (a janela consumida e irreversivel).
+
+    O status (`encerrada`/`abandonada`) e decidido pelo SERVIDOR
+    (houve entrega ou nao) — o mesmo `finish_session` do `plan/finish`.
+    """
+    dia_hoje = _dia_local(agora)
+    with db.get_connection() as conn:
+        linhas = conn.execute(
+            "SELECT id, user_id, status, plan_date, plan_id FROM learning_sessions"
+            " WHERE user_id = ? AND plan_id IS NOT NULL AND status = 'em_andamento'",
+            (int(user_id),),
+        ).fetchall()
+    encerradas = []
+    for linha in linhas:
+        plan_date = str(_valor(linha, "plan_date") or "")
+        if not plan_date or plan_date >= dia_hoje:
+            continue
+        encerradas.append(
+            finish_session(user_id, int(linha["id"]), now=agora)
+        )
+    return encerradas
+
+
+# ---------------------------------------------------------------------------
+# (i1b) O `plan/skip` — pula o item ATIVO
+# ---------------------------------------------------------------------------
+
+
+@router.post("/learning/plan/skip")
+def learning_plan_skip(
+    payload: PlanSkipRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Pula o item ATIVO do plano (exatamente 1 posicao).
+
+    - a sessao precisa ser uma sessao de plano do usuario em
+      `em_andamento` → senao **409 `reason='sessao_encerrada'`** (nada
+      gravado, cursor intacto);
+    - a `occurrence_id` precisa ser a do item ATIVO → senao **409
+      `reason='item_nao_ativo'`** (nada gravado, o cursor NAO avanca);
+    - o item ativo e marcado como `pulado` / `pulado_com_evidencia` /
+      `concluido` (conforme a evidencia do item) e o cursor avanca
+      EXATAMENTE 1 posicao, em transacao propria.
+
+    O `skip` NAO grava evidencia, NAO toca `learning_sessions.status` e
+    NAO dispara reavaliacao de faixa.
+    """
+    user_id = int(current_user["id"])
+    agora = _relogio_do_servidor()
+    agora_iso = agora.isoformat()
+    with _escrita() as conn:
+        sessao = conn.execute(
+            "SELECT id, user_id, status, unit_id, step_id, assignment_json,"
+            " plan_date, plan_id FROM learning_sessions"
+            " WHERE id = ? AND user_id = ? AND plan_id IS NOT NULL",
+            (int(payload.session_id), int(user_id)),
+        ).fetchone()
+        if sessao is None:
+            _nao_encontrado("sessao de plano inexistente para este usuario")
+        if str(sessao["status"] or "") != "em_andamento":
+            _conflito(
+                RAZAO_SESSAO_ENCERRADA,
+                "a sessao do plano ja foi encerrada",
+            )
+        assignment = db.assignment_do_plano(sessao)
+        itens = assignment.get("itens")
+        if not isinstance(itens, list) or not itens:
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+        indice = _indice_do_ativo(assignment)
+        if indice < 0 or indice >= len(itens):
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+        ativo = itens[indice]
+        if str(ativo.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
+            _conflito(
+                RAZAO_ITEM_NAO_ATIVO,
+                "esta occurrence nao e o item ativo do plano",
+            )
+        marcador = _marcador_do_skip(user_id, int(sessao["id"]), ativo)
+        novo = dict(ativo)
+        novo["status"] = marcador
+        itens[indice] = novo
+        assignment["itens"] = itens
+        assignment["cursor"] = indice + 1
+        corpo = json.dumps(assignment, ensure_ascii=False, sort_keys=True)
+        conn.execute(
+            "UPDATE learning_sessions SET assignment_json = ?, atualizado_em = ?"
+            " WHERE id = ? AND user_id = ?",
+            (corpo, agora_iso, int(sessao["id"]), int(user_id)),
+        )
+    return {
+        "session_id": int(payload.session_id),
+        "occurrence_id": str(payload.occurrence_id),
+        "status": marcador,
+        "cursor": indice + 1,
+    }
+
+
+def _marcador_do_skip(user_id: int, session_id: int, item: dict) -> str:
+    """O marcador do item pulado (conforme a evidencia ja gravada).
+
+    - `pulado`: o item NAO tem evidencia valida;
+    - `pulado_com_evidencia`: tem uma evidencia `verificada` ERRADA (o
+      aluno reparou ou nao — o `skip` nao apaga a evidencia);
+    - `concluido`: tem uma evidencia `verificada` VALIDA (o reparo
+      valido, `score >= 1.0`) — o passo nao pode aparecer como "nao
+      entregue".
+    """
+    occurrence = item.get("occurrence_id")
+    if not occurrence:
+        return MARCADOR_PULADO
+    with db.get_connection() as conn:
+        linhas = conn.execute(
+            "SELECT evidence_state, acertos, total, details_json"
+            " FROM attempts"
+            " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?"
+            " ORDER BY id ASC",
+            (int(user_id), int(session_id), str(occurrence)),
+        ).fetchall()
+    tem_erro = False
+    for linha in linhas:
+        if str(_valor(linha, "evidence_state") or "") != "verificada":
+            continue
+        if _score_da_linha(linha) >= 1.0:
+            return MARCADOR_CONCLUIDO
+        tem_erro = True
+    return MARCADOR_PULADO_COM_EVIDENCIA if tem_erro else MARCADOR_PULADO
+
+
+# ---------------------------------------------------------------------------
+# Transacao de escrita (o lock ANTES de qualquer leitura de guarda)
+# ---------------------------------------------------------------------------
+
+
+@contextmanager
+def _escrita(conn=None):
+    """Transacao de escrita UNICA (o mesmo contrato de `app/scoring.py`).
+
+    Com `conn` do chamador: usa a transacao dele e NAO faz commit.
+    Sem `conn`: abre a propria com `BEGIN IMMEDIATE` (o lock de
+    escrita e adquirido ANTES de qualquer leitura de guarda) e faz
+    COMMIT no fim (ROLLBACK em erro).
+    """
+    if conn is not None:
+        yield conn
+        return
+    c = db.get_connection()
+    c.isolation_level = None
+    try:
+        c.execute("BEGIN IMMEDIATE")
+        yield c
+        c.execute("COMMIT")
+    except Exception:
+        try:
+            c.execute("ROLLBACK")
+        except sqlite3.Error:
+            pass
+        raise
+    finally:
+        c.close()
