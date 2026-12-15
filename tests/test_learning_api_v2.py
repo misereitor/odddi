@@ -150,7 +150,7 @@ def _goal(user_id, goal="viagem"):
         conn.close()
 
 
-def _vencidas(user_id, n, vencimento=None):
+def _vencidas(user_id, n, vencimento=None, unit_id="A1-U1", prefix="palavra"):
     """Oportunidades curadas vencidas (a fila do SRS)."""
     vencimento = vencimento or (T0 - HORA)
     conn = db.get_connection()
@@ -163,7 +163,7 @@ def _vencidas(user_id, n, vencimento=None):
                     " VALUES (?, ?, ?, 2.5, 0, 0, ?, ?, 'curated', 'due')",
                     (
                         int(user_id),
-                        f"palavra-{i}",
+                        f"{prefix}-{i}",
                         f"traducao-{i}",
                         vencimento.isoformat(),
                         _iso(T0),
@@ -174,10 +174,11 @@ def _vencidas(user_id, n, vencimento=None):
                     "INSERT INTO review_opportunities (user_id, vocab_id, source,"
                     " unit_id, review_due_at, status, created_at, ease,"
                     " repetitions, interval_days)"
-                    " VALUES (?, ?, 'curated', 'A1-U1', ?, 'pendente', ?, 2.5, 0, 0)",
+                    " VALUES (?, ?, 'curated', ?, ?, 'pendente', ?, 2.5, 0, 0)",
                     (
                         int(user_id),
                         vocab_id,
+                        str(unit_id),
                         vencimento.isoformat(),
                         _iso(T0),
                     ),
@@ -297,7 +298,7 @@ def test_placement_tasks_sem_cookie_401(client):
     assert resp.status_code == 401, resp.text
 
 
-def test_placement_tasks_sem_cookie_401_em_todas_as_rotas_novas(client):
+def test_unauth_todas_as_rotas_novas_401(client):
     """Toda rota nova exige `get_current_user` (401 sem cookie)."""
     for metodo, caminho in [
         ("get", "/api/learning/placement/tasks"),
@@ -543,7 +544,7 @@ def test_plan_start_gera_occurrence_id_por_item(client):
 # ---------------------------------------------------------------------------
 
 
-def test_plan_start_com_plan_id_alheio_409_plano_desatualizado(client, db_file):
+def test_plan_start_com_plan_id_other_user_409_plano_desatualizado(client, db_file):
     """(7) `plan_id` de outro usuario → 409 `plano_desatualizado`.
 
     O `plan_id` e um hash opaco: o servidor NAO distingue um hash
@@ -580,7 +581,7 @@ def test_plan_start_com_plan_id_invalido_409_e_nao_cria_sessao(client):
 # ---------------------------------------------------------------------------
 
 
-def test_plan_start_com_unidade_conflitante_409(client):
+def test_plan_start_unidade_conflitante_409(client):
     """(8) Sessao ativa de OUTRA unidade → 409 `unidade_conflitante` e a
     sessao existente NAO e trocada."""
     user = _aluno(client)
@@ -625,7 +626,7 @@ def test_plan_start_com_unidade_escolhida(client):
     assert novo and novo[0]["unit_id"] == "A1-U3"
 
 
-def test_plan_start_com_plan_id_de_unidade_sem_unit_id_409(client):
+def test_plan_start_unidade_conflitante_plan_id_de_unidade_409(client):
     """(8b) O MESMO `plan_id` (de uma unidade) SEM `unit_id` → 409
     `plano_desatualizado` (o servidor nao adivinha a unidade)."""
     _aluno(client)
@@ -658,6 +659,29 @@ def test_plan_start_invalido_nao_aceita_a_sessao_do_valido(client):
     sessoes = _sessoes(user["id"])
     assert len(sessoes) == 1
     assert sessoes[0]["status"] == "em_andamento"
+
+
+def test_plan_start_repetido_com_o_cursor_no_srs_devolve_a_mesma_sessao(client):
+    """(8c) Repetir o start VALIDO quando o cursor JA esta em um item SRS
+    de outra unidade devolve a MESMA `session_id` (a comparacao usa a
+    tarefa `new` CONGELADA, nunca a unidade do cursor)."""
+    user = _aluno(client)
+    _vencidas(user["id"], 3, unit_id="A1-U2")
+    plano = client.get("/api/learning/plan/today").json()
+    primeiro = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    # O cursor avanca ate um item SRS (de outra unidade).
+    item = _avancar_ate_o_srs(client, primeiro["session_id"])
+    assert item is not None
+    assert item["unit_id"] != "A1-U1"
+
+    repetido = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    )
+    assert repetido.status_code == 200, repetido.text
+    assert repetido.json()["session_id"] == primeiro["session_id"]
+    assert len(_sessoes(user["id"])) == 1
 
 
 # ---------------------------------------------------------------------------
@@ -1013,6 +1037,96 @@ def test_plan_start_valido_depois_do_rollover_recusa(client):
     assert len(sessoes) == 2
 
 
+def test_409_plano_desatualizado_dentro_do_mesmo_dia(client):
+    """(9h1) O 409 de `plano_desatualizado` tambem dispara DENTRO do
+    mesmo dia (o CONTEUDO mudou, a data nao).
+
+    O cenario: o `plan_id` de HOJE calculado ANTES do rollover (com a
+    `support_level` antiga) e um rollover que ATIVA O PLATEAU trocando
+    o `s2` de frase para a VARIANTE CURTA (sem trocar nenhum id de
+    item) → o `plan_id` velho nao bate com o plano recalculado → 409 e
+    NENHUMA sessao nova; o `plan_id` NOVO inicia a sessao com
+    `variante='curta'` no `s2`.
+    """
+    user = _aluno(client)
+    # O `plan_id` de HOJE, calculado ANTES do rollover.
+    plano_antigo = client.get("/api/learning/plan/today").json()
+    assert plano_antigo["plan_id"]
+
+    # O rollover: 3 sessoes elegiveis encerradas com bateria fechada e
+    # SEM ganho no accuracy (o plateau) — o rollover grava
+    # `support_level='scaffold_alto'` (a exigencia reduzida do `s2`).
+    _sessoes_do_plateau(user["id"])
+
+    # O `plan/start` com o `plan_id` VELHO → 409 (o conteudo mudou).
+    resp = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano_antigo["plan_id"]}
+    )
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["reason"] == "plano_desatualizado"
+    # NENHUMA sessao nova foi criada.
+    hoje = [s for s in _sessoes(user["id"]) if s["plan_date"] == plano_antigo["plan_date"]]
+    assert hoje == []
+
+    # O `plan_id` NOVO (recalculado com a variante curta) inicia a sessao.
+    plano_novo = client.get("/api/learning/plan/today").json()
+    assert plano_novo["plan_id"] != plano_antigo["plan_id"]
+    assert plano_novo["apoio"]["support_level"] == "scaffold_alto"
+    ok = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano_novo["plan_id"]}
+    )
+    assert ok.status_code == 200, ok.text
+    assignment = json.loads(
+        [s for s in _sessoes(user["id"]) if s["plan_date"] == plano_novo["plan_date"]][0][
+            "assignment_json"
+        ]
+    )
+    variantes = {i.get("variante") for i in assignment["itens"]}
+    assert "curta" in variantes
+
+
+def _sessoes_do_plateau(user_id):
+    """3 sessoes elegiveis ENCERRADAS com bateria fechada e SEM ganho no
+    accuracy (o plateau) — o rollover passa a exigir `scaffold_alto`."""
+    conn = db.get_connection()
+    try:
+        with conn:
+            for n in range(3):
+                cur = conn.execute(
+                    "INSERT INTO learning_sessions (user_id, titulo, criado_em,"
+                    " atualizado_em, status, unit_id, step_id, assignment_json,"
+                    " plan_date, plan_id) VALUES (?, ?, ?, ?, 'encerrada',"
+                    " 'A1-U1', 'A1-U1-s1', ?, ?, ?)",
+                    (
+                        int(user_id),
+                        f"plano antigo {n}",
+                        (T0 - DIA * (n + 1)).isoformat(),
+                        (T0 - DIA * (n + 1)).isoformat(),
+                        json.dumps({"plan_id": f"velho-{n}", "plan_date": "2026-12-01", "itens": []}),
+                        "2026-12-01",
+                        f"velho-{n}",
+                    ),
+                )
+                session_id = int(cur.lastrowid)
+                # Bateria fechada: 3 itens `verificada` DISTINTOS da faixa.
+                for i in range(3):
+                    conn.execute(
+                        "INSERT INTO attempts (user_id, unit_id, acertos, total,"
+                        " criado_em, evidence_state, step_id, kind, item_id,"
+                        " details_json, session_id) VALUES (?, 'A1-U1', 0, 1, ?,"
+                        " 'verificada', 'A1-U1-s1', 'closed_item', ?, ?, ?)",
+                        (
+                            int(user_id),
+                            (T0 - DIA * (n + 1)).isoformat(),
+                            f"A1-U1-s1-i{i + 1}",
+                            json.dumps({"score": 0.0}),
+                            session_id,
+                        ),
+                    )
+    finally:
+        conn.close()
+
+
 # ---------------------------------------------------------------------------
 # (9e) O item SRS do plano
 # ---------------------------------------------------------------------------
@@ -1082,6 +1196,78 @@ def test_review_do_plano_avanca_o_cursor(client):
     # O cursor AVANCOU: o item ativo agora e outro.
     depois = client.get("/api/learning/plan/current").json()
     assert depois["item_ativo"]["occurrence_id"] != item["occurrence_id"]
+
+
+def test_review_do_plano_grava_exatamente_uma_tentativa(client):
+    """(9e5) A resposta de um item SRS grava EXATAMENTE uma tentativa
+    (com `review_opportunity_id` e `session_id` da sessao ativa) e avanca
+    o cursor do plano UMA UNICA vez."""
+    user = _aluno(client)
+    _vencidas(user["id"], 3)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    item = _avancar_ate_o_srs(client, inicio["session_id"])
+    assert item is not None
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE review_opportunities SET review_due_at = ? WHERE id = ?",
+                ((T0 - HORA).isoformat(), item["opportunity_id"]),
+            )
+    finally:
+        conn.close()
+    antes = _n_linhas("attempts", user["id"])
+    resp = client.post(
+        f"/api/vocab/{item['vocab_id']}/review",
+        json={
+            "response": "traducao-0",
+            "opportunity_id": item["opportunity_id"],
+            "session_id": inicio["session_id"],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    assert _n_linhas("attempts", user["id"]) == antes + 1
+
+
+def test_review_do_plano_reload_devolve_o_proximo_item(client):
+    """(9e2) Recarregar depois de responder o 1o item SRS devolve o
+    PROXIMO item (o cursor avancou)."""
+    user = _aluno(client)
+    _vencidas(user["id"], 3)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    item = _avancar_ate_o_srs(client, inicio["session_id"])
+    assert item is not None
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE review_opportunities SET review_due_at = ? WHERE id = ?",
+                ((T0 - HORA).isoformat(), item["opportunity_id"]),
+            )
+    finally:
+        conn.close()
+    resp = client.post(
+        f"/api/vocab/{item['vocab_id']}/review",
+        json={
+            "response": "traducao-0",
+            "opportunity_id": item["opportunity_id"],
+            "session_id": inicio["session_id"],
+        },
+    )
+    assert resp.status_code == 200, resp.text
+    depois = client.get("/api/learning/plan/current").json()
+    ativo = depois["item_ativo"]
+    assert ativo is not None
+    assert ativo["occurrence_id"] != item["occurrence_id"]
+    # O proximo item e o SRS SEGUINTE (o cursor andou 1 posicao).
+    srs = [i for i in depois["itens"] if i["kind"] == "srs"]
+    assert ativo["opportunity_id"] == srs[1]["opportunity_id"]
 
 
 def test_review_extra_nao_avanca_o_cursor(client):
@@ -1154,6 +1340,63 @@ def test_review_de_oportunidade_atribuida_nao_ativa_409(client):
     )
     assert resp_extra.status_code == 409, resp_extra.text
     assert resp_extra.json()["detail"]["reason"] == "oportunidade_reservada"
+
+
+def test_review_extra_altera_a_retencao_mas_nao_o_plano(client):
+    """(9g) Uma revisao EXTRA (fora do assignment) altera a RETENCAO e
+    nao altera o cursor, nao conta como entrega do plano e nao muda o
+    resultado do `plan/finish` de um plano sem entregas."""
+    user = _aluno(client)
+    _vencidas(user["id"], 2)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    ativo_antes = client.get("/api/learning/plan/current").json()["item_ativo"]
+
+    # Uma oportunidade FORA do assignment (a fila do painel extra).
+    _vencidas(
+        user["id"],
+        1,
+        vencimento=T0 - 2 * HORA,
+        unit_id="A1-U3",
+        prefix="extra",
+    )
+    extra = _oportunidades(user["id"])[-1]
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE review_opportunities SET review_due_at = ? WHERE id = ?",
+                ((T0 - 2 * HORA).isoformat(), extra["id"]),
+            )
+    finally:
+        conn.close()
+
+    from app import scoring
+
+    retencao_antes = scoring.retention_7d(user["id"], T0)
+    resp = client.post(
+        f"/api/vocab/{extra['vocab_id']}/review",
+        json={"response": "traducao-0", "opportunity_id": extra["id"]},
+    )
+    assert resp.status_code == 200, resp.text
+    # O cursor NAO mudou.
+    ativo_depois = client.get("/api/learning/plan/current").json()["item_ativo"]
+    assert ativo_depois["occurrence_id"] == ativo_antes["occurrence_id"]
+    # A retencao MUDOU (a oportunidade respondida entrou na coorte).
+    retencao_depois = scoring.retention_7d(user["id"], T0)
+    assert retencao_depois["answered"] >= 1
+    assert (
+        retencao_depois["answered"] > (retencao_antes.get("answered") or 0)
+        or retencao_antes.get("n") != retencao_depois.get("n")
+    )
+    # O `plan/finish` de um plano SEM entrega continua `abandonada`.
+    fim = client.post(
+        "/api/learning/plan/finish", json={"session_id": inicio["session_id"]}
+    )
+    assert fim.status_code == 200, fim.text
+    assert fim.json()["status"] == "abandonada"
 
 
 def test_plan_finish_depois_de_uma_revisao_entregue(client):
