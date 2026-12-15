@@ -1906,3 +1906,130 @@ HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
   containers do smoke = 0 | volumes do smoke = 0 | redes do smoke = 0
   projeto padrao intocado (app.db com o mesmo sha256/mtime/tamanho; volumes com o
   mesmo CreatedAt; `docker images --digests` identico)
+
+================================================================================
+21. PROVAS DEFINITIVAS DA RODADA 3 (executadas sobre o HEAD final)
+================================================================================
+
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
+
+--- 1) OS TRES MODOS ---
+
+  $ bash scripts/smoke_e2e.sh --preflight-only
+    exit=10
+    [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit
+        `4aadad754ca69c8279f03766e7f2918b2445f1c2`; esta onda não tem gate de build)
+
+  $ bash scripts/smoke_e2e.sh --all-variants
+    exit=0
+    CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+      total            = 13
+      contrariantes    = 11  (todas tem de ser RECUSADAS)
+      positivas        = 2  (todas tem de ser ACEITAS)
+      recusadas        = 11  (so as contrariantes)
+      aceitas          = 2  (as positivas)
+      positivas_quebradas = 0  (tem de ser 0)
+    [smoke] OK: as 11 contra-variantes foram RECUSADAS e as 2 positivas foram ACEITAS
+
+  $ bash scripts/smoke_e2e.sh --check-consistency
+    exit=0
+    [check] OK: hash unico do desfecho, consistente entre evidencia e nota
+
+--- 2) D1: O CHECKER DETECTA O HASH FALSO (3/3) ---
+
+  PROBE p1-nota-headline-quebrado (nota-headline em .omo/notepads/task21.md) exit=1
+      PROBE p1-nota-headline-quebrado: DETECTOU (exit=1) — o checker tem forca de prova
+  PROBE p2-evidencia-headline-quebrado (evidencia-headline em <arquivo-de-evidencia>) exit=1
+      PROBE p2-evidencia-headline-quebrado: DETECTOU (exit=1)
+  PROBE p3-evidencia-declaracao (evidencia-declaracao em <arquivo-de-evidencia>) exit=1
+      PROBE p3-evidencia-declaracao: DETECTOU (exit=1)
+  D1PROBE: OK — todas as 3 injecoes de hash falso foram DETECTADAS
+
+  As tres injecoes sao: (p1) o hash falso no motivo do SKIPPED da NOTA
+  (quebrado em 2 linhas — o caso que o checker da rodada 2 nao via);
+  (p2) o hash falso no motivo do SKIPPED da EVIDENCIA; (p3) o hash falso
+  na DECLARACAO `HASH UNICO DO DESFECHO` da evidencia. Todas as tres sao
+  detectadas (exit 1).
+
+  As duas correcoes de raiz que faltavam na rodada 2:
+    (i)  o motivo do SKIPPED e lido com as quebras de linha NORMALIZADAS
+         (`tr '\n' ' '`), e TODAS as ocorrencias do arquivo sao varridas
+         (nota E evidencia);
+    (ii) a JANELA do marcador SUPERSEDED nao pode atravessar o motivo
+         seguinte (ela terminava no proximo "SKIPPED") e o marcador vale
+         **na propria ocorrencia** — um hash falso injetado num motivo
+         VIGENTE e sempre detectado.
+
+--- 3) D2: O CONTADOR DISTINGUE "ACEITA" DE "RECUSADA" ---
+
+  No estado real: `aceitas = 2` (as duas POSITIVAS), `recusadas = 11`,
+  `positivas_quebradas = 0`, exit 0.
+
+  MUTACAO (a inversao antes do `--raw` reintroduzida, em copia em /tmp):
+    aceitas          = 1
+    positivas_quebradas = 1  (tem de ser 0)
+    [smoke] FALHA: 1 positiva(s) foram recusadas pelo gate de CONFIG
+    D2MUT_EXIT=1
+    D2MUT: OK — o contador ERROU (exit=1) com a inversao reintroduzida: o gate do D2 tem
+        forca de prova
+
+--- 4) D3: `compose.yaml` sujo => O GATE RECUSA ---
+
+  CONTROLE c16-compose-yaml-dirty: MORDE (exit=10)
+      | arvore versionada (HEAD) vs disco: compose.yaml
+      | [smoke] DESFECHO: SKIPPED (arvore versionada suja (conteudo em disco difere do
+          commitado em HEAD): compose.yaml; o smoke exige o codigo commitado)
+
+--- 5) CONTROLES NEGATIVOS: 17/17 MORDEM ---
+
+  CONTROLES QUE MORDERAM = 17
+  CONTROLES QUE NAO MORDERAM = 0
+
+--- 6) HARNESS LOCAL DO `http_flow.py`: 14/14 ETAPAS ---
+
+  [qa] app local em http://127.0.0.1:3100
+  ETAPA GET /health -> 200 | register -> 201 | login -> 200 | onboarding -> 200
+  ETAPA placement/tasks -> 200 | placement -> 200 | plan/today -> 200 (itens=1)
+  ETAPA plan/start -> 200 | plan/current -> 200 | attempts/v2 -> 200
+  ETAPA units/A1-U1 -> 200 | level/insights -> 200 | chat -> 200
+  ETAPA GET /api/sessions -> 200 | SESSOES_ANTES=2
+  OK: todas as etapas HTTP bateram com o codigo esperado
+  [qa] http_flow.py exit=0
+
+--- 7) OS DEMAIS CONTROLES ---
+
+  audit_prod.sh --read-only   => exit 0 (ZERO operacao de Compose)
+  grep de segredo (briefing)  => 0 ocorrencias
+  gate de disco (bytes exatos)= RECUSA 26.843.545.599 / ACEITA 26.843.545.600
+  containers do smoke = 0 | volumes do smoke = 0 | redes do smoke = 0
+  projeto padrao intocado (app.db com o mesmo sha256/mtime/tamanho; volumes com o
+  mesmo CreatedAt; `docker images --digests` identico)
+
+================================================================================
+22. FECHAMENTO DA RODADA 3
+================================================================================
+
+| Defeito | Rodada 2 | Rodada 3 | Prova |
+|---|---|---|---|
+| D1 | ABERTO | **FECHADO** | 3/3 hash falsos DETECTADOS; checker passa no estado real |
+| D2 | ABERTO (piorou) | **FECHADO** | `aceitas = 2`; a inversao reintroduzida faz o contador ERRAR |
+| D3 | INFO | **FECHADO** | `compose.yaml` sujo ⇒ exit 10 |
+| D6 | ABERTO (inoperante) | **FECHADO** | harness local: 14/14 etapas, exit 0 |
+| D6b | ABERTO | **FECHADO** | `prompt_origem=app.tutor.build_system_prompt`, num_ctx=8192 |
+| D7 | ABERTO | **FECHADO** | secao 16 (APPEND; historico preservado) |
+| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+
+O desfecho **CONTINUA SKIPPED** e **nao mudou**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `4aadad754ca69c8279f03766e7f2918b2445f1c2`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado como LLM da app. O projeto padrao intocado.
+
+Continua NAO VERIFICADO (honesto):
+- **Voz continua em aparelho Android: nao verificado — requer aparelho real.**
+- O smoke **nao valida voz** (STT/TTS nao exercitados).
+- O roteiro `--run` **nao foi executado**; a parte que depende do Compose
+  (o `up`, a telemetria dentro da rede interna, o 502 com o `llm` parado e
+  o teardown) **nao foi exercitada**.
