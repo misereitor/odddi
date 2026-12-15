@@ -940,3 +940,199 @@ integracao do root ja tinha um CONFLITO EM ABERTO em `tests/test_frontend.py`
 conflito no arquivo). Isso e' do merge do todo 16, NAO deste reparo: o
 merge deste reparo foi verificado em worktrees SEPARADOS (a) e (b), onde o
 resultado e 0 conflitos.
+
+================================================================================
+REPARO DO D8 (MENOR) — LACUNA DE COBERTURA DO AUTO-RELATO — 2026-12-15
+================================================================================
+Worktree : /opt/odddi-wt/w3-todo14
+Branch   : feature/w3-todo14
+Base     : 2d0932c (fix(ui): feedback do srs permanece visivel depois da submissao)
+Relatorio do verificador: /tmp/verify-todo14c-relatorio.md (secao do D8)
+
+--------------------------------------------------------------------------------
+O QUE ERA O D8
+--------------------------------------------------------------------------------
+O verificador `ses_d84f98fd7ffez43gQZndpYEPa4` mediu que uma mutacao que
+zera o `srsFeedback` **DEPOIS** da renderizacao no caminho do
+**auto-relato** faz o aviso "Nota registrada (auto-relato: nao vira
+evidencia verificada)." sumir na render seguinte — e **NAO MORDE**: os
+testes existentes mediam o `#srs-feedback` **imediatamente** depois da
+submissao (quando o texto ainda esta no estado do modulo), e a checagem
+de SOBREVIVENCIA a uma re-renderizacao so existia no caminho do
+**autoteste** (`trocarModoSrs` logo depois do acerto).
+
+O codigo ENTREGUE ja' estava CORRETO (o reparo do D5 grava o `srsFeedback`
+nos DOIS canais). O defeito era de **COBERTURA**: um caminho de regressao
+passaria. => O reparo e' **SOMENTE DE TESTE**: `app/static/app.js` NAO foi
+tocado (verificado: `git diff --stat` nao lista `app/static/app.js`).
+
+--------------------------------------------------------------------------------
+1) A MUTACAO M7 (o caminho de regressao que passava) — COPIA TEMPORARIA
+--------------------------------------------------------------------------------
+$ git worktree add --detach /tmp/todo14-d8-mut HEAD
+$ # em /tmp/todo14-d8-mut/app/static/app.js, dentro de `avaliarSrs()`:
+$ #   srsIndice += 1;
+$ #   renderSrsAtual();
+$ # + srsFeedback = "";        <-- o estado do modulo e' zerado AQUI
+$ #   await carregarProgresso();
+$ node --check app/static/app.js
+EXIT=0
+$ grep -n 'srsFeedback = "";' app/static/app.js
+3878:var srsFeedback = "";
+4027:    srsFeedback = "";      (carregarSrs — nova carga = painel novo)
+4097:    srsFeedback = "";      <-- A MUTACAO
+
+(a) A LACUNA ERA REAL: os testes DE HEAD (2d0932c) + a mutacao M7 => VERDE
+$ cd /tmp/todo14-d8-mut && git checkout tests/test_frontend.py
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+39 passed, 42 deselected in 8.49s
+=> A MUTACAO M7 E' INVISIVEL PARA A COBERTURA DE HEAD (0 failed).
+   (Reproduz exatamente o M7 do verificador: "0 failed *** NAO MORDE ***")
+
+(b) COM A COBERTURA NOVA: a mutacao M7 MORDE
+$ cd /tmp/todo14-d8-mut && cp /opt/odddi-wt/w3-todo14/tests/test_frontend.py tests/test_frontend.py
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+E       AssertionError: AssertionError [ERR_ASSERTION]: (10) o aviso do auto-relato tem que SOBREVIVER a re-renderizacao do card (fila de 12 itens): ""
+E            at /tmp/tmpi_25h48i/harness_relato.js:152:10
+E       AssertionError: AssertionError [ERR_ASSERTION]: (10) o aviso do auto-relato tem que SOBREVIVER a re-renderizacao do card (fila de 2 itens): ""
+E            at /tmp/tmpmkcn3mxi/harness_relato.js:152:10
+FAILED tests/test_frontend.py::test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response
+FAILED tests/test_frontend.py::test_todo14_steps_srs_feedback_permanece_visivel_na_fila_real
+FAILED tests/test_frontend.py::test_todo14_steps_srs_feedback_permanece_visivel_com_2_itens
+FAILED tests/test_frontend.py::test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao[12]
+FAILED tests/test_frontend.py::test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao[2]
+5 failed, 37 passed, 42 deselected in 8.79s
+
+(c) SO O TESTE NOVO DO AUTO-RELATO:
+$ python3 -m pytest -q tests/test_frontend.py -k "auto_relato_sobrevive"
+FAILED tests/test_frontend.py::test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao[12]
+FAILED tests/test_frontend.py::test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao[2]
+2 failed, 1 passed, 81 deselected in 0.46s
+   (o caso de 1 item PASSA: com a fila acabada o card some e o aviso
+    continua no DOM — e' a mascara do D5, nao uma falha)
+
+=> A MUTACAO E' DETECTAVEL, E O TESTE EXISTENTE DO AUTOTESTE TAMBEM
+   CONTINUA FALHANDO (5 failed) — a mutacao nao "desviou" de nada.
+
+A worktree temporaria foi removida no fim (o branch NUNCA teve codigo
+mutado).
+
+--------------------------------------------------------------------------------
+2) O QUE MUDOU (escopo EXATO: 2 arquivos, so ADICOES)
+--------------------------------------------------------------------------------
+`tests/test_frontend.py` (+275 linhas, 0 removidas):
+
+(a) HARNESS NOVO `_T14_HARNESS_RELATO_JS` (node/vm, fila REAL parametrizada
+    N = 12 / 2 / 1) — mede SO o caminho do AUTO-RELATO:
+      * o request leva SO `{grade}` (nunca `response`);
+      * o aviso ("Nota registrada (auto-relato: nao vira evidência
+        verificada).") esta VISIVEL depois da submissao;
+      * o aviso NUNCA e' o feedback do autoteste ("Acertou" /
+        "Não é essa a tradução");
+      * o aviso **SOBREVIVE a uma re-renderizacao** (trocar de modo duas
+        vezes) — a MESMA mecanica da checagem que o autoteste ja tinha;
+      * o aviso continua sendo o aviso do auto-relato depois da
+        re-renderizacao.
+    => `test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao`
+       parametrizado em [12, 2, 1] (3 testes).
+
+(b) HARNESS PRINCIPAL `_T14_HARNESS_JS` (o do painel SRS): o caminho do
+    auto-relato ganhou a MESMA checagem de sobrevivencia
+    (`trocarModoSrs("autoteste")` + `trocarModoSrs("auto-relato")` +
+    assert do texto) e o controle de "os canais nao se misturam".
+
+(c) HARNESS PARAMETRIZADO `_T14_HARNESS_FEEDBACK_JS` (fila real de 12):
+    o caminho do auto-relato ganhou a checagem de sobrevivencia (o
+    autoteste tambem ganhou uma explicita) + os controles de separacao
+    dos dois canais.
+
+`app/static/app.js` — **NAO TOCADO** (o comportamento ja' estava
+correto; `git diff --stat` mostra so `tests/test_frontend.py` e
+`qa_task14.py`).
+
+`.omo/evidence/plano-estudo-real/qa_task14.py` (+42 linhas, 0 removidas):
+6 checagens novas no Chromium real (a sobrevivencia do auto-relato e a
+separacao dos dois canais, nos dois sentidos).
+
+DIFF (0 linhas removidas em tudo):
+$ git diff --stat
+ .omo/evidence/plano-estudo-real/qa_task14.py |  42 ++++
+ tests/test_frontend.py                       | 275 +++++++++++++++++++++++++++
+ 2 files changed, 317 insertions(+)
+
+AST-diff `2d0932c -> (este commit)`:
+  asserts (python)  : 278 -> 280     (0 removido)
+  funcoes (python)  : 93 -> 95       (0 removida)
+  asserts do harness `_T14_HARNESS_JS`          : 29 -> 34
+  asserts do harness `_T14_HARNESS_FEEDBACK_JS` : 9 -> 17
+  asserts do harness `_T14_HARNESS_RELATO_JS`   : -  -> 11
+=> NENHUM assert foi apagado ou enfraquecido; tudo e' ADICAO.
+
+--------------------------------------------------------------------------------
+3) NUMEROS
+--------------------------------------------------------------------------------
+$ node --check app/static/app.js
+EXIT=0
+
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+42 passed, 42 deselected in 8.81s        (baseline: 39 passed — +3 novos)
+
+$ python3 -m pytest -q
+861 passed in 220.09s (0:03:40)          (baseline: 858 passed — +3 novos)
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task14.py
+=== QA todo 14: 51/51 ok ===             (baseline: 45/45 — +6 checagens)
+
+--------------------------------------------------------------------------------
+4) MEDICAO NO CHROMIUM REAL (QA Playwright + backend real + fila real)
+--------------------------------------------------------------------------------
+O QA roda o backend REAL (uvicorn, porta efemera), DB TEMPORARIO e o mock
+LLM (`tests/mock_llm_server.py`) — o Ollama de producao NUNCA e' chamado.
+Nenhuma porta de producao (3000/443/80/8000) e' tocada.
+
+Fila real da sessao: 13 itens (12 curadas da unidade A1-U1 + 1 do LLM).
+
+PASS :: QA (9) o feedback do acerto esta VISIVEL depois da submissao :: feedback='Acertou! A evidência verificada foi gravada.'
+PASS :: QA (9) o item avancou para a proxima palavra :: Palavra 2 de 13
+PASS :: QA (9) o feedback do acerto SOBREVIVE a re-renderizacao :: feedback='Acertou! A evidência verificada foi gravada.'
+PASS :: QA (9) o feedback do autoteste NAO e' o aviso do auto-relato :: Acertou! A evidência verificada foi gravada.
+PASS :: QA (8) o auto-relato mostra a traducao :: good morning / bom dia / Palavra 1 de 12
+PASS :: QA (8) o auto-relato mandou SO {grade} (sem response) :: {'grade': 4}
+PASS :: QA (10) o feedback do auto-relato esta VISIVEL :: feedback='Nota registrada (auto-relato: não vira evidência verificada).'
+PASS :: QA (10) o auto-relato avancou para a proxima palavra :: Palavra 2 de 12
+PASS :: QA (10) o aviso do auto-relato SOBREVIVE a re-renderizacao :: feedback='Nota registrada (auto-relato: não vira evidência verificada).'
+PASS :: QA (10) o aviso do auto-relato continua dizendo que nao vira evidencia :: Nota registrada (auto-relato: não vira evidência verificada).
+PASS :: QA (10) o aviso do auto-relato NAO e' o feedback do autoteste :: Nota registrada (auto-relato: não vira evidência verificada).
+=== QA todo 14: 51/51 ok ===
+
+O MESMO QA contra o app.js COM a MUTACAO M7 (copia temporaria):
+FALHA :: QA (10) o aviso do auto-relato SOBREVIVE a re-renderizacao :: feedback=''
+FALHA :: QA (10) o aviso do auto-relato continua dizendo que nao vira evidencia
+=== QA todo 14: 49/51 ok ===
+=> O QA tambem MORDE a mutacao M7.
+
+MEDICAO DO `#srs-feedback` NO AUTO-RELATO (fila de 12+ itens), no DOM real:
+  apos a submissao (grade=4)   : "Nota registrada (auto-relato: não vira evidência verificada)."  VISIVEL
+  apos trocar de modo 2x (re-render do card):
+                               : "Nota registrada (auto-relato: não vira evidência verificada)."  VISIVEL
+  o texto do autoteste ("Acertou! A evidência verificada foi gravada.")
+  NUNCA aparece no caminho do auto-relato, e o aviso do auto-relato
+  NUNCA aparece no caminho do autoteste (asserts nos 2 sentidos).
+
+--------------------------------------------------------------------------------
+5) O QUE FICOU DE FORA
+--------------------------------------------------------------------------------
+* `app/static/app.js` NAO foi tocado: o comportamento ja' estava correto
+  (o `srsFeedback` e' gravado nos DOIS canais e preservado na
+  re-renderizacao). O D8 era uma LACUNA DE COBERTURA, e o reparo e'
+  somente de teste.
+* O `D7` (o reparo do D5 nao mergeado na integracao) NAO e' escopo
+  desta tarefa: a integracao ja' esta' em `8fe5b72` (o root mergeou).
+* O `D9` (INFO: `#btn-virar-carta` removido pelo todo 14) e' um item
+  separado do relatorio do verificador e NAO foi tocado aqui.
+* O `D10` (INFO: `session_id` no item da fila SRS) — julgado inofensivo
+  pelo verificador e NAO foi tocado.
+* Nenhum `app/*.py`, `app/curriculum.json`, `app/static/*.html`,
+  `app/static/style.css`, `scripts/`, `docs/`, `compose.yaml`, `Dockerfile`,
+  `requirements.txt` ou `.env` foi tocado. Plano, checkbox e
+  `.omo/ulw-execute/` NAO foram tocados.
