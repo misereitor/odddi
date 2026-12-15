@@ -1100,13 +1100,38 @@ def test_home_cta_um_unico_cta_e_sem_os_dois_ramos_antigos():
 
 
 def test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova():
-    """O CTA consome as APIs EXISTENTES (nenhuma rota nova no backend)."""
+    """O CTA da home consome SO as APIs EXISTENTES (nenhuma rota nova).
+
+    O proxy antigo ("`plan/finish` ausente do `app.js` INTEIRO") ficou
+    obsoleto com o todo 14: o "Encerrar sessao" do `/plano` usa a rota
+    LEGADA `POST /api/learning/plan/finish` (todo 7) — e o CTA da home
+    nao tem nada com ela. O escopo do assert e agora o BLOCO do CTA da
+    home: as rotas que ele consome sao EXATAMENTE as tres do plano
+    (`today`, `current`, `start`) e todas EXISTEM no backend (nenhuma
+    rota nova).
+    """
+    from app import learning as _learning
+
     js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
-    assert '"/api/learning/plan/today"' in js
-    assert '"/api/learning/plan/current"' in js
-    assert '"/api/learning/plan/start"' in js
-    assert '"/api/learning/plan/finish"' not in js
-    assert '"/api/learning/plan/skip"' not in js
+    # O BLOCO do CTA da home (o codigo do todo 13 no `app.js`).
+    assert "/* ---------------- home: o CTA do plano de hoje (Todo 13) ----------------" in js
+    inicio = js.index("/* ---------------- home: o CTA do plano de hoje (Todo 13) ----------------")
+    fim = js.index("/* ---------------- inicio (home, R2) ----------------", inicio)
+    bloco = js[inicio:fim]
+    # As rotas que o CTA consome: EXATAMENTE as tres do plano.
+    rotas = set(re.findall(r'"(/api/[^"]*)"', bloco))
+    assert rotas == {
+        "/api/learning/plan/today",
+        "/api/learning/plan/current",
+        "/api/learning/plan/start",
+    }, rotas
+    # O CTA NAO pula o item nem fecha a sessao (essas ficam no `/plano`).
+    assert "/api/learning/plan/skip" not in rotas
+    assert "/api/learning/plan/finish" not in rotas
+    # "NENHUMA rota nova no backend": cada rota do CTA EXISTE no router.
+    do_backend = {r.path for r in _learning.router.routes if hasattr(r, "path")}
+    for rota in sorted(rotas):
+        assert rota in do_backend, rota
 
 
 def test_home_cta_texto_do_servidor_nao_inventado():
@@ -1813,26 +1838,75 @@ def test_todo14_trilha_nao_inventa_dominada_no_js():
 
 def test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado(client):
     """(c)/(e) A escada mostra os 4 passos com `step_id`, `kind` e o
-    estado DERIVADO pelo servidor."""
+    estado DERIVADO pelo servidor.
+
+    Os DOIS contratos sao validados (eles vivem em rotas diferentes):
+    - `GET /api/learning/units/{id}/steps` (todo 7) e a FONTE da
+      ESCADA: `step_id`, `tipo`, `ordem`, `kind` (`verificada`/
+      `praticada`) e `prompt_pt`;
+    - `GET /api/learning/units/{id}` (todo 8) e a FONTE do ESTADO: o
+      `estado` DERIVADO de cada passo (o `/steps` NAO tem `estado`).
+
+    O `app.js` consome `passo.kind` e `rotuloTipoPasso(passo.tipo)` —
+    o teste alinha com esse comportamento real.
+    """
     _t14_registrar(client)
-    resp = client.get("/api/learning/units/A1-U1")
-    # A rota de detalhe e do todo 8 (ainda nao esta neste base): o que
-    # o `/plano` consome hoje e `GET /api/learning/units/{id}/steps`.
-    if resp.status_code == 404:
-        resp = client.get("/api/learning/units/A1-U1/steps")
-        assert resp.status_code == 200, resp.text
-        passos = resp.json()["steps"]
-    else:
-        assert resp.status_code == 200, resp.text
-        passos = resp.json()["steps"]
+
+    # (1) A ESCADA: `GET /api/learning/units/{id}/steps` (todo 7).
+    resp_steps = client.get("/api/learning/units/A1-U1/steps")
+    assert resp_steps.status_code == 200, resp_steps.text
+    passos = resp_steps.json()["steps"]
     assert len(passos) == 4
     for passo in passos:
         assert passo["step_id"].startswith("A1-U1-s"), passo
         assert passo["kind"] in ("verificada", "praticada"), passo
+        assert passo["tipo"] in (
+            "reconhecer", "construir", "produzir_apoiado", "produzir_livre",
+        ), passo
+        assert passo["ordem"] in (1, 2, 3, 4), passo
         assert passo["prompt_pt"], passo
     assert [p["step_id"] for p in passos] == [
         "A1-U1-s1", "A1-U1-s2", "A1-U1-s3", "A1-U1-s4",
     ]
+    # A ESCADA do curriculum e a do backend: os `kind` batem.
+    assert [p["kind"] for p in passos] == [
+        "verificada", "verificada", "praticada", "praticada",
+    ], passos
+
+    # (2) O ESTADO: `GET /api/learning/units/{id}` (todo 8). O detalhe
+    # NAO tem `kind` (o `kind` e do `/steps`) — o JS le `passo.kind` da
+    # escada e `passo.estado` do detalhe.
+    resp_detalhe = client.get("/api/learning/units/A1-U1")
+    assert resp_detalhe.status_code == 200, resp_detalhe.text
+    detalhe = resp_detalhe.json()
+    passos_detalhe = detalhe["steps"]
+    assert len(passos_detalhe) == 4
+    assert [p["step_id"] for p in passos_detalhe] == [
+        "A1-U1-s1", "A1-U1-s2", "A1-U1-s3", "A1-U1-s4",
+    ]
+    for passo in passos_detalhe:
+        # O ESTADO vem do servidor (o derive), nunca inventado.
+        assert passo["estado"] in (
+            "pendente", "em_andamento", "concluido_verificado",
+            "concluido_praticado", "nao_verificavel",
+        ), passo
+        assert passo["tipo"], passo
+        assert passo["prompt_pt"], passo
+    # Os DOIS contratos falam dos MESMOS passos (a escada e o detalhe
+    # sao a mesma unidade).
+    por_id_detalhe = {p["step_id"]: p for p in passos_detalhe}
+    for passo in passos:
+        assert por_id_detalhe[passo["step_id"]]["tipo"] == passo["tipo"]
+    # O estado INICIAL de um aluno sem evidencia: `s1`/`s2` pendentes e
+    # `s3`/`s4` nao verificaveis (o derive do servidor).
+    estados = {p["step_id"]: p["estado"] for p in passos_detalhe}
+    assert estados["A1-U1-s1"] == "pendente", estados
+    assert estados["A1-U1-s2"] == "pendente", estados
+    assert estados["A1-U1-s3"] == "nao_verificavel", estados
+    assert estados["A1-U1-s4"] == "nao_verificavel", estados
+    # O status da unidade e o derive do servidor (com o MOTIVO).
+    assert detalhe["status"] in ("nao_iniciada", "em_andamento", "dominada"), detalhe
+    assert isinstance(detalhe["motivo"], str), detalhe
 
 
 def test_todo14_steps_js_renderiza_step_id_kind_estado_e_prompt():

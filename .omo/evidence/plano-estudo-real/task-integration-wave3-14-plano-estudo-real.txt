@@ -1,0 +1,354 @@
+===============================================================================
+EVIDENCIA — Integracao wave 3 (todo 13 + todo 14) na branch
+`feature/w3-integration`
+===============================================================================
+
+Data: 2026-12-15
+Worktree: /opt/odddi-wt/w3-integration
+Branch:   feature/w3-integration
+Base:     16a7a03 (chore(merge): todo 13 - CTA do plano de hoje na home)
+Merge:    37aba4c (feature/w3-todo14 - feat(ui): escada de passos e status
+          derivados no plano)
+
+Objetivo: commitar o merge ja resolvido (por concatenacao) da branch
+`feature/w3-todo14` sobre a wave3 (que tem os todos 7, 8, 13, 18) e
+corrigir os 2 testes quebrados pelo merge (proxies obsoletos de cada
+lado que so se contradizem quando ficam no mesmo arquivo).
+
+Nenhum arquivo de produto (`app/*.py`, `app/static/*`) foi tocado: os
+2 defeitos NAO eram defeito de produto, eram proxies de teste
+obsoletos.
+
+-------------------------------------------------------------------------------
+1. ESTADO INICIAL (medido, nao redescoberto)
+-------------------------------------------------------------------------------
+
+$ git status
+On branch feature/w3-integration
+You have unmerged paths.
+  (fix conflicts and run "git commit")
+Changes to be committed:
+	new file:   .omo/evidence/plano-estudo-real/qa_task14.py
+	new file:   .omo/evidence/plano-estudo-real/task-14-plano-estudo-real.txt
+	new file:   .omo/notepads/task14.md
+	modified:   app/static/app.js
+	modified:   app/static/plano.html
+Unmerged paths:
+	both modified:   tests/test_frontend.py
+
+$ git rev-parse MERGE_HEAD
+37aba4c09528c30cb1f5867be55bf669f853a577
+
+O conflito (1 unico: `tests/test_frontend.py`) JA VINHA RESOLVIDO por
+concatenacao (bloco do 13 + bloco do 14). NAO foi refeita a resolucao.
+
+--- 1.1 Integridade da resolucao (antes de commitar) ---------------------
+
+$ grep -n '<<<<<<<\|>>>>>>>' tests/test_frontend.py
+(nenhuma marcacao de conflito — as unicas ocorrencias de "=======" sao
+linhas de separacao em comentario, nao marcadores)
+
+$ python3 -c "import ast; ast.parse(open('tests/test_frontend.py').read()); print('AST OK')"
+AST OK
+
+AST-diff da resolucao (merge vs cada lado), para provar que a
+concatenacao nao perdeu nem duplicou nada:
+
+$ python3 - <<'PY'   # (script de comparacao por corpo de funcao)
+merged: 96 funcoes | ours: 57 | theirs: 77
+perdidas do ours:  []
+perdidas do theirs: []
+extra (so merged): []
+divergencias de corpo: exatamente 2, e AMBAS sao a fusao legitima dos
+  dois lados (o bloco do 13 e o bloco do 14 que tocam o MESMO teste):
+  - ours   -> test_confirmation_and_stt_flow_present_in_js
+      ("/api/learning/path" -> "/api/learning/units", o todo 14 trocou
+       a rota legada da trilha)
+  - theirs -> test_r2_home_onboarding_placement_static_contracts
+      (o todo 13 trocou os dois rotulos antigos pelo CTA do plano)
+Nenhuma funcao de teste foi removida. Nenhum assert foi perdido.
+
+--- 1.2 Baseline (ANTES da correcao) --------------------------------------
+
+$ python3 -m pytest -q tests/test_frontend.py
+..........................................F..................F.......... [ 80%]
+.................                                                        [100%]
+=================================== FAILURES ===================================
+_________ test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova __________
+
+    def test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova():
+        """O CTA consome as APIs EXISTENTES (nenhuma rota nova no backend)."""
+        js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+        assert '"/api/learning/plan/today"' in js
+        assert '"/api/learning/plan/current"' in js
+        assert '"/api/learning/plan/start"' in js
+>       assert '"/api/learning/plan/finish"' not in js
+E       assert '"/api/learn...plan/finish"' not in '"use strict...,\n  };\n}\n'
+E         '"/api/learning/plan/finish"' is contained here:
+E           t apiJson("/api/learning/plan/finish", "POST", { session_id: sessionId });
+E             ?           +++++++++++++++++++++++++++
+tests/test_frontend.py:1108: AssertionError
+_________ test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado ______
+>           assert passo["kind"] in ("verificada", "praticada"), passo
+                   ^^^^^^^^^^^^^
+E           KeyError: 'kind'
+
+tests/test_frontend.py:1831: KeyError
+=========================== short test summary info ============================
+FAILED tests/test_frontend.py::test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova
+FAILED tests/test_frontend.py::test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado
+2 failed, 87 passed in 23.59s
+exit=1
+
+-------------------------------------------------------------------------------
+2. DIAGNOSTICO (leitura dos contratos reais)
+-------------------------------------------------------------------------------
+
+Contratos medidos na arvore mergeada (TestClient, aluno novo em DB temp):
+
+GET /api/learning/units/A1-U1/steps   (todo 7 — a ESCADA)
+  keys do passo: can_do, curriculum_version, items, kind, nivel, ordem,
+                  prompt_pt, step_id, tipo, unit_id
+  -> tem `kind` ("verificada","verificada","praticada","praticada")
+  -> NAO tem `estado`
+
+GET /api/learning/units/A1-U1          (todo 8 — o DETALHE)
+  keys do passo: estado, itens, ordem, prompt_pt, step_id, tipo
+  -> tem `estado` (pendente | em_andamento | concluido_verificado |
+                   concluido_praticado | nao_verificavel)
+  -> NAO tem `kind`
+
+Rotas do backend (app/learning.py, prefix="/api"):
+  /api/learning/plan/today, /plan/current, /plan/start, /plan/finish,
+  /plan/skip, /units, /units/{unit_id}, /units/{unit_id}/steps, ...
+
+`app/static/app.js` (todo 14, mesclado sem conflito):
+  - `renderEscada()` consome `passo.kind` (data-step-kind) e
+    `rotuloTipoPasso(passo.tipo)`;
+  - o estado lido e `passo.estado` (data-step-estado), com o fallback
+    "Estado não informado" (o JS NUNCA inventa `pendente`);
+  - o "Encerrar sessao" (`encerrarSessao()`) chama
+    `POST /api/learning/plan/finish` — rota LEGADA do todo 7, usada
+    NO `/plano`, e nao pelo CTA da home.
+
+-------------------------------------------------------------------------------
+3. OS 2 DEFEITOS E AS CORRECOES
+-------------------------------------------------------------------------------
+
+### D-A — `test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova`
+
+DEFEITO (proxy obsoleto do todo 13): o assert
+`assert '"/api/learning/plan/finish"' not in js` proibia a rota
+`plan/finish` em TODO o `app.js`. O todo 14 adicionou legitimamente o
+botao "Encerrar sessao" no `/plano`, que usa essa rota (todo 7). O
+proxy ("nenhuma rota nova no backend") passou a proibir uma rota
+legada — o proxy e que estava errado, nao o produto.
+
+CORRECAO: o assert foi ESCOPADO ao BLOCO do CTA da home (o codigo do
+todo 13 no `app.js`, entre os marcadores
+`/* ---------------- home: o CTA do plano de hoje (Todo 13) ----------------`
+e `/* ---------------- inicio (home, R2) ----------------`), e o proxy foi
+trocado por um que detecta rota nova de verdade:
+  - o conjunto de rotas consumidas pelo CTA da home e EXATAMENTE
+    {plan/today, plan/current, plan/start} (igualdade de conjunto);
+  - `plan/skip` e `plan/finish` NAO estao no CTA (esas ficam no
+    `/plano`);
+  - cada rota do CTA EXISTE no router do backend
+    (`app.learning.router.routes`) — a "nenhuma rota nova" agora e
+    verificada contra o backend, e nao por lista negada de strings.
+
+O assert nao foi apagado: a intencao original ("o CTA nao inventa
+rota nova") continua provada, e agora com um proxy MAIS FORTE (a
+igualdade de conjunto + a existencia no router).
+
+### D-B — `test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado`
+
+DEFEITO (proxy obsoleto do todo 14): o teste fazia
+`GET /api/learning/units/A1-U1` e, se a rota respondesse 200, usava
+esse payload para ler o `kind`. O detalhe (todo 8) NAO tem `kind`
+(ele tem `estado`): `KeyError: 'kind'`. O ramo `else` do `if 404`
+virou o caminho quente e quebrou.
+
+CORRECAO: o teste passou a validar os DOIS contratos, cada um na sua
+FONTE (sem relaxar nada):
+  (1) ESCADA — `GET /api/learning/units/{id}/steps` (todo 7): 4 passos,
+      `step_id` (`A1-U1-s1..s4`), `kind` em ("verificada","praticada"),
+      `tipo` em (reconhecer, construir, produzir_apoiado, produzir_livre),
+      `ordem` em (1..4), `prompt_pt` nao vazio, e a sequencia de `kind`
+      == [verificada, verificada, praticada, praticada];
+  (2) ESTADO — `GET /api/learning/units/{id}` (todo 8): 4 passos com o
+      mesmo `step_id`, `estado` dentro do conjunto derivado pelo
+      servidor (pendente | em_andamento | concluido_verificado |
+      concluido_praticado | nao_verificavel), `tipo` e `prompt_pt`,
+      os `tipo` da escada e do detalhe batendo, o estado inicial de um
+      aluno sem evidencia (s1/s2 `pendente`, s3/s4 `nao_verificavel`)
+      e o `status` da unidade com o MOTIVO.
+Nenhuma assercao de `kind` ou de `estado` foi removida — as duas
+continuam mordendo (prova nos controles negativos abaixo).
+
+-------------------------------------------------------------------------------
+4. CONTROLES NEGATIVOS (a prova de que os testes corrigidos MORDEM)
+-------------------------------------------------------------------------------
+
+Metodo: cada mutacao foi aplicada em uma COPIA TEMPORARIA da arvore
+(copia do worktree em /tmp, sem tocar no repo) e o teste alvo foi
+rodado contra a copia. Resultado esperado: FALHA.
+
+$ python3 /tmp/opencode/controle_negativo.py
+
+CONTROLE: D-A1: rota INEXISTENTE no backend citada no CTA da home
+  (mutacao: `plan/today` -> `plan/nova-rota-cta` dentro do bloco do CTA)
+  alvo: test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova
+  resultado: FALHOU (o teste MORDE) - OK
+  motivo: assert rotas == {...}
+    E  AssertionError: {'/api/learning/plan/current', '/api/learning/plan/nova-rota-cta',
+                         '/api/learning/plan/start', '/api/learning/plan/today'}
+    E  Extra items in the left set: '/api/learning/plan/nova-rota-cta'
+
+CONTROLE: D-A2: rota EXISTENTE fora do trio do plano citada no CTA
+  (mutacao: `plan/today` -> `plan/skip` dentro do bloco do CTA)
+  resultado: FALHOU (o teste MORDE) - OK
+  motivo: Extra items in the left set: '/api/learning/plan/skip'
+
+CONTROLE: D-A3: rota NOVA (string) no bloco do CTA da home
+  (mutacao: uma linha a mais chamando `plan/nova-2`)
+  resultado: FALHOU (o teste MORDE) - OK
+  motivo: Extra items in the left set: '/api/learning/plan/nova-2'
+
+CONTROLE: D-A4: uma rota do trio do plano SAI do backend
+  (mutacao: `@router.get("/learning/plan/today")` ->
+              `@router.get("/learning/plan/today-renomeado")`)
+  resultado: FALHOU (o teste MORDE) - OK
+  motivo: assert rota in do_backend, rota
+    E  AssertionError: /api/learning/plan/today
+  (a camada "a rota existe no backend" tambem morde)
+
+CONTROLE: D-B1: o `kind` some da ESCADA (/steps)
+  (mutacao: `app/curriculum.py::public_steps` remove a chave `kind`)
+  resultado: FALHOU (o teste MORDE) - OK
+  motivo: assert passo["kind"] in ("verificada", "praticada"), passo
+    E  KeyError: 'kind'
+
+CONTROLE: D-B2: o `estado` some do DETALHE (/units/{id})
+  (mutacao: `app/learning.py::learning_unit_detail` devolve `"estado": ""`)
+  resultado: FALHOU (o teste MORDE) - OK
+  motivo: assert passo["estado"] in (...)
+    E  AssertionError: ... assert '' in ('pendente', 'em_andamento',
+                 'concluido_verificado', 'concluido_praticado', 'nao_verificavel')
+
+controles que NAO morderam: 0
+
+NOTA DE METODO: a primeira tentativa dos controles D-A usou a 1a
+ocorrencia da string no `app.js` — que cai na secao do `/plano`
+(linha 3499), fora do bloco do CTA da home — e por isso o teste
+PASSOU (a mutacao nao estava no escopo do assert). O script foi
+corrigido para aplicar a mutacao DENTRO do bloco delimitado pelo
+CTA; os 4 controles D-A acima ja usam o escopo certo.
+
+-------------------------------------------------------------------------------
+5. VERIFICACOES (DEPOIS da correcao)
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q tests/test_frontend.py
+........................................................................ [ 80%]
+.................                                                        [100%]
+89 passed in 20.86s
+
+$ python3 -m pytest -q
+........................................................................ [ 38%]
+........................................................................ [ 45%]
+........................................................................ [ 53%]
+........................................................................ [ 61%]
+........................................................................ [ 68%]
+........................................................................ [ 76%]
+........................................................................ [ 83%]
+........................................................................ [ 91%]
+........................................................................ [ 99%]
+.......                                                                  [100%]
+943 passed in 244.18s (0:04:04)
+exit=0
+
+$ node --check app/static/app.js
+(sem saida, exit=0)
+
+--- 5.1 AST-diff: so os 2 testes mudaram ----------------------------------
+
+$ python3 - <<'PY'   # (script de diff por corpo de funcao)
+funcoes no HEAD: 96 | agora: 96
+REMOVIDAS: []
+ADICIONADAS: []
+CORPO MUDADO: ['test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova',
+               'test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado']
+IDENTICAS: 94
+top-level (imports/constantes) identico: True
+PY
+
+Nenhuma funcao de teste removida, nenhuma adicionada, 94 corpos
+IDENTICOS, e o codigo de nivel de modulo (imports/constantes) intacto.
+
+--- 5.2 Arquivos tocados pela correcao -----------------------------------
+
+$ git diff --stat
+ tests/test_frontend.py | 108 +++++++++++++++++++++++++++++++++++++++++--------
+ 1 file changed, 91 insertions(+), 17 deletions(-)
+
+(NADA de `app/`, `app/static/`, `app/curriculum.json`, `scripts/`,
+`compose.yaml`, `Dockerfile`, `requirements.txt`, `.env` — as mutacoes
+dos controles existem SO nas copias temporarias em /tmp.)
+
+-------------------------------------------------------------------------------
+6. COMMITS
+-------------------------------------------------------------------------------
+
+$ git log --oneline -3
+efda16a chore(merge): todo 14 - escada de passos e status derivados no plano
+16a7a03 chore(merge): todo 13 - CTA do plano de hoje na home
+37aba4c feat(ui): escada de passos e status derivados no plano
+
+$ git log -1 --pretty='%H %P'   (merge)
+efda16a7f4a451df55d3c67db30f52eee60642fb 16a7a034c17df2a96e24d5b23f3f080722ffc009 37aba4c09528c30cb1f5867be55bf669f853a577
+
+(merge commit: 2 pais — base wave3 16a7a03 + todo14 37aba4c)
+
+--- 6.1 git diff --stat do MERGE ----------------------------------------
+
+$ git diff --stat 16a7a03 efda16a
+ .omo/evidence/plano-estudo-real/qa_task14.py       | 485 +++++++++++
+ .../task-14-plano-estudo-real.txt                  | 271 ++++++
+ .omo/notepads/task14.md                            | 158 ++++++
+ app/static/app.js                                  | 707 +++++++++++++++-
+ app/static/plano.html                              |  99 +-
+ tests/test_frontend.py                             | 920 ++++++++++++++++++++-
+ 6 files changed, 2576 insertions(+), 64 deletions(-)
+
+--- 6.2 Commits finais (2) -----------------------------------------------
+
+(1) MERGE
+    hash: efda16a7f4a451df55d3c67db30f52eee60642fb
+    msg:  chore(merge): todo 14 - escada de passos e status derivados no plano
+    arquivos: app/static/app.js, app/static/plano.html,
+              tests/test_frontend.py (merge resolvido),
+              .omo/evidence/plano-estudo-real/{qa_task14.py,
+              task-14-plano-estudo-real.txt}, .omo/notepads/task14.md
+
+(2) CORRECAO
+    hash: (ver `git log --oneline -3` no fim deste arquivo)
+    msg:  fix(test): alinha os testes do merge da wave 3 com as rotas reais do backend
+    arquivos: tests/test_frontend.py (+ a evidencia e a nota)
+
+-------------------------------------------------------------------------------
+7. TABELA DE RESUMO
+-------------------------------------------------------------------------------
+
+| etapa                        | testes/test_frontend.py | suíte completa |
+|------------------------------|-------------------------|----------------|
+| antes (merge resolvido)      | 2 failed, 87 passed     | (nao medido)   |
+| depois (correcao)            | 89 passed               | 943 passed     |
+
+Defeito | arquivo | natureza | correcao
+D-A     | tests/test_frontend.py:1102 | proxy obsoleto (todo 13) | assert escopado ao bloco do CTA + igualdade do conjunto de rotas + existencia no router
+D-B     | tests/test_frontend.py:1814 | proxy obsoleto (todo 14) | kind lido do /steps (todo 7) + estado lido do detalhe (todo 8)
+
+Nenhum defeito de produto foi encontrado. Nenhum arquivo de produto foi
+alterado.
+===============================================================================
