@@ -1381,19 +1381,34 @@ def _assignment_da_sessao(sessao) -> dict:
 def _gravar_assignment(
     conn, user_id: int, plan_id: str, plan_date: str, assignment: dict, agora_iso: str
 ) -> int:
-    """Grava (ou atualiza) a sessão do dia com o assignment CONGELADO.
+    """Grava a sessão do dia com o assignment CONGELADO.
 
     O `plan_id` preenchido é o que DISTINGUE a sessão de plano da
     sessão de chat (regra 12/17).
+
+    REAPROVEITAÇÃO (reparo do D1/D2): a sessão existente só é
+    **reaproveitada** quando ela está ABERTA (`status='em_andamento'`) —
+    é o caso da idempotência (o re-POST com o MESMO `plan_id` devolve a
+    MESMA `session_id`). Uma sessão **encerrada**/`abandonada` NUNCA é
+    sobrescrita: o `plan/start` cria uma sessão NOVA (INSERT).
+
+    Por que: o `assignment_json` da sessão encerrada é o REGISTRO do
+    dia — as `occurrence_id` que as evidências gravadas referenciam. Se
+    ele fosse sobrescrito, a evidência ficaria ÓRFA (a `occurrence_id`
+    não existiria mais em nenhuma sessão) e o `repair_state`/`rung`,
+    derivados por `(user_id, session_id, occurrence_id)`, deixariam de
+    ser reconstruíveis depois de um reload (todo 7 (g)).
     """
     corpo = json.dumps(assignment, ensure_ascii=False, sort_keys=True)
     linha = conn.execute(
-        "SELECT id FROM learning_sessions"
+        "SELECT id, status FROM learning_sessions"
         " WHERE user_id = ? AND plan_date = ? AND plan_id IS NOT NULL"
+        " AND status = 'em_andamento'"
         " ORDER BY id DESC LIMIT 1",
         (int(user_id), str(plan_date)),
     ).fetchone()
     if linha is None:
+        # INSERT de uma sessão NOVA (nunca UPDATE de uma encerrada).
         cur = conn.execute(
             "INSERT INTO learning_sessions (user_id, titulo, criado_em,"
             " atualizado_em, status, unit_id, step_id, assignment_json,"
@@ -1455,6 +1470,16 @@ def learning_plan_start(
     `unit_id` divergir da tarefa `new` CONGELADA → **409
     `reason='unidade_conflitante'`** (motivo DISTINTO do
     `plano_desatualizado` — o cliente nao retenta sozinho).
+
+    SESSAO FECHADA (reparo do D4/D5/D6/D7): o `plan/start` NUNCA
+    devolve uma sessao `encerrada`/`abandonada` como se fosse
+    utilizavel — o `200` significa sempre "a sessao esta ABERTA" (a
+    distincao do `plan_id` preenchido e da sessao de CHAT). Uma sessao
+    do dia que ja foi encerrada/abandonada nao e reaproveitada: o
+    `plan_id` do dia nao bate mais com o plano recalculado → **409
+    `plano_desatualizado`** → o cliente recarrega o plano → chama de
+    novo com o `plan_id` NOVO → ai sim uma sessao NOVA `em_andamento` e
+    criada (a encerrada continua intacta — regra 17).
     """
     user_id = int(current_user["id"])
     agora = _relogio_do_servidor()
@@ -1495,6 +1520,17 @@ def learning_plan_start(
             return _payload_da_sessao(sessao, assignment, agora)
 
     # (4) O plan_id NAO bate com o plano recalculado → 409.
+    #
+    # A validação do `plan_id` acontece SEMPRE aqui — DEPOIS do
+    # rollover (que já foi COMMITADO) e ANTES de qualquer devolução de
+    # 200 (todo 7 (i2)/(9h1)). Uma sessão do dia que já foi ENCERRADA
+    # ou ABANDONADA nao é reaproveitada: o `plan_id` do dia não bate
+    # mais com o plano recalculado (o plano do dia já foi executado) e
+    # o cliente recebe **409 `plano_desatualizado`** → recarrega
+    # `GET /api/learning/plan/today` → chama de novo com o `plan_id`
+    # NOVO → aí sim uma sessão NOVA `em_andamento` é criada (a
+    # encerrada continua intacta — a janela consumida é irreversível,
+    # regra 17).
     if str(payload.plan_id or "") != plan_id_do_dia:
         _conflito(
             RAZAO_PLANO_DESATUALIZADO,
@@ -1773,13 +1809,21 @@ def finish_session(
     pode ser reexecutado.
 
     `abandonada` (sem nenhum item executado) NAO reavalia a faixa.
+
+    SESSAO DE CHAT (reparo do D3): o `plan/finish` só encerra uma
+    sessao DE PLANO — uma sessao com `plan_id IS NULL` (a que o chat
+    legado abre) NAO existe para o plano: **404**, nada gravado,
+    `evaluate_session` NAO chamado e `band_evaluated_at` intacto. E o
+    `plan_id` preenchido que distingue a sessao de plano da sessao de
+    chat — nao o valor do `status` (as duas tem `em_andamento`).
     """
     agora = db._now_arg(now)
     agora_iso = agora.isoformat()
     with _escrita(conn) as c:
         sessao = c.execute(
             "SELECT id, user_id, status, plan_id, band_evaluated_at"
-            " FROM learning_sessions WHERE id = ? AND user_id = ?",
+            " FROM learning_sessions"
+            " WHERE id = ? AND user_id = ? AND plan_id IS NOT NULL",
             (int(session_id), int(user_id)),
         ).fetchone()
         if sessao is None:
