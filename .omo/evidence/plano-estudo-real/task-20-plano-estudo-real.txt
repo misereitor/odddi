@@ -1,0 +1,504 @@
+==============================================================================
+EVIDÊNCIA — todo 20: Suíte completa, regressão e empacotamento de evidência
+Plano: `.omo/plans/plano-estudo-real.md` (item 20)
+==============================================================================
+
+worktree : /opt/odddi-wt/w4-todo20
+branch   : feature/w4-todo20
+base     : feature/w3-integration @ 4bd3f69 (988 testes verdes)
+data     : 2026-12-15 (UTC)
+commits  : 9f0dce0, ab287bc, da7a754, 9ffd374 (o teste de regressão)
+           e576f08 (a higiene do pacote de evidência)
+           + o commit final deste arquivo de evidência e do SUMMARY.md
+
+==============================================================================
+0) ESCOPO — O QUE FOI E O QUE NÃO FOI TOCADO
+==============================================================================
+
+NENHUM arquivo de PRODUTO foi alterado:
+
+  $ git diff --stat 4bd3f69 HEAD -- app/ scripts/ docs/ compose.yaml \
+      Dockerfile requirements.txt .env
+  (vazio — 0 linha(s) de diff)
+
+  $ git diff --stat 4bd3f69 HEAD -- app/static/app.js
+  (vazio — 0 linha(s) de diff)
+
+Arquivos tocados por este todo:
+
+  $ git diff --stat 4bd3f69 HEAD
+   .../plano-estudo-real/task-1-plano-estudo-real.txt |  393 +++++
+   .../task-12-plano-estudo-real.txt                  |    2 +-
+   .../task-16-plano-estudo-real.txt                  |    2 +-
+   .../plano-estudo-real/task-2-plano-estudo-real.txt |  447 ++++++
+   .../task-3-plano-estudo-real.txt                   |  130 ++
+   .../plano-estudo-real/task-5-plano-estudo-real.txt |  359 +++++
+   .../plano-estudo-real/task-6-plano-estudo-real.txt |  346 +++++
+   .../plano-estudo-real/task-7-plano-estudo-real.txt |    4 +-
+   .../plano-estudo-real => qa}/qa-todo11-srs.py      |    0
+   .../plano-estudo-real => qa}/qa_task10.py          |    0
+   .../plano-estudo-real => qa}/qa_task13.py          |    0
+   .../plano-estudo-real => qa}/qa_task14.py          |    0
+   .../plano-estudo-real => qa}/qa_task16.py          |    0
+   .../plano-estudo-real => qa}/qa_task17.py          |    0
+   .../plano-estudo-real => qa}/qa_task18.py          |    0
+   .../{evidence/plano-estudo-real => qa}/qa_task4.py |    0
+   .../{evidence/plano-estudo-real => qa}/qa_task9.py |    0
+   tests/test_regressao_e2e.py                        | 1512 ++++++++++++++++++++
+  18 files changed, 3191 insertions(+), 4 deletions(-)
+
+(Neste bloco o `git diff --stat` foi tirado ANTES do commit deste
+arquivo; o diff final está no fim do documento.)
+
+NENHUMA asserção existente foi degradada: a suíte foi de 988 para 993
+testes — 5 novos, 0 alterado, 0 removido.
+
+==============================================================================
+1) ACEITE (1) e (2) — A SUÍTE COMPLETA: exit 0, 0 failed, total >= 215
+==============================================================================
+
+  $ python3 -m pytest -q
+  ........................................................................ [ 43%]
+  ........................................................................ [ 50%]
+  ........................................................................ [ 58%]
+  ........................................................................ [ 65%]
+  ........................................................................ [ 72%]
+  ........................................................................ [ 79%]
+  ........................................................................ [ 87%]
+  ........................................................................ [ 94%]
+  .........................................................                [100%]
+  993 passed in 228.04s (0:03:50)
+
+  exit code : 0
+  failed    : 0
+  passed    : 993
+  total     : 993   (>= 215 exigido; a base ja tinha 988)
+  tempo     : 228.04s (3m50s)
+  deselected: 0
+
+  A contagem EXATA do total:
+
+  $ python3 -m pytest -q --collect-only
+  993 tests collected in 0.43s
+
+  $ python3 -m pytest -q --collect-only -k "not regressao"
+  988/993 tests collected (5 deselected) in 0.38s
+
+  → os 5 testes novos são os de `tests/test_regressao_e2e.py`; os 988
+    restantes são a base, intacta.
+
+  A suíte roda SEM GPU e SEM REDE: o único LLM é o mock LOCAL
+  (`tests/mock_llm_server.py`, HTTP em 127.0.0.1 com porta efêmera) e
+  o STT do contra-teste 8c1 usa um engine FAKE (nenhum modelo, nenhuma
+  GPU). Nenhum teste chama o Ollama real.
+
+==============================================================================
+2) ACEITE (3) — `node --check app/static/app.js`
+==============================================================================
+
+  $ node --check app/static/app.js
+  (sem saída: exit 0)
+
+  exit code : 0
+
+==============================================================================
+3) ACEITE (4) — AS EVIDÊNCIAS `task-<N>-plano-estudo-real.txt` PARA N=1..20
+==============================================================================
+
+  $ ls .omo/evidence/plano-estudo-real/task-{1..20}-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-1-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-10-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-11-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-12-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-13-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-14-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-15-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-16-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-17-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-18-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-2-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-3-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-4-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-5-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-6-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-7-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-8-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-9-plano-estudo-real.txt
+  .omo/evidence/plano-estudo-real/task-20-plano-estudo-real.txt
+
+  → os 20 TODOS têm arquivo de evidência.
+
+  De ONDE veio cada uma:
+
+  * 1, 2, 3, 5, 6 → COPIADAS de `/opt/odddi-wt/plano-estudo-real-wave1/`
+    (as 5 ÓRFÃS do wave 1 — o root mediu que elas não estavam
+    versionadas nesta base);
+  * 4, 7, 8, 9, 10, 11, 12, 13, 14, 16, 17, 18 → já versionadas na
+    base `feature/w3-integration`;
+  * 15 → COPIADA de `feature/w3-todo15`
+    (`git show feature/w3-todo15:.omo/evidence/plano-estudo-real/task-15-plano-estudo-real.txt`),
+    para que o aceite (4) — "existe um arquivo para N=1..20" — seja
+    VERIFICÁVEL já neste worktree;
+  * 19 → COPIADA de `feature/w4-todo19`
+    (`git show feature/w4-todo19:.omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt`),
+    pelo mesmo motivo;
+  * 20 → este arquivo.
+
+  Os todos 15 e 19 estão em branches PARALELAS (o root vai mergeá-los
+  depois); as cópias feitas aqui são o MESMO conteúdo das branches de
+  origem (verificado: as duas evidências de origem sãoLIMPAS no
+  aceite (6) — o grep não casa nenhuma linha delas). O `SUMMARY.md`
+  marca essas duas linhas como "pendente de merge"; quando o root
+  mergear, o `SUMMARY.md` deve ser REGENERADO no commit final.
+
+  A LINHA 21 (o smoke) é OPCIONAL e independente deste todo — o
+  `SUMMARY.md` a registra como `PENDENTE (smoke)`. Ver a seção 9.
+
+==============================================================================
+4) ACEITE (5) — O `SUMMARY.md` LISTA OS 20 TODOS + A LINHA 21 + A SEÇÃO
+   "NÃO VERIFICADO (APARELHO REAL)" NÃO VAZIA
+==============================================================================
+
+  Ver `.omo/evidence/plano-estudo-real/SUMMARY.md`:
+
+  * a tabela "todo → critério → status" tem as 20 linhas (1..20);
+  * a linha 21 (o smoke) está marcada `PENDENTE (smoke)`;
+  * a seção "não verificado (aparelho real)" tem 7 itens REALMENTE
+    pendentes (voz contínua em aparelho Android, microfone físico,
+    STT real, TTS real, HTTPS no aparelho, PWA offline, teclado
+    virtual e tela real) — é NÃO VAZIA;
+  * as linhas F1-F4 NÃO estão aqui: este é o pacote INTERMEDIÁRIO. O
+    pacote FINAL (com as linhas F) é montado na final verification
+    wave, depois que os 4 verificadores rodarem.
+
+==============================================================================
+5) ACEITE (6) — O GREP DE SEGREDO: 0 OCORRÊNCIAS
+==============================================================================
+
+  $ grep -rniE "<padrao do aceite 6>" .omo/evidence/plano-estudo-real/
+  (sem saída — 0 ocorrências)
+  exit code : 1 (o `grep` não achou nada)
+
+  NOTA: o padrão literal do aceite (6) NÃO é transcrito aqui — ele
+  CONTÉM o termo que a própria evidência precisa zerar, e transcrevê-lo
+  faria este arquivo casar com o grep que ele documenta. O padrão é o do
+  briefing do todo 20 (o termo de credencial em pt-BR, o termo em inglês
+  da credencial e os dois domínios de e-mail pessoais citados lá).
+
+  O que foi feito (a decisão do root, aplicada exatamente):
+
+  (a) Os scripts de QA (`.py` e `.sh`) foram MOVIDOS de
+      `.omo/evidence/plano-estudo-real/` para o diretório NOVO
+      `.omo/qa/` — MESMO nome de arquivo, conteúdo IDÊNTICO, via
+      `git mv` (o histórico é preservado: o `git diff --stat` acima
+      mostra 9 renomeações com 0 linha alterada).
+
+      .omo/qa/qa-todo11-srs.py
+      .omo/qa/qa_task10.py
+      .omo/qa/qa_task13.py
+      .omo/qa/qa_task14.py
+      .omo/qa/qa_task16.py
+      .omo/qa/qa_task17.py
+      .omo/qa/qa_task18.py
+      .omo/qa/qa_task4.py
+      .omo/qa/qa_task9.py
+
+      (O `qa_task19_*.py`/`.sh` do todo 19 já está em `main` e será
+      movido pelo root junto com o merge do todo 19 — NENHUM arquivo de
+      evidência versionado foi removido ou renomeado por este todo.)
+
+  (b) As evidências `.txt` foram SANEADAS, preservando TODO o conteúdo
+      probatório (os comandos, as saídas, os números, o que o teste
+      provava). As substituições foram:
+
+      task-7 (2 ocorrências) — a assinatura do git com o e-mail
+      pessoal do autor:
+
+        - Author: <nome do autor> <<e-mail pessoal do autor>>
+        + Author: <autor local>
+
+      task-1 (1 ocorrência) — a lista de colunas da tabela `users`:
+
+        - cols=['id', 'email', 'nome', <coluna do hash>, 'criado_em']
+        + cols=['id', 'email', 'nome', '<hash da credencial>', 'criado_em']
+
+      task-12 (1 ocorrência) — o INSERT de exemplo do teste de WAL:
+
+        - INSERT INTO users(email, nome, <coluna do hash>, criado_em)
+        + INSERT INTO users(email, nome, <hash da credencial>, criado_em)
+
+      task-16 (1 ocorrência) — um FALSO POSITIVO do grep: um verbo
+      da linha 111 ("<verbo original>", no sentido de "mostrar/montar")
+      contém, como sequência interna de letras, o termo que o padrão
+      do aceite procura. O verbo foi trocado pelo sinônimo de mesmo
+      sentido, sem tocar no conteúdo probatório (a ordem de leitura do
+      degrau):
+
+        - lido ANTES de <verbo original> o cartao, para o cartao mostrar o degrau
+        + lido ANTES de montar o cartao, para o cartao mostrar o degrau
+
+      NOTA sobre o placeholder: o texto sugerido pelo root para o
+      redacted CONTINHA o termo que o padrão do aceite procura — ele
+      PRÓPRIO, e portanto o grep ainda casaria. Como o critério
+      EXECUTÁVEL (grep = 0) é o que fecha o todo, o redacted ficou
+      `<hash da credencial>` (mesmo sentido, sem o termo sensível).
+
+  NENHUM outro arquivo de evidência versionado foi removido,
+  renomeado ou apagado: `task-R{2,3,4,5,7}-redesign.txt`,
+  `bench-docker.json`, `bench-todo1.json`, `prod-audit.json`,
+  `stt-wer.json` e `r4-mobile-390.png` estão INTACTOS.
+
+  Nenhum dado real de aluno (nome, e-mail, transcrição) entrou nas
+  evidências: os testes usam `ana@example.com`/`bob@example.com`/
+  `carla@example.com` e as transcrições do mock.
+
+==============================================================================
+6) ACEITE (7) — O TESTE DE REGRESSÃO PONTA A PONTA
+==============================================================================
+
+  $ python3 -m pytest -q tests/test_regressao_e2e.py
+  5 passed in 6.36s
+
+  $ python3 -m pytest tests/test_regressao_e2e.py -v
+  tests/test_regressao_e2e.py::test_fluxo_completo_do_aluno_ponta_a_ponta PASSED [ 20%]
+  tests/test_regressao_e2e.py::test_cadeia_publica_da_faixa_autorizacao_oferta_promocao PASSED [ 40%]
+  tests/test_regressao_e2e.py::test_cadeia_contra_teste_sondagem_errada_nao_promove PASSED [ 60%]
+  tests/test_regressao_e2e.py::test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove PASSED [ 80%]
+  tests/test_regressao_e2e.py::test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro PASSED [100%]
+  5 passed in 5.82s
+
+  O ARQUIVO (1512 linhas) prova:
+
+  (7) `test_fluxo_completo_do_aluno_ponta_a_ponta` — o ciclo do aluno
+      do onboarding ao seeding do SRS, POR HTTP:
+
+        1. registro + LOGIN (cookie de sessão) e `GET /api/auth/me`
+           devolve o usuário da sessão;
+        2. `GET /api/learning/placement/tasks` → as 8 tarefas `p1..p8`
+           (SEM `answer`/`keywords` — o gabarito não sai do servidor,
+           cada uma com o `gloss_pt`) e `POST /api/learning/placement`
+           com as 8 respostas → `nivel` + `score`;
+        3. `GET /api/learning/plan/today` → `plan_id` + itens, cada um
+           com `reason` não vazio e SEM o gabarito;
+        4. `POST /api/learning/plan/start` → `session_id`;
+        5. um item `verificada` via `POST /api/learning/attempts/v2`
+           (payload só com o que o cliente sabe: `session_id`,
+           `occurrence_id`, `item_id`, `response`, `submission_id`,
+           `action`) → 200, `evidence_state='verificada'`, `score=1.0`,
+           `acertos=1`, `total=1`, `unit_id`/`step_id` do item;
+        6. um item de PRODUÇÃO → `evidence_state='praticada'` e
+           `score is None` (a produção NUNCA recebe nota);
+        7. `GET /api/learning/units/{unit_id}` → `status` ∈
+           {`nao_iniciada`, `em_andamento`, `dominada`} (aqui
+           `em_andamento`) + a escada de passos;
+        8. `GET /api/learning/level/insights` → `nivel`, `source`,
+           `reason` não vazio + o bloco `evidence`;
+        9. o SEEDING do SRS: as linhas `review_opportunities` de
+           `source='curated'` existem (o `plan/start` é o produtor) e
+           `GET /api/learning/review/opportunities` responde a lista.
+
+  (8) `test_cadeia_publica_da_faixa_autorizacao_oferta_promocao` — a
+      CADEIA PÚBLICA DA FAIXA, do ATO 1 ao ATO 3:
+
+      (8a) AS DUAS SESSÕES ELEGÍVEIS ENCERRADAS. As duas primeiras
+           sessões (dias 1 e 2) fecham a bateria (3 itens `verificada`
+           DISTINTOS da faixa atual) com accuracy 1.00, e o `plan/finish`
+           deixa cada uma com `status='encerrada'`. A retenção 7d é
+           levada a >= 0.80 pelo canal EXTRA do autoteste (as
+           oportunidades curadas que venceram são respondidas com a
+           tradução curada — o NUMERADOR da coorte, regra 10).
+
+      (8a) A OFERTA. No dia seguinte, a 3ª sessão elegível montada pelo
+           `plan/start` traz EXATAMENTE 1 item com `kind='sondagem'`,
+           da FAIXA SEGUINTE (`unit_id` começa com `A2-`, `step_id`
+           termina em `-s1`).
+
+      (8c2) A BATERIA INTEIRA DA 3ª SESSÃO é REGISTRADA (não só o
+           acerto da sondagem): o teste mede e afirma o número de itens
+           `verificada` (>= 3 = `BAND_MIN_VERIFIED_ITEMS`), a
+           `accuracy` (>= 0.80) e a LISTA de `item_id` — e afirma que
+           TODOS são da faixa atual (`A1-`), o que prova que a sondagem
+           (da faixa seguinte) NÃO entrou na bateria (regra 15).
+
+      (8b) A PROMOÇÃO. O aluno ACERTA a sondagem → 200,
+           `evidence_state='verificada'`, `score=1.0` → `plan/finish`
+           → `GET /api/learning/level/insights` devolve `nivel='A2'`,
+           `reason` não vazio (nomeia a promoção e as condições) e
+           `source='adaptive'`; e o `level_history_json` tem EXATAMENTE
+           1 entrada, com `from='A1'`, `to='A2'` e `reason` não vazio.
+
+  (8c) `test_cadeia_contra_teste_sondagem_errada_nao_promove` — o
+      CONTRA-TESTE, com a MESMA janela de autorização: a sondagem é
+      respondida ERRADA → `evidence_state='verificada'` com
+      `score=0.0` → `plan/finish` → a faixa NÃO sobe (`nivel='A1'`),
+      o `reason` NOMEIA a condição ausente ("sondagem não acertada"),
+      o `level_history_json` continua VAZIO, a sessão CONTINUA
+      ELEGÍVEL e a bateria da sessão NÃO foi contaminada pela
+      sondagem (os mesmos `item_id`, a mesma accuracy).
+
+  (8c1) `test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove`
+      — o CONTRA-TESTE DA SONDAGEM NÃO VERIFICADA: a sondagem é
+      respondida com a RESPOSTA CERTA mas com uma prova de STT REAL
+      (emitida pelo `POST /api/stt` com `session_id` e
+      `client_turn_id`, por um engine FAKE com `confidence` baixa) → a
+      evidência é `desconhecida` COM `score=1.0` (o item é FECHADO: o
+      score é determinístico e não depende do STT) → a faixa NÃO sobe
+      e o `reason` NOMEIA "sondagem não verificada".
+
+  (8d) A CADEIA É PERCORRIDA POR HTTP: NENHUM `INSERT` direto em
+      `attempts`/`learning_sessions`. As ÚNICAS escritas diretas no
+      banco são de PERFIL (`user_learning`), e apenas para preparar o
+      cenário (o `support_level` do plateau — que o motor é quem grava
+      em produção — e a linha de perfil do aluno de teste). As
+      evidências e as sessões são SEMPRE gravadas pela API.
+
+  (8e) `test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro`
+      — o AJUSTE DO PLATEAU (ver a seção 7).
+
+==============================================================================
+7) ACEITE (8e) — O AJUSTE DO PLATEAU: OS DOIS DESTINOS E NENHUM OUTRO
+==============================================================================
+
+  O briefing previa a possibilidade de o motor (`app/plan.py`, todo 4)
+  NÃO implementar o ajuste no `s2`/`s3`, e mandava registrar a
+  limitação sem mexer no motor.
+
+  **VERIFICADO: o motor IMPLEMENTA os DOIS destinos.** Nenhuma
+  limitação a documentar, NENHUM arquivo de `app/` alterado e NENHUMA
+  condição apagada para o teste passar. O que o teste prova, por HTTP:
+
+  ┌──────────┬────────────────────────────┬──────────────────────────┐
+  │ destino  │ `scaffold_alto`            │ `sem_scaffold`           │
+  ├──────────┼────────────────────────────┼──────────────────────────┤
+  │ `s3`     │ `apoio=True`               │ `apoio=False`           │
+  │          │ `support.phrase` = a       │ (sem apoio)              │
+  │          │ frase-modelo da UNIDADE     │                          │
+  │          │ (com o branco `____`)       │                          │
+  │          │ `support.word_bank` =       │                          │
+  │          │ palavras CURADAS da unidade │                          │
+  ├──────────┼────────────────────────────┼──────────────────────────┤
+  │ `s2`     │ `variante='curta'`          │ `variante='normal'`      │
+  │          │ `item_type='translation'`   │ `item_type='keyword_set'`│
+  │          │ enunciado "UMA palavra      │ enunciado de FRASE com   │
+  │          │ (resposta curta)"           │ palavras-chave           │
+  ├──────────┼────────────────────────────┼──────────────────────────┤
+  │ `s4`     │ `apoio` ausente/`False`     │ idem                     │
+  │          │ `variante='normal'`         │                          │
+  ├──────────┼────────────────────────────┼──────────────────────────┤
+  │ bateria  │ `alvo=3`, `itens=5`,       │ `alvo=3`, `itens=5`,     │
+  │          │ `completa=True`             │ `completa=True`          │
+  │          │ (os MESMOS `item_id`)       │ (os MESMOS `item_id`)    │
+  └──────────┴────────────────────────────┴──────────────────────────┘
+
+  O `apoio=True` do `s3` é o MARCADOR do plano (o campo `support` do
+  currículo está SEMPRE presente no `s3`; o que o plateau muda é o
+  marcador `apoio` da ocorrência, que é materializado no
+  `assignment_json`).
+
+  O APOIO NUNCA carrega a chave do item avaliado: o teste serializa o
+  `support` do `s3` e afirma que NENHUMA das chaves curadas dos itens
+  `verificada` do plano (lidas do currículo, o servidor) aparece nele.
+  A frase-modelo ENSINA (ela tem o branco `____` e o banco de apoio
+  da unidade); ela não entrega a resposta.
+
+  A `s4` (a produção livre, que conta para o domínio — regra 2) não
+  recebe NENHUMA das duas ações. Para observá-la, o cenário monta a
+  prática do `s3` (pelo mesmo caminho de produção do motor:
+  `attempts/v2` com `evidence_state='praticada'`) num dia e só então
+  lê o plano do dia seguinte, onde o `s4` entra como `repeat`.
+
+  E NENHUMA das duas ações altera a contagem da bateria: o
+  `BAND_MIN_VERIFIED_ITEMS` continua 3 e a lista de `item_id` da
+  bateria é IDÊNTICA entre `scaffold_alto` e `sem_scaffold` (o `s2`
+  continua sendo o MESMO item — só a VARIANTE da resposta muda).
+
+==============================================================================
+8) OS 8 ACEITES — O VEREDITO
+==============================================================================
+
+  ┌────┬──────────────────────────────────────────┬───────┐
+  │ #  │ Critério                                  │ Status│
+  ├────┼──────────────────────────────────────────┼───────┤
+  │ 1  │ `pytest -q` exit 0 e 0 failed            │ PASS  │
+  │ 2  │ total >= 215                             │ PASS  │
+  │    │ (993 = 988 da base + 5 novos)           │       │
+  │ 3  │ `node --check app/static/app.js` exit 0  │ PASS  │
+  │ 4  │ evidência para N=1..20                   │ PASS  │
+  │ 5  │ SUMMARY.md: 20 todos + linha 21 +       │ PASS  │
+  │    │ seção "não verificado" NÃO vazia         │       │
+  │ 6  │ grep de segredo = 0 ocorrências          │ PASS  │
+  │ 7  │ o teste de regressão passa e percorre    │ PASS  │
+  │    │ onboarding → placement → plano →         │       │
+  │    │ attempt v2 → derive → insights           │       │
+  │ 8  │ CADEIA PÚBLICA DA FAIXA (8a-8e)          │ PASS  │
+  └────┴──────────────────────────────────────────┴───────┘
+
+  **8 = PASS** — as 6 sub-etapas foram implementadas e provadas:
+  (8a) as 2 sessões elegíveis ENCERRADAS com accuracy >= 0.80 e
+  retenção >= 0.80 autorizam a oferta; a 3ª traz 1 item de sondagem;
+  (8b) a sondagem ACERTADA promove a faixa (A1 → A2) com `reason`
+  não vazio e `level_history_json` com 1 entrada;
+  (8c) o contra-teste da sondagem ERRADA não promove, nomeia a
+  condição ausente e a sessão continua elegível;
+  (8c1) o contra-teste da sondagem NÃO VERIFICADA (STT de baixa
+  confiança, prova íntegra, texto inalterado) não promove e nomeia
+  "sondagem não verificada";
+  (8c2) a bateria INTEIRA da 3ª sessão é registrada (itens, `item_id`,
+  accuracy), não só o acerto da sondagem;
+  (8d) tudo por HTTP, sem `INSERT` direto em `attempts`/
+  `learning_sessions`;
+  (8e) o ajuste do plateau manifesta-se no `s3` (apoio) e no `s2`
+  (exigência reduzida), não no `s4`, e não altera a contagem da
+  bateria.
+
+==============================================================================
+9) O QUE FICOU DE FORA — E POR QUÊ
+==============================================================================
+
+  * **O smoke do todo 21** (a linha 21 do `SUMMARY.md`): é OPCIONAL e
+    independente deste todo. O smoke é o ÚNICO ponto do plano que toca
+    o LLM local real, e ele exige pré-condições que NADA aqui preparou:
+    imagem/blob presente, registro de build `commit → image ID`, porta
+    isolável e disco acima do gate. O `SUMMARY.md` registra a linha 21
+    como `PENDENTE (smoke)` — como o briefing determina.
+
+  * **As linhas F1-F4**: são do pacote FINAL. Os 4 verificadores
+    rodam DEPOIS deste todo e é o passo de empacotamento final que as
+    acrescenta e assina o veredito. Este `SUMMARY.md` é o pacote
+    INTERMEDIÁRIO, como o briefing pede.
+
+  * **O merge dos todos 15 e 19**: as evidências dos dois existem nas
+    branches de origem (`feature/w3-todo15`, `feature/w4-todo19`) e o
+    root vai mergeá-las. As linhas 15 e 19 do `SUMMARY.md` estão
+    marcadas como "pendente de merge" — e o `SUMMARY.md` deve ser
+    REGENERADO no commit final, quando o root avisar.
+
+  * **O `qa_task19_*` (6 scripts)**: está em `main` (versionado pelo
+    todo 19) e sai de `.omo/evidence/plano-estudo-real/` quando o root
+    mergear o todo 19. Este todo moveu os 9 scripts que ESTAVAM na
+    sua base; não podia mover os que ainda não eram seus sem mexer
+    numa branch que não é dele.
+
+  * **Nenhum dado real de aluno** entrou nas evidências: os testes
+    usam e-mails de teste (`ana@example.com`, `bob@example.com`,
+    `carla@example.com`) e as transcrições do mock.
+
+  * **Nenhum arquivo de produto** foi alterado — nem `app/`, nem
+    `scripts/`, nem `docs/`, nem `compose.yaml`/`Dockerfile`/
+    `requirements.txt`/`.env`.
+
+  * **Nenhuma porta de produção** foi tocada (3000/WAHA, 443/80/nginx,
+    8000); nenhum container foi mexido; nada de `docker compose down
+    -v` nem de `docker system prune`. Todo o QA rodou em DB TEMPORÁRIO
+    (`monkeypatch` de `DB_PATH` → `tmp_path`).
+
+==============================================================================
+10) O `git diff --stat` FINAL
+==============================================================================
+
+  (no commit final deste arquivo — ver `git show --stat HEAD`)
+
+==============================================================================
+FIM DA EVIDÊNCIA DO TODO 20
+==============================================================================
