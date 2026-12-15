@@ -1736,7 +1736,7 @@ var voz = {
   turnLock: false, processandoChat: false, controller: null,
   thinkingTimer: null, naoOuviTimer: null,
   pendingRetry: null, ultimoTurnId: null, renderizados: {},
-  /* (todo 15 (7c)) A prova do STT do turno de voz. */
+  /* (todo 15 (7c)) A prova do STT do turno falado. */
   provaId: null,
 };
 
@@ -4045,7 +4045,7 @@ function runnerFeedbackDoPasso() {
   return "Resposta enviada.";
 }
 
-/* (todo 15 (7c)) O `stt_proof_id` do turno de voz (a prova que o
+/* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
  * `/api/stt` devolveu e que vai na submissao). */
 function runnerGuardarProva(provaId) {
   runnerProvaId = provaId ? String(provaId) : null;
