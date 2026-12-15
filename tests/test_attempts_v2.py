@@ -563,14 +563,69 @@ def test_item_inexistente_no_curriculo_422(client):
     assert _tentativas(user["id"]) == []
 
 
-def test_item_de_outra_unidade_que_nao_foi_atribuido_409(client):
-    """(g0c)(i-bis) O `item_id` de OUTRA unidade na `occurrence` ativa ->
-    409 `item_nao_ativo` (a checagem (iii-bis) precede o 422 do
-    `assignment`: e a occurrence que diz o que e o item ativo)."""
+def test_item_de_outra_unidade_que_nao_foi_atribuido_422(client):
+    """(2e)/(D6) O `item_id` de OUTRA unidade que NAO esta atribuida no
+    plano do dia -> **422 `item_nao_atribuido`** (a checagem (iii) do
+    briefing vem ANTES da (iii-bis): e o `assignment_json` que diz o que
+    esta atribuido).
+
+    A ordem normativa do briefing e (iii) 422 `item_nao_atribuido`
+    ("o `unit_id`/`step_id` derivado do item deve bater com o item
+    atribuido no plano do dia") e, depois, (iii-bis) 409 `item_nao_ativo`
+    ("o `item_id` do cliente != o `item_id` da ocorrencia ativa").
+    """
     user = _aluno(client)
     session_id, itens, _ = _abrir_plano(client, user)
     ativo = dict(itens[0])
     ativo["item_id"] = "A2-U5-s1-i1"
+    resp = _submeter(client, session_id, ativo, "qualquer", submission_id="sub-outra")
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "item_nao_atribuido"
+    assert _tentativas(user["id"]) == []
+    # A sessao NAO troca de unidade.
+    sessao = _sessao(user["id"], session_id)
+    assert sessao["unit_id"] == itens[0]["unit_id"]
+
+
+def test_item_de_outra_unidade_na_occurrence_ativa_409(client):
+    """(g0c)(i-bis) O `item_id` de OUTRA unidade que ESTA atribuida no
+    plano, mas na `occurrence` ATIVA -> **409 `item_nao_ativo`** (a
+    occurrence e a autoridade sobre o que e o item ativo)."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    # Um item de outra unidade ATRIBUIDO no plano (o `A1-U2-s1-i1`).
+    conn = db.get_connection()
+    try:
+        with conn:
+            linha = conn.execute(
+                "SELECT assignment_json FROM learning_sessions WHERE id = ?",
+                (int(session_id),),
+            ).fetchone()
+            assignment = json.loads(linha["assignment_json"])
+            assignment["itens"].append(
+                {
+                    "kind": "new",
+                    "item_id": "A1-U2-s1-i1",
+                    "opportunity_id": None,
+                    "unit_id": "A1-U2",
+                    "step_id": "A1-U2-s1",
+                    "estimated_min": 0,
+                    "item_kind": "verificada",
+                    "variante": "normal",
+                    "apoio": False,
+                    "occurrence_id": "occ-outra",
+                }
+            )
+            conn.execute(
+                "UPDATE learning_sessions SET assignment_json = ? WHERE id = ?",
+                (json.dumps(assignment, ensure_ascii=False, sort_keys=True), int(session_id)),
+            )
+    finally:
+        conn.close()
+    # O request manda a `occurrence_id` do item ATIVO (o `A1-U1-s2-i1`)
+    # com o `item_id` de OUTRA unidade -> 409 `item_nao_ativo`.
+    ativo = dict(itens[0])
+    ativo["item_id"] = "A1-U2-s1-i1"
     resp = _submeter(client, session_id, ativo, "qualquer", submission_id="sub-outra")
     assert resp.status_code == 409, resp.text
     assert resp.json()["detail"]["reason"] == "item_nao_ativo"
@@ -2158,6 +2213,51 @@ def test_d2_a_falha_do_degrau_desfaz_a_evidencia_e_o_reenvio_cura(client, monkey
     # O degrau foi gravado (o reparo valido zera o degrau).
     assert _item_ativo(client)["rung"] == 0
     assert _item_ativo(client)["repair_state"] == "resolvido"
+
+
+def test_d2_o_replay_cura_o_degrau_faltante(client, monkeypatch):
+    """(D2) O REPLAY (P0) CURA o degrau faltante: se uma evidencia de
+    REPARO ficou commitada sem o degrau (o estado que a falha antiga
+    produzia), o reenvio da MESMA `submission_id` regrava o degrau — o
+    `repair_state`/`rung` deixam de ser falsos."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    ativo = itens[0]
+    item_id = str(ativo["item_id"])
+    assert _submeter(
+        client, session_id, ativo, "errado-xyz", submission_id="s1"
+    ).status_code == 200
+    reparo = _submeter(
+        client, session_id, ativo, _chave_de(item_id), submission_id="s2", repair=True
+    )
+    assert reparo.status_code == 200, reparo.text
+    # O estado QUE O DEFEITO PRODUZIA: a evidencia do reparo existe e o
+    # degrau NAO.
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute("DELETE FROM ladder_state")
+    finally:
+        conn.close()
+    assert _item_ativo(client)["repair_state"] == "resolvido"
+    assert _item_ativo(client)["rung"] == 0
+    # O REPLAY cura: o degrau volta a ser gravado.
+    replay = _submeter(
+        client, session_id, ativo, _chave_de(item_id), submission_id="s2", repair=True
+    )
+    assert replay.status_code == 200, replay.text
+    conn = db.get_connection()
+    try:
+        linha = conn.execute(
+            "SELECT rung FROM ladder_state WHERE occurrence_id = ?",
+            (ativo["occurrence_id"],),
+        ).fetchone()
+    finally:
+        conn.close()
+    assert linha is not None, "o replay nao curou o degrau faltante"
+    assert int(linha["rung"]) == 0
+    # E nada foi gravado a mais na `attempts` (o replay e idempotente).
+    assert len(_tentativas(user["id"])) == 2
 
 
 def test_d3_o_replay_devolve_o_mesmo_corpo(client):

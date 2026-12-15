@@ -2564,6 +2564,58 @@ def _ocorrencia_da_tentativa(linha) -> dict:
     return {}
 
 
+def _item_atribuido_ao_plano(itens: list, item_id: str) -> bool:
+    """O `item_id` do cliente esta ATRIBUIDO no plano do dia?
+
+    A checagem (iii) do briefing: "o `unit_id`/`step_id` derivado do item
+    **deve bater** com o item atribuído no plano do dia (`assignment_json`)
+    → **422** se não bater". Um item que NAO esta na lista atribuida
+    (de outra unidade, por exemplo) nao bate com o plano -> 422
+    `item_nao_atribuido` (todo 8 (D6)).
+    """
+    for item in itens or []:
+        if isinstance(item, dict) and str(item.get("item_id") or "") == str(item_id):
+            return True
+    return False
+
+
+def _curar_degrau_faltante(user_id: int, linha) -> None:
+    """O REPLAY cura o degrau do ladder faltante (todo 8 (D2)).
+
+    Se a evidencia gravada e um REPARO (`repair_of` preenchido) e a
+    ocorrencia NAO tem degrau gravado, o replay regrava o degrau — o
+    resultado observavel do reparo (a evidencia) ja existe, so o degrau
+    ficou para tras (uma falha de gravacao). Sem esse cura, o
+    `repair_state` ficaria `resolvido` com o `rung=0` falso para
+    sempre (o replay P0 e idempotente: ele nao re-grava a evidencia).
+
+    A cura e TOLERANTE: uma falha aqui NAO pode derrubar o replay (o
+    dado da evidencia ja esta gravado).
+    """
+    if _valor(linha, "repair_of") is None:
+        return
+    session_id = _valor(linha, "session_id")
+    occurrence_id = str(_valor(linha, "occurrence_id") or "")
+    if session_id is None or not occurrence_id:
+        return
+    try:
+        estado = errors.get_ladder_state(int(user_id), int(session_id), occurrence_id)
+    except errors.LadderDomainError:
+        return
+    if estado is not None:
+        return  # o degrau ja existe: nada a curar
+    detalhes = _detalhes(linha)
+    score = detalhes.get("score")
+    _gravar_degrau_do_ladder(
+        int(user_id),
+        int(session_id),
+        occurrence_id,
+        str(_valor(linha, "item_id") or ""),
+        str(_valor(linha, "evidence_state") or "desconhecida"),
+        (float(score) if isinstance(score, (int, float)) else None),
+    )
+
+
 @router.post("/learning/attempts/v2")
 def learning_attempt_v2(
     payload: AttemptV2Request,
@@ -2611,6 +2663,12 @@ def learning_attempt_v2(
                 RAZAO_SUBMISSION_CONFLITANTE,
                 "esta submission_id ja foi usada com outro payload",
             )
+        # O REPLAY CURA o degrau faltante (todo 8 (D2)): se a evidencia
+        # gravada e um REPARO e o degrau do ladder nao existe (uma
+        # falha anterior deixou a evidencia commitada sem o degrau),
+        # o replay regrava o degrau. Sem isso, o `repair_state` ficaria
+        # `resolvido` com o `rung=0` falso para sempre.
+        _curar_degrau_faltante(user_id, existente)
         # Replay EXATO -> 200 idempotente (a tentativa existente volta,
         # com o MESMO corpo da primeira resposta — todo 8 (D3)).
         return _resposta_do_replay(existente, user_id)
@@ -2700,9 +2758,21 @@ def learning_attempt_v2(
         if indice_atual < 0 or indice_atual >= len(itens_atuais):
             _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
         ativo_atual = itens_atuais[indice_atual]
-        # A ocorrencia do request tem de ser a ATIVA **AGORA** (o
-        # `plan/skip` concorrente pode ter movido o cursor): senao o
-        # item nao e o ativo -> 409 e NADA gravado.
+        # (iii) O `unit_id`/`step_id` DERIVADO do item do cliente tem de
+        # BATER com o item ATRIBUIDO no plano do dia (todo 8 (D6)) — a
+        # evidencia e sempre gravada contra a unidade do ITEM, nunca
+        # contra a unidade de referencia da sessao. Um item de outra
+        # unidade que NAO esta atribuido no plano -> **422**
+        # `item_nao_atribuido`.
+        if not _item_atribuido_ao_plano(itens_atuais, payload.item_id):
+            _recusa_422(
+                "item_nao_atribuido",
+                "o item nao bate com o item atribuido no plano do dia",
+            )
+        # (iii-bis) A `occurrence_id` do request tem de ser a do item
+        # ATIVO e o `item_id` do cliente tem de ser o dela -> **409**
+        # `item_nao_ativo`. A comparacao acontece AGORA (dentro do
+        # lock): um `plan/skip` concorrente pode ter movido o cursor.
         if str(ativo_atual.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
             _conflito(
                 RAZAO_ITEM_NAO_ATIVO,
