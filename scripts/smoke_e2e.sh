@@ -697,10 +697,20 @@ run_preflight() {
     echo "app: $(cat "$TMPV/app.inspect")"
 
     # --- 4.7 proveniencia da imagem ----------------------------------------
-    local head_sha dirty
+    # O hash citado no motivo do SKIPPED e o COMMIT DO CODIGO: o commit
+    # que contem `compose.smoke.yaml` + `scripts/smoke_e2e.sh`. Ele e
+    # ESTAVEL: commits posteriores que so tocam `.omo/` (a evidencia, a
+    # nota) nao o mudam — e o que impede o regresso infinito "a evidencia
+    # cita o hash, mas o commit da evidencia muda o hash".
+    #
+    # O `git rev-parse HEAD` tambem e impresso, para o registro completo.
+    local head_sha code_sha dirty
     head_sha="$(git rev-parse HEAD)"
+    code_sha="$(git log -1 --format=%H -- $SMOKE_FILES 2>/dev/null)"
+    [ -n "$code_sha" ] || code_sha="$head_sha"
     dirty="$(git diff --stat HEAD -- $SMOKE_FILES)"
     echo "git rev-parse HEAD = $head_sha"
+    echo "commit do CODIGO do smoke (compose.smoke.yaml + scripts/smoke_e2e.sh) = $code_sha"
     echo "git diff --stat HEAD -- $SMOKE_FILES = '${dirty:-<vazio: checkout limpo>}'"
     echo "app: Created/Id/Size = $(cat "$TMPV/app.inspect")"
 
@@ -785,10 +795,10 @@ print(find(d, {"image_id","imageId","image","Id","id_imagem"}))
     echo "candidatos com 'commit' em .omo/**/*.json: [$(grep -rlE '"commit"|"git_commit"|commit_sha' .omo --include='*.json' 2>/dev/null | tr '\n' ' ')]"
     echo "candidatos com 'image' em .omo/**/*.json: [$(grep -rlE '"image"|"image_id"|"Id"' .omo --include='*.json' 2>/dev/null | tr '\n' ' ')]"
     if [ -z "$reg_found" ]; then
-        skip "registro de build \`commit → image ID\` ausente para o commit \`$head_sha\`; esta onda não tem gate de build"
+        skip "registro de build \`commit → image ID\` ausente para o commit \`$code_sha\`; esta onda não tem gate de build"
     fi
-    if [ "$reg_commit" != "$head_sha" ]; then
-        skip "registro de build registra o commit \`$reg_commit\`, diferente do HEAD \`$head_sha\`; esta onda não tem gate de build"
+    if [ "$reg_commit" != "$code_sha" ]; then
+        skip "registro de build registra o commit \`$reg_commit\`, diferente do commit do codigo do smoke \`$code_sha\`; esta onda não tem gate de build"
     fi
     local img_id
     img_id="$(awk '{print $1}' "$TMPV/app.inspect")"
@@ -813,9 +823,12 @@ RE_EVIDENCIA=".omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt"
 RE_NOTA=".omo/notepads/task21.md"
 
 check_consistency() {
-    local head_sha
+    local head_sha code_sha
     head_sha="$(git rev-parse HEAD)"
+    code_sha="$(git log -1 --format=%H -- $SMOKE_FILES 2>/dev/null)"
+    [ -n "$code_sha" ] || code_sha="$head_sha"
     echo "[check] HEAD do run = $head_sha"
+    echo "[check] commit do CODIGO do smoke = $code_sha"
     local rc=0
 
     for f in "$RE_EVIDENCIA" "$RE_NOTA"; do
@@ -834,6 +847,10 @@ check_consistency() {
             continue
         fi
         echo "[check] hash autoritativo = $autoritativo"
+        if [ "$autoritativo" != "$code_sha" ]; then
+            echo "[check] FALHA: $f cita $autoritativo, mas o commit do codigo do smoke e $code_sha"
+            rc=1
+        fi
         # todos os hashes citados em motivos de SKIPPED
         local hashes
         hashes="$(grep -oE 'SKIPPED \(registro de build .*commit .{1,3}[0-9a-f]{40}' "$f" \
