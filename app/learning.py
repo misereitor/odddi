@@ -2327,6 +2327,7 @@ def _gravar_degrau_do_ladder(
     item_id: str,
     evidence_state: str,
     score: float | None,
+    conn=None,
 ) -> int:
     """Move o degrau do ladder da ocorrencia (todo 6 (d)).
 
@@ -2337,10 +2338,18 @@ def _gravar_degrau_do_ladder(
 
     A familia e a ATIVA da sessao (`app.errors.session_family`) — o
     degrau e por OCORRENCIA (regra 18).
+
+    `conn=` (todo 8 (D2)): com a conexao do CHAMADOR, a gravacao entra
+    na TRANSACAO dele — a evidencia do reparo, o cursor e o degrau passam
+    a ser uma operacao ATOMICA (regra 17): uma falha aqui desfaz TUDO
+    (e o cliente pode reenviar). Sem `conn`, o helper abre a propria
+    transacao (o `app/errors.py` faz o commit).
     """
     atual = 0
     try:
-        estado = errors.get_ladder_state(int(user_id), int(session_id), str(occurrence_id))
+        estado = errors.get_ladder_state(
+            int(user_id), int(session_id), str(occurrence_id), conn=conn
+        )
     except errors.LadderDomainError:
         estado = None
     if estado:
@@ -2357,7 +2366,7 @@ def _gravar_degrau_do_ladder(
         resultado = errors.REPAIR_UNKNOWN
     novo = errors.next_rung(atual, resultado)
     try:
-        familia = errors.session_family(int(user_id), int(session_id))
+        familia = errors.session_family(int(user_id), int(session_id), conn=conn)
     except Exception:
         familia = None
     try:
@@ -2368,6 +2377,7 @@ def _gravar_degrau_do_ladder(
             str(item_id),
             int(novo),
             familia,
+            conn=conn,
         )
     except errors.LadderDomainError:
         return atual
@@ -2482,22 +2492,76 @@ def _payload_do_attempt_v2(
     return corpo
 
 
-def _resposta_do_replay(linha) -> dict:
-    """A resposta do REPLAY (200 idempotente) — a tentativa existente."""
+def _resposta_do_replay(linha, user_id: int) -> dict:
+    """A resposta do REPLAY (200 idempotente) — a tentativa existente.
+
+    O corpo e o MESMO da primeira resposta (todo 8 (D3)): o
+    `answer_key` do item FECHADO (e o que o runner precisa para mostrar
+    o feedback — todo 15 (b0)(iii)), o `unit_status` (o derive real) e
+    o `next_step_id` (o proximo passo da escada).
+
+    A chave so pode ser RE-CONSTRUIDA do item de CURRICULO (o
+    `details_json` nao a carrega — e ele nunca carrega o gabarito,
+    regra 19). A `variante='curta'` do plateau e a chave CURTA
+    congelada no `assignment_json` da ocorrencia.
+    """
     detalhes = _detalhes(linha)
     attempt = dict(linha)
     attempt["details_json"] = detalhes
     score = detalhes.get("score")
+    unit_id = str(linha["unit_id"] or "")
+    step_id = linha["step_id"]
+    kind = str(linha["kind"] or "")
+    item_id = str(linha["item_id"] or "")
+    item = curriculum.get_item(item_id) if item_id else None
+    chave = None
+    if item is not None and kind in ("closed_item", "sondagem"):
+        chave = _chave_curada_da_ocorrencia(
+            _ocorrencia_da_tentativa(linha), item
+        )
+    tentativas = _tentativas_do_aluno(user_id)
+    derive = scoring.unit_mastery(unit_id, tentativas)
     return _payload_do_attempt_v2(
         evidence_state=str(linha["evidence_state"] or "desconhecida"),
         score=(float(score) if isinstance(score, (int, float)) else None),
-        unit_id=str(linha["unit_id"] or ""),
-        step_id=linha["step_id"],
-        answer_key=None,
+        unit_id=unit_id,
+        step_id=step_id,
+        answer_key=_answer_key_do_item(chave or {}, kind),
         attempt=attempt,
         occurrence_id=str(linha["occurrence_id"] or ""),
         repair=linha["repair_of"] is not None,
+        unit_status=derive.get("status"),
+        next_step_id=_proximo_step_da_unidade(unit_id, step_id),
     )
+
+
+def _ocorrencia_da_tentativa(linha) -> dict:
+    """A OCORRENCIA de uma tentativa gravada (o `assignment_json` da
+    sessao).
+
+    Serve para re-construir a chave curada da variacao (`curta`) no
+    replay — a chave e a DA OCORRENCIA (todo 8 (iii-bis)).
+    """
+    session_id = _valor(linha, "session_id")
+    occurrence_id = str(_valor(linha, "occurrence_id") or "")
+    if session_id is None or not occurrence_id:
+        return {}
+    try:
+        sessao = db.get_plan_session(
+            int(_valor(linha, "user_id") or 0), int(session_id)
+        )
+    except (TypeError, ValueError):
+        return {}
+    if sessao is None:
+        return {}
+    assignment = db.assignment_do_plano(sessao)
+    itens = assignment.get("itens")
+    if not isinstance(itens, list):
+        return {}
+    for item in itens:
+        if isinstance(item, dict) and str(item.get("occurrence_id") or "") == occurrence_id:
+            return item
+    return {}
 
 
 @router.post("/learning/attempts/v2")
@@ -2547,8 +2611,9 @@ def learning_attempt_v2(
                 RAZAO_SUBMISSION_CONFLITANTE,
                 "esta submission_id ja foi usada com outro payload",
             )
-        # Replay EXATO -> 200 idempotente (a tentativa existente volta).
-        return _resposta_do_replay(existente)
+        # Replay EXATO -> 200 idempotente (a tentativa existente volta,
+        # com o MESMO corpo da primeira resposta — todo 8 (D3)).
+        return _resposta_do_replay(existente, user_id)
 
     # (3) A guarda de sessao encerrada (P1).
     status_sessao = str(sessao["status"] or "")
@@ -2569,11 +2634,6 @@ def learning_attempt_v2(
             "texto digitado nao pode alegar origem vocal",
         )
 
-    assignment = db.assignment_do_plano(sessao)
-    itens = assignment.get("itens")
-    if not isinstance(itens, list) or not itens:
-        _conflito(RAZAO_ITEM_NAO_ATIVO, "a sessao nao tem um plano atribuido")
-
     # (ii) O `item_id` do cliente tem que EXISTIR no curriculo -> 422
     # (a checagem vem ANTES da guarda de posicao: e o item invalido
     # que o servidor nomeia, nao um conflito de cursor).
@@ -2583,8 +2643,10 @@ def learning_attempt_v2(
             f"item_id inexistente no curriculo: {payload.item_id!r}",
         )
 
-    # A PROVA e validada AQUI (fora do lock de escrita): a leitura nao
-    # muda nada — o `consumed_at` so e gravado na transacao de baixo.
+    # A PROVA e validada AQUI (a leitura nao muda nada — o
+    # `consumed_at` so e gravado na transacao de baixo). A validacao
+    # AUTORITATIVA acontece DENTRO do lock (o `consumed_at` pode ter
+    # mudado entre as duas).
     _validar_prova_v2(
         None,
         user_id=user_id,
@@ -2593,77 +2655,100 @@ def learning_attempt_v2(
         session_id=int(payload.session_id),
     )
 
-    # (5) A guarda de POSICAO (g0c): a ocorrencia precisa ser a do item
-    # ATIVO e o `item_id` do cliente precisa ser o dela (checagem
-    # (iii-bis)).
-    indice = _indice_do_ativo(assignment)
-    if indice < 0 or indice >= len(itens):
-        _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
-    ativo = itens[indice]
-    if str(ativo.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
-        _conflito(
-            RAZAO_ITEM_NAO_ATIVO,
-            "esta occurrence nao e o item ativo do plano",
-        )
-    if str(ativo.get("item_id") or "") != str(payload.item_id or ""):
-        _conflito(
-            RAZAO_ITEM_NAO_ATIVO,
-            "o item_id enviado nao e o item da occurrence ativa",
-        )
-
-    # A DERIVACAO (regra 11): o `kind`/`unit_id`/`step_id`/`evidence_state`
-    # sao do SERVIDOR.
-    item, kind, unit_id, step_id = _derivacao_do_item(ativo)
-    chave = _chave_curada_da_ocorrencia(ativo, item)
-
-    # A occurrence precisa BATER com o item atribuido (a evidencia e
-    # sempre contra a unidade do ITEM).
-    if str(ativo.get("unit_id") or "") != unit_id or str(ativo.get("step_id") or "") != step_id:
-        _recusa_422(
-            "item_nao_atribuido",
-            "o item nao bate com o item atribuido no plano do dia",
-        )
-
-    evidencias = _evidencias_da_ocorrencia(
-        user_id, int(payload.session_id), payload.occurrence_id
-    )
-    errada = _evidencia_errada(evidencias)
-
-    # (g0c)(i-ter) A submissao COMUM sobre a ocorrencia com evidencia
-    # ERRADA -> 409 `reparo_pendente` (o reparo e o `skip` sao as duas
-    # saidas legitimas). A guarda vale nos DOIS estados de reparo.
-    if not payload.repair and errada is not None:
-        _conflito(
-            RAZAO_REPARO_PENDENTE,
-            "ha um reparo pendente: corrija o item ou pule-o",
-        )
-    if payload.repair and errada is None:
-        _recusa_422(
-            RAZAO_REPARO_SEM_EVIDENCIA,
-            "repair: true exige uma evidencia verificada errada anterior "
-            "na mesma occurrence",
-        )
-
-    # (v) `response` nao vazio para item `verificada` -> 422.
-    tipo_item = str(item.get("kind") or "")
+    # (v) A ENTREGA precisa ser NAO VAZIA em QUALQUER item (todo 8
+    # (D5)): "producao vazia nao gera credito". Num item fechado a
+    # entrega vazia e uma recusa (422); num item de PRODUCAO ela
+    # TAMBMEN e uma recusa — uma string vazia nao e uma producao
+    # (regra 2: `praticada` = "o aluno entregou uma producao") e duas
+    # entregas vazias nao podem DOMINAR a unidade.
+    #
+    # A checagem e independente do TIPO do item (nenhum item aceita
+    # entrega vazia): ela fica aqui, antes do lock.
     resposta = payload.response
-    if tipo_item == "verificada" and not str(resposta or "").strip():
+    if not str(resposta or "").strip():
         _recusa_422(
             "resposta_vazia",
-            "item fechado exige resposta nao vazia (producao vazia nao gera credito)",
+            "a entrega precisa ser nao vazia (producao vazia nao gera "
+            "credito)",
         )
 
-    marcadores = _marcadores_da_ocorrencia(
-        kind=kind,
-        item=item,
-        action=payload.action,
-        occurrence=ativo,
-        payload=payload,
-    )
-
-    # (6)/(7) A GRAVACAO + o avanco do cursor na MESMA transacao.
-    degrau_para_gravar = False
+    # (6)/(7) A GRAVACAO + o avanco do cursor + o degrau do ladder na
+    # MESMA transacao (regra 17 — a evidencia, o cursor e o degrau sao
+    # consistentes entre si ou nao ha nada gravado).
+    #
+    # O `assignment_json` e RE-LIDO DENTRO do lock (todo 8 (D1)): a
+    # leitura de fora do lock seria um LOST UPDATE — um `plan/skip`
+    # concorrente grava `cursor=2` entre a leitura e a gravacao e a
+    # submissao gravaria `cursor=1` (o cursor REGRESSA) e apagaria o
+    # `status='pulado'`. O cursor gravado e calculado a partir do
+    # estado lido DENTRO do lock.
     with _escrita() as conn:
+        # O assignment RE-LIDO dentro do lock (o estado atual).
+        sessao_atual = conn.execute(
+            "SELECT id, user_id, status, unit_id, step_id, assignment_json,"
+            " plan_date, plan_id FROM learning_sessions"
+            " WHERE id = ? AND user_id = ?",
+            (int(payload.session_id), user_id),
+        ).fetchone()
+        if sessao_atual is None:
+            _nao_encontrado("sessao inexistente para este usuario")
+        assignment = db.assignment_do_plano(sessao_atual)
+        itens_atuais = assignment.get("itens")
+        if not isinstance(itens_atuais, list) or not itens_atuais:
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "a sessao nao tem um plano atribuido")
+        indice_atual = _indice_do_ativo(assignment)
+        if indice_atual < 0 or indice_atual >= len(itens_atuais):
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+        ativo_atual = itens_atuais[indice_atual]
+        # A ocorrencia do request tem de ser a ATIVA **AGORA** (o
+        # `plan/skip` concorrente pode ter movido o cursor): senao o
+        # item nao e o ativo -> 409 e NADA gravado.
+        if str(ativo_atual.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
+            _conflito(
+                RAZAO_ITEM_NAO_ATIVO,
+                "esta occurrence nao e o item ativo do plano",
+            )
+        if str(ativo_atual.get("item_id") or "") != str(payload.item_id or ""):
+            _conflito(
+                RAZAO_ITEM_NAO_ATIVO,
+                "o item_id enviado nao e o item da occurrence ativa",
+            )
+        # A DERIVACAO e recalculada sobre a OCORRENCIA ATUAL (a chave
+        # curada e a dela — a variacao `curta` do plateau).
+        item, kind, unit_id, step_id = _derivacao_do_item(ativo_atual)
+        chave = _chave_curada_da_ocorrencia(ativo_atual, item)
+        if (
+            str(ativo_atual.get("unit_id") or "") != unit_id
+            or str(ativo_atual.get("step_id") or "") != step_id
+        ):
+            _recusa_422(
+                "item_nao_atribuido",
+                "o item nao bate com o item atribuido no plano do dia",
+            )
+        # As evidencias da ocorrencia, lidas DENTRO do lock (o reparo
+        # pendente e o reparo ja resolvido).
+        evidencias = _evidencias_da_ocorrencia(
+            user_id, int(payload.session_id), payload.occurrence_id
+        )
+        errada = _evidencia_errada(evidencias)
+        reparo_resolvido = _reparo_resolvido(evidencias)
+        if not payload.repair and errada is not None:
+            _conflito(
+                RAZAO_REPARO_PENDENTE,
+                "ha um reparo pendente: corrija o item ou pule-o",
+            )
+        if payload.repair and reparo_resolvido:
+            _conflito(
+                RAZAO_REPARO_PENDENTE,
+                "esta occurrence ja tem um reparo valido: siga em frente "
+                "(plan/skip) em vez de reparar de novo",
+            )
+        if payload.repair and errada is None:
+            _recusa_422(
+                RAZAO_REPARO_SEM_EVIDENCIA,
+                "repair: true exige uma evidencia verificada errada anterior "
+                "na mesma occurrence",
+            )
         # A prova e validada DENTRO do lock (o `consumed_at` muda aqui).
         prova = _validar_prova_v2(
             conn,
@@ -2671,6 +2756,16 @@ def learning_attempt_v2(
             stt_proof_id=payload.stt_proof_id,
             submission_id=payload.submission_id,
             session_id=int(payload.session_id),
+        )
+        # Os marcadores normativos do `details_json` (regra 16) — a
+        # DERIVACAO e do servidor (a divergencia do cliente fica
+        # registrada).
+        marcadores = _marcadores_da_ocorrencia(
+            kind=kind,
+            item=item,
+            action=payload.action,
+            occurrence=ativo_atual,
+            payload=payload,
         )
         marcadores.update(_marcadores_da_prova(prova, resposta, payload.action))
         # O score deterministico do item FECHADO (a chave curada da
@@ -2710,14 +2805,20 @@ def learning_attempt_v2(
             evidence_state=estado,
             conn=conn,
         )
-        # O DEGRAU do ladder: so um RESULTADO OBSERVAVEL o move. A
-        # gravacao acontece DEPOIS da transacao (o `app/errors.py` usa
-        # a PROPRIA conexao — grava-la dentro do lock de escrita
-        # travaria a transacao).
+        # O DEGRAU do ladder: so um RESULTADO OBSERVAVEL o move — e ele
+        # entra na MESMA transacao da evidencia (todo 8 (D2)): uma
+        # falha aqui desfaz a evidencia, o cursor E o degrau (nada fica
+        # commitado) e o cliente pode reenviar.
         if payload.repair:
-            degrau_para_gravar = True
-        else:
-            degrau_para_gravar = False
+            _gravar_degrau_do_ladder(
+                user_id,
+                int(payload.session_id),
+                str(payload.occurrence_id),
+                str(item.get("item_id") or payload.item_id),
+                estado,
+                score,
+                conn=conn,
+            )
         # O cursor so avanca quando a evidencia e VALIDA (g0d): item
         # fechado CERTO (`score >= 1.0`) ou item LIVRE (praticada).
         avancou = False
@@ -2755,19 +2856,6 @@ def learning_attempt_v2(
                 " atualizado_em = ? WHERE id = ? AND user_id = ?",
                 (step_id, unit_id, agora_iso, int(payload.session_id), user_id),
             )
-
-    # O DEGRAU do ladder: so um RESULTADO OBSERVAVEL o move (a gravacao
-    # acontece DEPOIS da transacao — o `app/errors.py` usa a propria
-    # conexao e travaria o lock de escrita).
-    if degrau_para_gravar:
-        _gravar_degrau_do_ladder(
-            user_id,
-            int(payload.session_id),
-            str(payload.occurrence_id),
-            str(item.get("item_id") or payload.item_id),
-            estado,
-            score,
-        )
 
     # O derive do status da unidade (fonte unica: `app.scoring`).
     tentativas = _tentativas_do_aluno(user_id)

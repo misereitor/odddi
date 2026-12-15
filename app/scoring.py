@@ -614,6 +614,13 @@ _DETALHES_COM_GABARITO: tuple[str, ...] = (
     "keywords_missing",
     "answer_key",
     "expected_word",
+    # O `option_index` e o indice da opcao ESCOLHIDA no item
+    # `multiple_choice` — quando a resposta esta CORRETA, ele e o
+    # indice da CHAVE: e o gabarito em forma numerica (todo 8 (D4)).
+    # O servidor usa o indice internamente (o `score_closed_item`
+    # continua devolvendo o diagnostico), mas o PERSISTIDO nao pode
+    # carrega-lo.
+    "option_index",
 )
 
 

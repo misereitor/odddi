@@ -418,11 +418,13 @@ def test_details_json_nunca_carrega_o_gabarito(client):
             alvo = item
             break
     assert alvo is not None, itens
+    # O item `s1-i1` so fica ATIVO depois dos itens da frente.
+    _avancar_ate(client, session_id, itens, alvo)
     resp = _submeter(
         client, session_id, alvo, _chave_de(str(alvo["item_id"])), submission_id="s1"
     )
     assert resp.status_code == 200, resp.text
-    detalhes = json.loads(_tentativas(user["id"])[0]["details_json"])
+    detalhes = json.loads(_tentativas(user["id"])[-1]["details_json"])
     assert "keywords_found" not in detalhes
     assert "keywords_missing" not in detalhes
     assert "answer_key" not in detalhes
@@ -1973,3 +1975,349 @@ def test_submission_id_obrigatorio_e_limitado(client):
         client, session_id, ativo, "x", submission_id="s" * 65
     )
     assert longo.status_code == 422, longo.text
+
+
+# ---------------------------------------------------------------------------
+# (REPARO) Os testes de REGRESSAO do verificador independente
+# ---------------------------------------------------------------------------
+#
+# Os seis defeitos achados na auditoria (CONFIRMED 0.78):
+#
+# - D1 (GRAVE): o cursor REGRESSA (lost update) — o `assignment_json` era
+#   lido FORA do lock e regravado DENTRO dele;
+# - D2 (GRAVE): o degrau do ladder era gravado FORA da transacao — uma
+#   falha deixava a evidencia do reparo COMMITADA sem degrau (e o
+#   replay P0 nao curava);
+# - D3 (MEDIO): o replay devolvia um corpo diferente do original (sem
+#   `answer_key`, `unit_status`/`next_step_id` reais);
+# - D4 (MEDIO): o `details_json` carregava o `option_index` (o indice da
+#   opcao CORRETA = o gabarito em forma numerica);
+# - D5 (MEDIO): uma entrega VAZIA em item de producao livre virava
+#   `praticada` e DOMINAVA a unidade;
+# - D7 (MENOR): o reparo podia ser repetido depois de um reparo VALIDO.
+
+
+def _assignment_da_sessao(user_id, session_id):
+    """O `assignment_json` da sessao (parseado)."""
+    sessao = _sessao(user_id, session_id)
+    return json.loads(sessao["assignment_json"])
+
+
+def test_d1_o_cursor_nao_regressa_com_um_skip_concorrente(client, monkeypatch):
+    """(D1) O cursor NAO REGRESSA: um `plan/skip` CONCORRENTE (que grava
+    `cursor=2` entre a LEITURA do `assignment_json` e a GRAVACAO da
+    submissao) nao pode ser sobrescrito por um `cursor=1` — nem o
+    `status='pulado'` pode ser apagado.
+
+    O `assignment_json` e RE-LIDO DENTRO do lock de escrita; o cursor
+    gravado sai do estado lido DENTRO do lock. A leitura de fora do lock
+    seria um LOST UPDATE.
+    """
+    import app.learning as learn
+
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    ativo = itens[0]
+
+    # O `plan/skip` CONCORRENTE: uma escrita SEPARADA (outra conexao)
+    # grava `cursor=2` e o `status='pulado'` entre a LEITURA (fora do
+    # lock) e a GRAVACAO da submissao (dentro do lock).
+    #
+    # O ponto de injecao e a validacao da PROVA (o ultimo passo ANTES
+    # do lock — tanto na versao antiga quanto na nova): e ali que a
+    # janela do TOCTOU existe.
+    original_validar = learn._validar_prova_v2
+    injetado = {"feito": False}
+
+    def _validar_com_skip(conn, **kwargs):
+        if not injetado["feito"]:
+            injetado["feito"] = True
+            _skip_concorrente(user["id"], session_id)
+        return original_validar(conn, **kwargs)
+
+    monkeypatch.setattr(learn, "_validar_prova_v2", _validar_com_skip)
+
+    resp = _submeter(
+        client, session_id, ativo, _chave_de(str(ativo["item_id"])), submission_id="s1"
+    )
+    monkeypatch.setattr(learn, "_validar_prova_v2", original_validar)
+    # O `skip` concorrente happened: o cursor esta em 2 e o item 0 esta
+    # marcado como `pulado`.
+    assignment = _assignment_da_sessao(user["id"], session_id)
+    assert assignment["cursor"] == 2, assignment["cursor"]
+    assert assignment["itens"][0].get("status") == "pulado", assignment["itens"][0]
+    # A submissao NAO regravou o estado concorrente: o cursor nao
+    # regrediu (2 -> 1 seria o LOST UPDATE) e o marcador do `skip`
+    # sobreviveu.
+    assert assignment["cursor"] >= 2, assignment["cursor"]
+    assert assignment["itens"][0].get("status") == "pulado", assignment["itens"][0]
+    # E o item cujo `occurrence_id` o request mandou NAO e mais o ativo
+    # (o `skip` concorrente moveu o cursor): a submissao e recusada com
+    # 409 `item_nao_ativo` e NADA e gravado.
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["reason"] == "item_nao_ativo"
+    assert _tentativas(user["id"]) == []
+
+
+def _skip_concorrente(user_id, session_id):
+    """O `plan/skip` CONCORRENTE: grava `cursor=2` + `status='pulado'`
+    numa CONEXAO SEPARADA (como um outro request faria)."""
+    conn = db.get_connection()
+    try:
+        with conn:
+            linha = conn.execute(
+                "SELECT assignment_json FROM learning_sessions"
+                " WHERE id = ? AND user_id = ?",
+                (int(session_id), int(user_id)),
+            ).fetchone()
+            assignment = json.loads(linha["assignment_json"])
+            assignment["itens"][0]["status"] = "pulado"
+            assignment["itens"][1]["status"] = "pulado"
+            assignment["cursor"] = 2
+            conn.execute(
+                "UPDATE learning_sessions SET assignment_json = ?"
+                " WHERE id = ? AND user_id = ?",
+                (
+                    json.dumps(assignment, ensure_ascii=False, sort_keys=True),
+                    int(session_id),
+                    int(user_id),
+                ),
+            )
+    finally:
+        conn.close()
+
+
+def test_d2_a_falha_do_degrau_desfaz_a_evidencia_e_o_reenvio_cura(client, monkeypatch):
+    """(D2) A falha na gravacao do DEGRAU do ladder desfaz TUDO (a
+    evidencia do reparo, o cursor E o degrau): a tabela `attempts` fica
+    VAZIA, o cliente recebe 500 e o REENVIO funciona (a evidencia e o
+    degrau sao gravados).
+
+    A atomicidade (regra 17): a evidencia, o cursor e o degrau de uma
+    submissao sao consistentes entre si ou nao ha nada gravado.
+    """
+    import app.errors as errors_mod
+    import app.learning as learn
+
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    ativo = itens[0]
+    item_id = str(ativo["item_id"])
+    # O ERRO (a evidencia que habilita o reparo).
+    assert _submeter(
+        client, session_id, ativo, "errado-xyz", submission_id="s1"
+    ).status_code == 200
+    antes = len(_tentativas(user["id"]))
+
+    original = errors_mod.persist_ladder_state
+
+    def _falha(*args, **kwargs):
+        raise RuntimeError("falha injetada na gravacao do degrau")
+
+    monkeypatch.setattr(errors_mod, "persist_ladder_state", _falha)
+    monkeypatch.setattr(learn.errors, "persist_ladder_state", _falha)
+    # O TestClient relanca a excecao do servidor por padrao: com
+    # `raise_server_exceptions=False` a resposta 500 e observavel.
+    with TestClient(app, raise_server_exceptions=False) as cliente_500:
+        cliente_500.cookies.update(client.cookies)
+        reparo = cliente_500.post(
+            "/api/learning/attempts/v2",
+            json={
+                "session_id": int(session_id),
+                "occurrence_id": ativo["occurrence_id"],
+                "item_id": item_id,
+                "response": _chave_de(item_id),
+                "submission_id": "s2",
+                "action": "texto",
+                "repair": True,
+            },
+        )
+    # So o patch do motor volta ao normal (o `monkeypatch.undo()`
+    # desfaz TUDO, inclusive o `DB_PATH`).
+    monkeypatch.setattr(errors_mod, "persist_ladder_state", original)
+    monkeypatch.setattr(learn.errors, "persist_ladder_state", original)
+    # O servidor devolveu 500 (a falha e do servidor, nao do cliente).
+    assert reparo.status_code == 500, reparo.text
+    # NADA foi commitado: a evidencia do reparo nao existe.
+    assert len(_tentativas(user["id"])) == antes
+    # O REENVIO (a MESMA `submission_id`) funciona: a evidencia e o
+    # degrau sao gravados juntos.
+    reenvio = _submeter(
+        client,
+        session_id,
+        ativo,
+        _chave_de(item_id),
+        submission_id="s2",
+        repair=True,
+    )
+    assert reenvio.status_code == 200, reenvio.text
+    assert reenvio.json()["evidence_state"] == "verificada"
+    linhas = _tentativas(user["id"])
+    assert len(linhas) == antes + 1
+    assert linhas[-1]["repair_of"] == linhas[0]["id"]
+    # O degrau foi gravado (o reparo valido zera o degrau).
+    assert _item_ativo(client)["rung"] == 0
+    assert _item_ativo(client)["repair_state"] == "resolvido"
+
+
+def test_d3_o_replay_devolve_o_mesmo_corpo(client):
+    """(D3) O replay (P0) devolve o MESMO corpo da primeira resposta: o
+    `answer_key` do item FECHADO (o que o runner precisa para o
+    feedback), o `unit_status` e o `next_step_id` reais."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    ativo = itens[0]
+    original = _submeter(
+        client, session_id, ativo, _chave_de(str(ativo["item_id"])), submission_id="s1"
+    )
+    assert original.status_code == 200, original.text
+    corpo_original = original.json()
+    replay = _submeter(
+        client, session_id, ativo, _chave_de(str(ativo["item_id"])), submission_id="s1"
+    )
+    assert replay.status_code == 200, replay.text
+    corpo_replay = replay.json()
+    assert set(corpo_original) == set(corpo_replay)
+    # O `answer_key` (o gabarito do item FECHADO) volta no replay.
+    assert corpo_replay["answer_key"] == corpo_original["answer_key"]
+    assert corpo_replay["answer_key"]
+    # O `unit_status` e o `next_step_id` sao os REAIS (nunca `null`).
+    assert corpo_replay["unit_status"] == corpo_original["unit_status"]
+    assert corpo_replay["unit_status"] is not None
+    assert corpo_replay["next_step_id"] == corpo_original["next_step_id"]
+    assert corpo_replay["next_step_id"] is not None
+    # E o replay nao grava nada novo.
+    assert len(_tentativas(user["id"])) == 1
+
+
+def test_d4_o_option_index_nao_vai_para_o_details_json(client):
+    """(D4) O `details_json` NAO carrega o `option_index`: num item
+    `multiple_choice` ele e o indice da opcao ESCOLHIDA — quando a
+    resposta esta correta, ele e o indice da CHAVE (o gabarito em forma
+    numerica)."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    # Um item `multiple_choice` (o `s1`).
+    alvo = None
+    for item in itens:
+        if str(item.get("item_id") or "").endswith("-s1-i1"):
+            alvo = item
+            break
+    assert alvo is not None, itens
+    # O item `s1-i1` so fica ATIVO depois dos itens da frente.
+    _avancar_ate(client, session_id, itens, alvo)
+    resp = _submeter(
+        client, session_id, alvo, _chave_de(str(alvo["item_id"])), submission_id="s1"
+    )
+    assert resp.status_code == 200, resp.text
+    detalhes = json.loads(_tentativas(user["id"])[-1]["details_json"])
+    assert "option_index" not in detalhes
+    # O `score_closed_item` CONTINUA devolvendo o diagnostico (o servidor
+    # usa o indice internamente).
+    from app import scoring
+
+    item = curriculum.get_item(str(alvo["item_id"]))
+    score, detail = scoring.score_closed_item(item, _chave_de(str(alvo["item_id"])))
+    assert score == 1.0
+    assert "option_index" in detail
+
+
+def test_d5_a_entrega_vazia_em_item_de_producao_nao_domina_a_unidade(client, monkeypatch):
+    """(D5) A entrega VAZIA em item de PRODUCAO LIBRE e recusada (422
+    `resposta_vazia`): "producao vazia nao gera credito". Duas
+    entregas vazias em dias distintos NAO podem DOMINAR a unidade."""
+    import app.learning as learn
+
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    livre = None
+    for item in itens:
+        if item.get("item_kind") == "praticada":
+            livre = item
+            break
+    assert livre is not None, itens
+    _avancar_ate(client, session_id, itens, livre)
+    # A entrega VAZIA e recusada (nada gravado).
+    resp = _submeter(client, session_id, livre, "", submission_id="s1")
+    assert resp.status_code == 422, resp.text
+    assert resp.json()["detail"]["reason"] == "resposta_vazia"
+    assert not [
+        linha
+        for linha in _tentativas(user["id"])
+        if linha["evidence_state"] == "praticada"
+    ]
+    # A unidade NAO fica `dominada` por causa da entrega vazia.
+    T1 = T0 + DIA
+    monkeypatch.setattr(learn, "_relogio_do_servidor", lambda: T1)
+    assert client.get("/api/learning/units/A1-U1").json()["status"] != "dominada"
+
+
+def test_d5_a_entrega_vazia_em_item_de_producao_dos_dois_dias_nao_domina(client, monkeypatch):
+    """(D5) O roteiro INTEIRO do defeito: duas submissoes com
+    `response=""` no `s4` em dias distintos -> a unidade NAO vira
+    `dominada` (a `praticada` guiada do `s3` tambem nao conta)."""
+    import app.learning as learn
+
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    _executar_bateria(client, session_id, itens)
+    _executar_s3(client, session_id, itens)
+    assert client.post(
+        "/api/learning/plan/finish", json={"session_id": int(session_id)}
+    ).status_code == 200
+    T1 = T0 + DIA
+    monkeypatch.setattr(learn, "_relogio_do_servidor", lambda: T1)
+    session2, itens2, _ = _abrir_plano(client, user)
+    s4 = [i for i in itens2 if str(i.get("step_id") or "").endswith("-s4")]
+    assert s4, itens2
+    # A entrega VAZIA e recusada (nao ha `praticada` gravada).
+    resp = _submeter(client, session2, s4[0], "", submission_id="s4-1")
+    assert resp.status_code == 422, resp.text
+    assert client.post(
+        "/api/learning/plan/finish", json={"session_id": int(session2)}
+    ).status_code == 200
+    T2 = T1 + DIA
+    monkeypatch.setattr(learn, "_relogio_do_servidor", lambda: T2)
+    session3, itens3, _ = _abrir_plano(client, user)
+    s4b = [i for i in itens3 if str(i.get("step_id") or "").endswith("-s4")]
+    assert s4b, itens3
+    resp = _submeter(client, session3, s4b[0], "", submission_id="s4-2")
+    assert resp.status_code == 422, resp.text
+    # A unidade NAO e `dominada` (nao ha DUAS `praticada` do `s4`).
+    assert client.get("/api/learning/units/A1-U1").json()["status"] != "dominada"
+
+
+def test_d7_o_reparo_nao_pode_ser_repetido_depois_de_um_reparo_valido(client):
+    """(D7) Depois de um reparo VALIDO, um NOVO `repair: true` e
+    recusado (409 `reparo_pendente`) e NADA e gravado: o reparo nao
+    encadeia e o `repair_of` continua apontando para a evidencia
+    errada ORIGINAL."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    ativo = itens[0]
+    item_id = str(ativo["item_id"])
+    assert _submeter(
+        client, session_id, ativo, "errado-xyz", submission_id="s1"
+    ).status_code == 200
+    reparo = _submeter(
+        client, session_id, ativo, _chave_de(item_id), submission_id="s2", repair=True
+    )
+    assert reparo.status_code == 200, reparo.text
+    assert reparo.json()["evidence_state"] == "verificada"
+    assert reparo.json()["score"] == 1.0
+    # O item continua ativo e o reparo esta RESOLVIDO.
+    assert _item_ativo(client)["repair_state"] == "resolvido"
+    # Um NOVO reparo e recusado e nada e gravado.
+    antes = len(_tentativas(user["id"]))
+    repetido = _submeter(
+        client, session_id, ativo, _chave_de(item_id), submission_id="s3", repair=True
+    )
+    assert repetido.status_code == 409, repetido.text
+    assert repetido.json()["detail"]["reason"] == "reparo_pendente"
+    assert len(_tentativas(user["id"])) == antes
+    # O degrau NAO foi re-zerado nem re-avancado.
+    assert _item_ativo(client)["rung"] == 0
+    assert _item_ativo(client)["repair_state"] == "resolvido"
+    # O `repair_of` do reparo valido aponta para o ERRO ORIGINAL.
+    linhas = _tentativas(user["id"])
+    assert linhas[1]["repair_of"] == linhas[0]["id"]
