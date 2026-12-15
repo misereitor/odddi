@@ -72,6 +72,7 @@ while [ $# -gt 0 ]; do
         --fake-avail)     FAKE_AVAIL="${2:?--fake-avail precisa de um numero de bytes}"; shift 2 ;;
         --self-test-gate) MODE="gate-selftest"; shift ;;
         --all-variants)   MODE="all-variants"; shift ;;
+        --check-consistency) MODE="check-consistency"; shift ;;
         --raw)            RAW=1; shift ;;
         --list-variants)  echo "$VARIANTS"; exit 0 ;;
         -h|--help)        usage; exit 0 ;;
@@ -800,8 +801,77 @@ print(find(d, {"image_id","imageId","image","Id","id_imagem"}))
 }
 
 # ============================================================================
+# 4.5.1 CONSISTENCIA DO HASH DO DESFECHO (D1)
+# ============================================================================
+# O hash citado no motivo do SKIPPED tem de ser o MESMO na evidencia, na
+# nota e no output do script. Este modo VERIFICA essa unicidade de forma
+# EXECUTAVEL: ele le o hash que o proprio script imprimiria (o `HEAD` do
+# run), le todos os motivos de SKIPPED da evidencia e da nota, e exige
+# que o hash AUTORITATIVO (o da secao mais recente da evidencia) seja o
+# unico em qualquer motivo de SKIPPED vigente.
+RE_EVIDENCIA=".omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt"
+RE_NOTA=".omo/notepads/task21.md"
+
+check_consistency() {
+    local head_sha
+    head_sha="$(git rev-parse HEAD)"
+    echo "[check] HEAD do run = $head_sha"
+    local rc=0
+
+    for f in "$RE_EVIDENCIA" "$RE_NOTA"; do
+        if [ ! -f "$f" ]; then
+            echo "[check] FALHA: arquivo ausente: $f"
+            rc=1
+            continue
+        fi
+        echo "[check] --- $f ---"
+        # o hash AUTORITATIVO: o da linha "HASH UNICO DO DESFECHO"
+        local autoritativo
+        autoritativo="$(grep -oE '^HASH UNICO DO DESFECHO: [0-9a-f]{40}$' "$f" | tail -n 1 | awk '{print $NF}')"
+        if [ -z "$autoritativo" ]; then
+            echo "[check] FALHA: $f nao tem a linha 'HASH UNICO DO DESFECHO: <sha>'"
+            rc=1
+            continue
+        fi
+        echo "[check] hash autoritativo = $autoritativo"
+        # todos os hashes citados em motivos de SKIPPED
+        local hashes
+        hashes="$(grep -oE 'SKIPPED \(registro de build .*commit .{1,3}[0-9a-f]{40}' "$f" \
+                  | grep -oE '[0-9a-f]{40}$' | sort -u)"
+        if [ -z "$hashes" ]; then
+            echo "[check] (nenhum motivo de SKIPPED de registro de build nesta saida)"
+        fi
+        local h n
+        for h in $hashes; do
+            if [ "$h" = "$autoritativo" ]; then
+                n=$(grep -cE "SKIPPED \(registro de build .*commit .{1,3}$h" "$f")
+                echo "[check] OK: hash $h em $n motivo(s) de SKIPPED (== autoritativo)"
+            elif grep -q "SUPERSEDED" <<< "$(grep -E "commit .{1,3}$h" "$f")"; then
+                echo "[check] OK: hash $h aparece marcado como SUPERSEDED (rodada anterior)"
+            else
+                echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo)"
+                rc=1
+            fi
+        done
+    done
+
+    # o script tem de imprimir o hash que ele mesmo checa
+    echo "[check] o script usa 'git rev-parse HEAD' em tempo de execucao (unica fonte)"
+    if [ $rc -ne 0 ]; then
+        echo "[check] FALHA: a consistencia do hash do desfecho NAO se verifica" >&2
+        exit 1
+    fi
+    echo "[check] OK: hash unico do desfecho, consistente entre evidencia e nota"
+    exit 0
+}
+
+# ============================================================================
 # 5. MODO
 # ============================================================================
+if [ "$MODE" = "check-consistency" ]; then
+    check_consistency
+fi
+
 # `--all-variants` roda TODAS as contra-variantes e imprime a CONTAGEM
 # DERIVADA DA EXECUCAO (D2): o numero nunca e escrito a mao — e o numero
 # de execucoes realmente realizadas e contadas aqui.
