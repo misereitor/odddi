@@ -904,11 +904,6 @@ def delete_session(token_hash: str) -> None:
         conn.execute("DELETE FROM sessions WHERE token_hash = ?", (token_hash,))
 
 
-def delete_expired_sessions(now_iso: str) -> None:
-    with get_connection() as conn:
-        conn.execute("DELETE FROM sessions WHERE expira_em <= ?", (now_iso,))
-
-
 # ---------------------------------------------------------------------------
 # Todo 5 (plano-exato): aprendizado por usuario.
 # TODA query filtra user_id (da sessao, nunca do payload). O router

@@ -14,10 +14,12 @@
 import importlib.util
 import json
 import math
+import re
 import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import wave
 from pathlib import Path
 
@@ -589,3 +591,428 @@ def test_pages_still_200_after_e2e_flow(client):
     client.post("/api/learning/placement", json={"answers": _perfect_answers()})
     for path in ("/", "/login", "/conversa", "/onboarding", "/plano"):
         assert client.get(path).status_code == 200, path
+
+
+# ------------------------------------------------- todo 18: fonte unica + gloss
+
+
+def test_todo18_js_nao_duplica_as_tarefas_do_placement():
+    """(a) O array duplicado `PLACEMENT_TASKS` saiu do app.js.
+
+    A fonte UNICA das 8 tarefas e a API
+    (`GET /api/learning/placement/tasks`); o JS nao embute mais
+    enunciado/opcao — o que elimina o drift de CONTEUDO com o
+    `curriculum.json`.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "PLACEMENT_TASKS" not in js
+    # E o consume a API (nao uma lista local).
+    assert "/api/learning/placement/tasks" in js
+    assert "carregarTarefasPlacement" in js
+    assert "placementTarefas" in js
+
+
+def test_todo18_api_de_tarefas_devolve_8_itens_com_gloss_e_sem_gabarito(client):
+    """(b) A API devolve as 8 tarefas, SEM gabarito, COM gloss PT-BR."""
+    _register(client)
+    resp = client.get("/api/learning/placement/tasks")
+    assert resp.status_code == 200, resp.text
+    tarefas = resp.json()
+    assert len(tarefas) == 8
+    assert [t["id"] for t in tarefas] == [f"p{i}" for i in range(1, 9)]
+    for t in tarefas:
+        # Sem gabarito no payload publico (regra 19).
+        assert "answer" not in t
+        assert "keywords" not in t
+        # Gloss PT-BR presente, nao vazio.
+        assert t["gloss_pt"].strip(), t
+        assert t["prompt_en"].strip(), t
+        if t["kind"] == "choice":
+            assert t["options"], t
+        else:
+            assert "options" not in t, t
+
+
+def test_todo18_gloss_explica_o_pedido_sem_revelar_a_resposta(client):
+    """(b) O gloss explica O QUE SE PEDE — nunca entrega a resposta.
+
+    Regra 19: nada de traducao curada revelada antes da resposta. O
+    gloss nao pode conter a alternativa correta nem a palavra-chave da
+    resposta da tarefa correspondente.
+    """
+    _register(client)
+    tarefas = client.get("/api/learning/placement/tasks").json()
+    gabarito = {t["id"]: t for t in CURRICULUM["placement"]}
+
+    def contem_palavra(texto, palavra):
+        """A palavra aparece como PALAVRA INTEIRA (nao como substring)."""
+        return re.search(r"(?<!\w)" + re.escape(palavra.casefold()) + r"(?!\w)", texto) is not None
+
+    for t in tarefas:
+        gloss = t["gloss_pt"].casefold()
+        task = gabarito[t["id"]]
+        if task["kind"] == "choice":
+            # A alternativa CORRETA nao pode estar no gloss (e nem as
+            # erradas: o gloss explica o comando, nao as opcoes).
+            for op in task["options"]:
+                assert not contem_palavra(gloss, op), (t["id"], op, t["gloss_pt"])
+        # Nenhuma keyword do gabarito escrito e revelada.
+        for kw in task.get("keywords") or []:
+            assert not contem_palavra(gloss, kw), (t["id"], kw, t["gloss_pt"])
+
+
+def test_todo18_gloss_renderiza_um_por_tarefa_no_formulario(client):
+    """(b) O JS renderiza UM gloss por tarefa (marcado no DOM)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "gloss_pt" in js
+    assert "data-gloss-task-id" in js
+    assert 'className = "aviso gloss-pt"' in js
+
+
+def test_todo18_payload_do_placement_continua_sendo_id_value(client):
+    """O cliente envia {id, value} e o servidor pontua por id."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "return { id: task.id, value: campo ? campo.value : \"\" };" in js
+    _register(client)
+    # Respostas fora de ordem (por id, nao por indice) pontuam igual.
+    answers = list(reversed(_perfect_answers()))
+    resp = client.post("/api/learning/placement", json={"answers": answers})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["score"] == 8
+    # Faltando uma -> 400 com a contagem (o servidor barra).
+    parcial = _perfect_answers()[:-1]
+    resp = client.post("/api/learning/placement", json={"answers": parcial})
+    assert resp.status_code == 400, resp.text
+
+
+def test_todo18_sem_tarefas_nao_chama_o_backend_de_placement():
+    """Sem as tarefas da API, o cliente NAO chama o POST de placement.
+
+    O servidor barraria com 400 "faltam N perguntas"; o cliente mostra o
+    erro de carga e nao faz a chamada (sem payload vazio).
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("async function enviarPlacement(")
+    # A janela vai ate o FIM da funcao (nao um tamanho fixo): assim a
+    # ordem guard -> POST continua sendo verificada, por mais que o
+    # corpo da funcao mude de tamanho.
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert "if (!tarefas || tarefas.length === 0)" in bloco
+    # O POST vem DEPOIS do guard.
+    assert bloco.index("tarefas.length === 0") < bloco.index(
+        '"/api/learning/placement"'
+    )
+
+
+# ------------------------------- todo 18 (polimento): D1 — envio sem rede
+
+
+_D1_HARNESS_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const CURRICULUM = process.argv[3];
+const src = fs.readFileSync(APP_JS, "utf8");
+const cur = JSON.parse(fs.readFileSync(CURRICULUM, "utf8"));
+const TAREFAS = cur.placement.map(function (t) {
+  return {
+    id: t.id,
+    kind: t.kind === "written" ? "written" : "choice",
+    prompt_en: t.prompt_en,
+    gloss_pt: "gloss de teste",
+    options: t.options || [],
+  };
+});
+
+function makeEl(id) {
+  const el = {
+    id: id,
+    value: "",
+    textContent: "",
+    innerText: "",
+    className: "",
+    attrs: {},
+    _classes: new Set(),
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [],
+    focus: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+function novoContexto() {
+  const els = {};
+  TAREFAS.forEach(function (t) {
+    const c = makeEl("placement-" + t.id);
+    c.value = t.kind === "choice" ? t.options[0] : "I wrote a sentence in English";
+    els[c.id] = c;
+  });
+  const form = makeEl("form-placement");
+  /* O form ja esta montado na tela (o boot carregou as tarefas). */
+  form.childNodes = [makeEl("montado")];
+  els["form-placement"] = form;
+  ["placement-resumo", "placement-contador", "placement-resultado-painel",
+   "placement-resultado", "placement-explicacao", "placement-ajuste-nivel",
+   "plano-erro", "progresso-erro"].forEach(function (id) {
+    els[id] = makeEl(id);
+  });
+
+  const chamadas = [];
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      chamadas.push({
+        url: String(caminho),
+        method: opcoes.method || "GET",
+        body: opcoes.body ? JSON.parse(opcoes.body) : null,
+      });
+      const url = String(caminho);
+      if (url.indexOf("/api/learning/placement/tasks") >= 0) {
+        /* Falha TRANSITORIA: a rede das tarefas esta indisponivel. */
+        return Promise.resolve({
+          ok: false, status: 500,
+          json: function () { return Promise.resolve({ detail: "erro transitorio" }); },
+        });
+      }
+      if (url.indexOf("/api/learning/placement") >= 0 && opcoes.method === "POST") {
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: function () { return Promise.resolve({ nivel: "A2", score: 8 }); },
+        });
+      }
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: function () { return Promise.resolve({}); },
+      });
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  /* Silencia o recarregamento do plano/progresso/perfil apos o POST. */
+  ctx.carregarPlano = async function () { return null; };
+  ctx.carregarProgresso = async function () { return null; };
+  ctx.carregarPerfil = async function () { return null; };
+  return { ctx: ctx, els: els, chamadas: chamadas };
+}
+
+function postsDe(c) {
+  return c.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/api/learning/placement") >= 0;
+  });
+}
+
+function getsDeTarefas(c) {
+  return c.chamadas.filter(function (x) {
+    return x.url.indexOf("/api/learning/placement/tasks") >= 0;
+  });
+}
+
+(async function () {
+  /* --- (D1) tarefas JA em memoria: o envio NAO depende da rede --- */
+  const c = novoContexto();
+  c.ctx.placementTarefas = TAREFAS;
+  await c.ctx.enviarPlacement();
+
+  const gets = getsDeTarefas(c);
+  assert.strictEqual(gets.length, 0,
+    "enviarPlacement nao pode buscar as tarefas de novo (D1): " + JSON.stringify(gets));
+
+  const posts = postsDe(c);
+  assert.strictEqual(posts.length, 1,
+    "o POST de placement tem que acontecer: " + JSON.stringify(posts));
+
+  const answers = posts[0].body.answers;
+  assert.strictEqual(answers.length, 8, JSON.stringify(answers));
+  assert.deepStrictEqual(answers.map(function (a) { return a.id; }),
+    TAREFAS.map(function (t) { return t.id; }));
+  answers.forEach(function (a) {
+    assert.deepStrictEqual(Object.keys(a).sort(), ["id", "value"], JSON.stringify(a));
+    assert.ok(String(a.value).trim(), JSON.stringify(a));
+  });
+  assert.strictEqual(c.els["placement-resumo"].textContent, "",
+    "nao pode sobrar erro de carga: " + c.els["placement-resumo"].textContent);
+
+  /* --- guarda: sem tarefas em memoria NAO ha POST (nem payload vazio) --- */
+  const c2 = novoContexto();
+  c2.ctx.placementTarefas = [];
+  await c2.ctx.enviarPlacement();
+  assert.strictEqual(postsDe(c2).length, 0, "sem tarefas nao pode haver POST");
+  assert.ok(/Não foi possível carregar/.test(c2.els["placement-resumo"].textContent),
+    "tem que avisar em pt-BR: " + c2.els["placement-resumo"].textContent);
+
+  console.log("NODE_D1_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def test_todo18_envio_do_placement_usa_as_tarefas_em_memoria_sem_refetch():
+    """(D1) `enviarPlacement()` NAO pode depender de uma nova ida a rede.
+
+    Regressao introduzida no todo 18: o envio re-buscava as tarefas
+    INCONDICIONALMENTE, e uma falha transitoria da API abortava o envio
+    mesmo com o formulario preenchido (o POST nem acontecia).
+
+    Aqui o app.js roda de verdade em node (vm) com um DOM e um `fetch`
+    falsos: a API das tarefas responde 500 (rede indisponivel), mas as
+    tarefas JA estao em memoria (carregadas no boot). O esperado e:
+    ZERO GET de tarefas no envio, o POST acontecendo com o payload
+    `[{id, value}]` das 8 tarefas, e a guarda de "tarefas vazias"
+    barrando o POST quando nao ha nada carregado.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness.js"
+        harness.write_text(_D1_HARNESS_JS, encoding="utf-8")
+        run = subprocess.run(
+            [
+                node,
+                str(harness),
+                str(STATIC_DIR / "app.js"),
+                str(STATIC_DIR.parent / "curriculum.json"),
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_D1_OK" in run.stdout
+
+
+def test_todo18_envio_do_placement_nao_tem_codigo_morto_de_carregamento():
+    """(D2) Nenhuma variavel escrita-e-nunca-lida no caminho do placement.
+
+    O item (f) do briefing e' "remover codigo morto"; o proprio todo 18
+    nao pode introduzir nenhum (`placementCarregou` era escrita e nunca
+    lida).
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "placementCarregou" not in js
+    # `placementCarregando` continua sendo lido (guard do loader).
+    assert js.count("placementCarregando") >= 3
+
+
+# ------------------------------------------------- todo 18: autoplay na voz
+
+
+def test_todo18_voz_continua_consulta_o_toggle_de_autoplay():
+    """(c) A voz continua passa pelo gate do `#autoplay-toggle`.
+
+    Com o autoplay OFF, `falarPayloadVoz` NAO chama `/api/tts/reply`
+    (o `tocarTutor` faz a sintese); com ON, o comportamento antigo
+    (fala automatica) e' preservado.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    # O gate existe dentro de `falarPayloadVoz`.
+    inicio = js.index("async function falarPayloadVoz(")
+    bloco = js[inicio:inicio + 1400]
+    assert "registrarDecisaoAutoplay" in bloco
+    assert "tocarTutor" in bloco
+    # O gate vem ANTES do `tocarTutor` (autoplay OFF nao sintetiza).
+    assert bloco.index("registrarDecisaoAutoplay") < bloco.index("tocarTutor")
+    # E o `tocarTutor` faz a chamada de TTS.
+    assert "/api/tts/reply" in js
+
+
+def test_todo18_botao_de_ouvir_continua_disponivel_com_autoplay_off():
+    """(c) O clique EXPLICITO de ouvir continua disponivel (o gate so
+    muda o automatico)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert '"▶ Ouvir tutora"' in js
+    assert "avisarToqueParaOuvir" in js
+
+
+# ------------------------------------------------- todo 18: hashes do boot
+
+
+def test_todo18_trata_os_hashes_de_placement_revisao_e_pratica():
+    """(d) O boot trata #placement, #revisao e #pratica."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "function hashDoBoot(" in js
+    assert 'hash.indexOf("placement") >= 0' in js
+    assert 'hash.indexOf("revisao") >= 0' in js
+    assert 'hash.indexOf("pratica") >= 0' in js
+    # #revisao abre o painel SRS (a API de vencidas e' chamada).
+    assert "await carregarSrs();" in js
+    # #pratica abre a pratica (as frases sao carregadas).
+    assert "await carregarFrases();" in js
+
+
+def test_todo18_hash_revisao_e_pratica_abrem_o_painel_certo(client):
+    """(d)/(6) A API que o painel SRS usa responde e a de frases tambem.
+
+    O `GET /api/vocab/due` (usado por `#revisao`) e o
+    `GET /api/learning/phrases` (usado por `#pratica`) respondem 200 —
+    o hash so nao consegue abrir um painel vazio por erro de rota.
+    """
+    _register(client)
+    assert client.get("/api/vocab/due").status_code == 200
+    assert client.get("/api/learning/phrases").status_code == 200
+
+
+# ------------------------------------------------- todo 18: service worker
+
+
+def test_todo18_service_worker_nao_cacheia_api_e_tem_versao_nova():
+    """(g)/(10) `CACHE_NAME` com versao nova e o CacheStorage NUNCA
+    recebe resposta de `/api/`."""
+    sw = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
+    assert re.search(r'CACHE_NAME = "mia-shell-v\d+"', sw)
+    assert 'CACHE_NAME = "mia-shell-v2"' in sw
+    # Guarda anti-/api/ (o fetch handler NAO intercepta API).
+    assert 'url.pathname.indexOf("/api/") === 0' in sw
+    # O precache NUNCA tem /api/.
+    precache = sw.split("PRECACHE = [")[1].split("]")[0]
+    assert "/api/" not in precache
+
+
+def test_todo18_manifest_continua_valido_e_sem_mudanca_de_escopo():
+    """O bump do SW nao mexeu no manifest (identidade do PWA)."""
+    manifest = json.loads(
+        (STATIC_DIR / "manifest.webmanifest").read_text(encoding="utf-8")
+    )
+    assert manifest["name"] == "Inglês com a Mia"
+    assert manifest["lang"] == "pt-BR"
+    assert manifest["start_url"] == "/"
+    assert manifest["scope"] == "/"
+    assert manifest["display"] == "standalone"
+    assert manifest["theme_color"] == "#1f3a5f"
+    assert len(manifest["icons"]) >= 3

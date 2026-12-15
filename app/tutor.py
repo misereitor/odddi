@@ -144,7 +144,8 @@ def pediu_portugues(texto) -> bool:
 def modo_conversa_valido(valor) -> str:
     """Modo valido ou o default aprender (leitura tolerante de prefs)."""
     return valor if valor in CONVERSATION_MODES else DEFAULT_CONVERSATION_MODE
-DEFAULT_META_DIA_MIN = 15
+
+
 LLM_TIMEOUT_SECONDS = 60
 
 # ---------------------------------------------------------------------------
