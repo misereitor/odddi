@@ -19,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import sys
+import tempfile
 import wave
 from pathlib import Path
 
@@ -692,12 +693,241 @@ def test_todo18_sem_tarefas_nao_chama_o_backend_de_placement():
     """
     js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
     inicio = js.index("async function enviarPlacement(")
-    bloco = js[inicio:inicio + 1200]
+    # A janela vai ate o FIM da funcao (nao um tamanho fixo): assim a
+    # ordem guard -> POST continua sendo verificada, por mais que o
+    # corpo da funcao mude de tamanho.
+    bloco = js[inicio:js.index("\n}\n", inicio)]
     assert "if (!tarefas || tarefas.length === 0)" in bloco
     # O POST vem DEPOIS do guard.
     assert bloco.index("tarefas.length === 0") < bloco.index(
         '"/api/learning/placement"'
     )
+
+
+# ------------------------------- todo 18 (polimento): D1 — envio sem rede
+
+
+_D1_HARNESS_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const CURRICULUM = process.argv[3];
+const src = fs.readFileSync(APP_JS, "utf8");
+const cur = JSON.parse(fs.readFileSync(CURRICULUM, "utf8"));
+const TAREFAS = cur.placement.map(function (t) {
+  return {
+    id: t.id,
+    kind: t.kind === "written" ? "written" : "choice",
+    prompt_en: t.prompt_en,
+    gloss_pt: "gloss de teste",
+    options: t.options || [],
+  };
+});
+
+function makeEl(id) {
+  const el = {
+    id: id,
+    value: "",
+    textContent: "",
+    innerText: "",
+    className: "",
+    attrs: {},
+    _classes: new Set(),
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [],
+    focus: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+function novoContexto() {
+  const els = {};
+  TAREFAS.forEach(function (t) {
+    const c = makeEl("placement-" + t.id);
+    c.value = t.kind === "choice" ? t.options[0] : "I wrote a sentence in English";
+    els[c.id] = c;
+  });
+  const form = makeEl("form-placement");
+  /* O form ja esta montado na tela (o boot carregou as tarefas). */
+  form.childNodes = [makeEl("montado")];
+  els["form-placement"] = form;
+  ["placement-resumo", "placement-contador", "placement-resultado-painel",
+   "placement-resultado", "placement-explicacao", "placement-ajuste-nivel",
+   "plano-erro", "progresso-erro"].forEach(function (id) {
+    els[id] = makeEl(id);
+  });
+
+  const chamadas = [];
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      chamadas.push({
+        url: String(caminho),
+        method: opcoes.method || "GET",
+        body: opcoes.body ? JSON.parse(opcoes.body) : null,
+      });
+      const url = String(caminho);
+      if (url.indexOf("/api/learning/placement/tasks") >= 0) {
+        /* Falha TRANSITORIA: a rede das tarefas esta indisponivel. */
+        return Promise.resolve({
+          ok: false, status: 500,
+          json: function () { return Promise.resolve({ detail: "erro transitorio" }); },
+        });
+      }
+      if (url.indexOf("/api/learning/placement") >= 0 && opcoes.method === "POST") {
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: function () { return Promise.resolve({ nivel: "A2", score: 8 }); },
+        });
+      }
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: function () { return Promise.resolve({}); },
+      });
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  /* Silencia o recarregamento do plano/progresso/perfil apos o POST. */
+  ctx.carregarPlano = async function () { return null; };
+  ctx.carregarProgresso = async function () { return null; };
+  ctx.carregarPerfil = async function () { return null; };
+  return { ctx: ctx, els: els, chamadas: chamadas };
+}
+
+function postsDe(c) {
+  return c.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/api/learning/placement") >= 0;
+  });
+}
+
+function getsDeTarefas(c) {
+  return c.chamadas.filter(function (x) {
+    return x.url.indexOf("/api/learning/placement/tasks") >= 0;
+  });
+}
+
+(async function () {
+  /* --- (D1) tarefas JA em memoria: o envio NAO depende da rede --- */
+  const c = novoContexto();
+  c.ctx.placementTarefas = TAREFAS;
+  await c.ctx.enviarPlacement();
+
+  const gets = getsDeTarefas(c);
+  assert.strictEqual(gets.length, 0,
+    "enviarPlacement nao pode buscar as tarefas de novo (D1): " + JSON.stringify(gets));
+
+  const posts = postsDe(c);
+  assert.strictEqual(posts.length, 1,
+    "o POST de placement tem que acontecer: " + JSON.stringify(posts));
+
+  const answers = posts[0].body.answers;
+  assert.strictEqual(answers.length, 8, JSON.stringify(answers));
+  assert.deepStrictEqual(answers.map(function (a) { return a.id; }),
+    TAREFAS.map(function (t) { return t.id; }));
+  answers.forEach(function (a) {
+    assert.deepStrictEqual(Object.keys(a).sort(), ["id", "value"], JSON.stringify(a));
+    assert.ok(String(a.value).trim(), JSON.stringify(a));
+  });
+  assert.strictEqual(c.els["placement-resumo"].textContent, "",
+    "nao pode sobrar erro de carga: " + c.els["placement-resumo"].textContent);
+
+  /* --- guarda: sem tarefas em memoria NAO ha POST (nem payload vazio) --- */
+  const c2 = novoContexto();
+  c2.ctx.placementTarefas = [];
+  await c2.ctx.enviarPlacement();
+  assert.strictEqual(postsDe(c2).length, 0, "sem tarefas nao pode haver POST");
+  assert.ok(/Não foi possível carregar/.test(c2.els["placement-resumo"].textContent),
+    "tem que avisar em pt-BR: " + c2.els["placement-resumo"].textContent);
+
+  console.log("NODE_D1_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def test_todo18_envio_do_placement_usa_as_tarefas_em_memoria_sem_refetch():
+    """(D1) `enviarPlacement()` NAO pode depender de uma nova ida a rede.
+
+    Regressao introduzida no todo 18: o envio re-buscava as tarefas
+    INCONDICIONALMENTE, e uma falha transitoria da API abortava o envio
+    mesmo com o formulario preenchido (o POST nem acontecia).
+
+    Aqui o app.js roda de verdade em node (vm) com um DOM e um `fetch`
+    falsos: a API das tarefas responde 500 (rede indisponivel), mas as
+    tarefas JA estao em memoria (carregadas no boot). O esperado e:
+    ZERO GET de tarefas no envio, o POST acontecendo com o payload
+    `[{id, value}]` das 8 tarefas, e a guarda de "tarefas vazias"
+    barrando o POST quando nao ha nada carregado.
+    """
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness.js"
+        harness.write_text(_D1_HARNESS_JS, encoding="utf-8")
+        run = subprocess.run(
+            [
+                node,
+                str(harness),
+                str(STATIC_DIR / "app.js"),
+                str(STATIC_DIR.parent / "curriculum.json"),
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_D1_OK" in run.stdout
+
+
+def test_todo18_envio_do_placement_nao_tem_codigo_morto_de_carregamento():
+    """(D2) Nenhuma variavel escrita-e-nunca-lida no caminho do placement.
+
+    O item (f) do briefing e' "remover codigo morto"; o proprio todo 18
+    nao pode introduzir nenhum (`placementCarregou` era escrita e nunca
+    lida).
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "placementCarregou" not in js
+    # `placementCarregando` continua sendo lido (guard do loader).
+    assert js.count("placementCarregando") >= 3
 
 
 # ------------------------------------------------- todo 18: autoplay na voz

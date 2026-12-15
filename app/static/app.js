@@ -3101,7 +3101,6 @@ async function carregarPlano() {
  * resposta (regra 19). */
 var placementTarefas = [];
 var placementCarregando = false;
-var placementCarregou = false;
 
 function normalizarTarefasPlacement(dados) {
   var lista = Array.isArray(dados) ? dados : [];
@@ -3205,7 +3204,6 @@ async function carregarTarefasPlacement() {
   try {
     var dados = await apiFetch("/api/learning/placement/tasks");
     placementTarefas = normalizarTarefasPlacement(dados);
-    placementCarregou = true;
     var form = $("form-placement");
     /* So remounta se o form ainda nao tem os campos (nao perde o que o
      * aluno ja digitou). */
@@ -3224,7 +3222,13 @@ async function carregarTarefasPlacement() {
 }
 
 async function enviarPlacement() {
-  var tarefas = await carregarTarefasPlacement();
+  /* Usa as tarefas JA em memoria (o boot as carregou) e faz o POST direto:
+   * o envio nao pode depender de uma nova ida a API — uma falha transitoria
+   * da rede abortaria o envio mesmo com o formulario preenchido. So busca
+   * quando ainda nao ha nada carregado. */
+  var tarefas = placementTarefas.length
+    ? placementTarefas
+    : await carregarTarefasPlacement();
   if (!tarefas || tarefas.length === 0) {
     /* Sem as tarefas da API nao ha o que responder: nao chama o backend
      * (ele barraria com 400 "faltam N perguntas"). */

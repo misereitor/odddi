@@ -116,3 +116,116 @@ aparece **só** em `tests/test_migration_v10.py` (`V9_ENTRADA = 9`), citado como
   real NUNCA foi tocado.
 - Nenhuma porta de produção (3000/443/80/8000), nenhum container, nenhum
   volume foi tocado. `git add` sempre com caminho explícito (nunca `-A`).
+
+## POLIMENTO POS-VERIFICACAO (D1/D2/D3)
+
+O verificador independente (CONFIRMED 0.92) apontou 3 defeitos de
+robustez/rastreabilidade. Corrigidos em 1 commit (o HEAD do branch, com a
+mensagem `refactor(ui): placement usa tarefas em memoria no envio e remove
+codigo morto` — o hash so pode ser lido do `git log`, porque este
+apendice esta dentro do proprio commit) — secao
+append-only: nao reescreve o que veio acima.
+
+### D1 (medio) — `enviarPlacement()` nao pode depender de rede
+
+`enviarPlacement()` re-busca as tarefas INCONDICIONALMENTE: uma falha
+transitoria da API abortava o envio (POST nem acontecia) mesmo com as 8
+respostas preenchidas na tela. Degradacao introduzida neste todo (a base
+nunca fazia rede no envio).
+
+Correcao (`app/static/app.js`, `async function enviarPlacement`):
+
+```js
+var tarefas = placementTarefas.length
+  ? placementTarefas
+  : await carregarTarefasPlacement();
+```
+
+Usa o valor JA em memoria (resultado de `carregarTarefasPlacement()` no
+boot) e faz o POST direto; so busca se ainda nao houver nada carregado.
+Verificado: (a) com a rede indisponivel no envio, o POST ACONTECE com o
+payload `{id, value}`; (b) o payload segue `[{id, value}]` na ordem das 8
+tarefas (o backend pontua por `id`); (c) a guarda de "tarefas vazias"
+continua barrando o POST de payload vazio; (d) nenhuma rede no caminho de
+envio.
+
+### D2 (menor) — codigo morto novo removido
+
+`var placementCarregou` (declaracao + escrita, nunca lido) foi REMOVIDO
+(item (f) do briefing: "remover codigo morto" — o proprio todo nao pode
+introduzir nenhum). `grep -n placementCarregou app/static/app.js` -> vazio.
+
+### D3 (menor) — rastreabilidade: numeros corrigidos + item (h) declarado
+
+**Numeros**: os valores citados antes estavam ERRADOS. Medido agora:
+
+| dado          | citado (errado) | real (medido)  |
+|---------------|-----------------|-----------------|
+| insertions    | 915             | 922 (em 7df67c8) |
+| testes passed | 814             | 815 (em 7df67c8) |
+| testes passed | 814             | 817 (em HEAD, polimento) |
+| deletions     | 46              | 46 (confere)     |
+| arquivos      | 10              | 10 (confere)     |
+
+`git diff --shortstat da2e7a8 7df67c8` -> `10 files changed, 922
+insertions(+), 46 deletions(-)`; `git diff --shortstat da2e7a8 HEAD` ->
+`10 files changed, 1449 insertions(+), 46 deletions(-)` (medido no commit
+final; o proprio apendice cresce a evidencia, entao esse e' o valor com o
+apendice dentro — sem o apendice eram 1156);
+`python3 -m pytest -q` -> **817 passed** (base 803 -> 815 no todo 18 ->
+817 com o polimento). O `git log` da secao de commits de cima citava 5
+commits e nao citava o `7df67c8`; o branch tem 7 agora (6 do todo 18 + 1
+do polimento).
+
+**Item (h) do briefing (acentos nos erros de backend) — PENDENCIA PARA O
+TODO 19 (docs/runbook)**: nao foi executado e nao havia sido declarado como
+fora de escopo. `app/tutor.py` esta fora do escopo deste polimento, entao
+fica registrado aqui com os `file:line` exatos:
+
+- `app/tutor.py:1578` — `detail="unit_id nao existe no curriculum"`
+- `app/tutor.py:1650` — `detail="Nao encontrado"`
+- `app/tutor.py:1921` — `detail="lesson_unit_id nao existe no curriculum"`
+
+O frontend encaminha o `detail` do servidor na mensagem user-facing
+(`app/static/app.js:576` monta `new Error(detalhe)` e o chamador prefixa
+"Não foi possível...: "), entao o texto sem acento chega ao aluno em tela
+cheia. Sem regressao: o `git diff da2e7a8 HEAD -- app/tutor.py` mostra
+apenas a remocao da constante morta `DEFAULT_META_DIA_MIN` (item (f)) —
+nenhum `detail` foi tocado.
+
+### Verificacao do polimento
+
+- `node --check app/static/app.js` -> exit 0
+- `python3 -m pytest -q` -> **817 passed, 0 failed**
+- `python3 -m pytest -q tests/test_frontend.py` -> **40 passed**
+- QA Playwright (`.omo/evidence/plano-estudo-real/qa_task18.py`) -> **15/15 ok**
+- Suíte adversarial do verificador (nao commitada, fora do repo):
+  `pytest -q adv/test_adv_todo18.py` -> **15 passed**. As QAs `adv6`/`adv8`
+  medem o D1 pelo lado DELE (afirmavam que o POST nao acontecia / que
+  havia 2 GETs de tarefas) e agora falham nesse ponto — e' a prova de que
+  o D1 foi corrigido. As demais falhas de `adv`/`adv2`/`adv3` sao
+  IDENTICAS no `7df67c8` (medidas nos dois estados): nao sao regressao.
+
+### Testes de regressao adicionados (`tests/test_frontend.py`, 2 novos)
+
+- `test_todo18_envio_do_placement_usa_as_tarefas_em_memoria_sem_refetch`
+  (gate do D1): roda o `app.js` de verdade em node/`vm` com DOM e `fetch`
+  falsos — a API das tarefas responde 500 e mesmo assim o POST acontece
+  com `[{id, value}]` das 8 tarefas e ZERO GET de tarefas no envio; sem
+  tarefas em memoria: 0 POST + aviso pt-BR.
+- `test_todo18_envio_do_placement_nao_tem_codigo_morto_de_carregamento`
+  (gate do D2): `placementCarregou` ausente do `app.js`.
+
+Mordida: com o `app.js` revertido para `7df67c8`, os 2 testes novos
+FALHAM — os testes mordem.
+
+### Commit do polimento
+
+`HEAD` (branch `feature/w3-todo18`) — `refactor(ui): placement usa tarefas em memoria no envio e remove codigo morto`
+(`app/static/app.js`, `tests/test_frontend.py`; mais a evidencia e este
+notepad). Escopo: 4 arquivos. `app/tutor.py`, `app/db.py`,
+`app/static/sw.js`, `app/static/index.html`, `app/curriculum.json`,
+`scripts/`, `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt` e
+`.env` NAO foram tocados. Nenhuma porta de producao (3000/443/80/8000),
+nenhum container, nenhum volume; o Ollama real NUNCA foi chamado; DB
+temporario; uvicorn em porta efemera.
