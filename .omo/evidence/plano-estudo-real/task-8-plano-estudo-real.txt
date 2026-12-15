@@ -668,3 +668,70 @@ antigo e passou em todas as execucoes seguintes (`870 passed`, 0
 falhas). NAO e uma regressao do reparo (o reparo nao toca o `app/stt.py`
 nem o `app/learning.py` nesse caminho) — e o arquivo de teste NAO foi
 alterado (esta fora do escopo do reparo).
+
+
+6) A PROVA DE QUE OS TESTES DE REGRESSAO MORDEM
+-------------------------------------------------
+
+METODO: restaurar o codigo ORIGINAL do todo 8 (`5b91be8`) com os
+TESTES NOVOS e rodar so os testes de regressao.
+
+$ git checkout 5b91be8 -- app/learning.py app/scoring.py app/errors.py
+$ python3 -m pytest -q tests/test_attempts_v2.py \
+      -k "d1 or d2 or d3 or d4 or d5 or d7 or outra_unidade"
+FAILED tests/test_attempts_v2.py::test_item_de_outra_unidade_que_nao_foi_atribuido_422
+FAILED tests/test_attempts_v2.py::test_d1_o_cursor_nao_regressa_com_um_skip_concorrente
+FAILED tests/test_attempts_v2.py::test_d2_a_falha_do_degrau_desfaz_a_evidencia_e_o_reenvio_cura
+FAILED tests/test_attempts_v2.py::test_d2_o_replay_cura_o_degrau_faltante
+FAILED tests/test_attempts_v2.py::test_d3_o_replay_devolve_o_mesmo_corpo
+FAILED tests/test_attempts_v2.py::test_d4_o_option_index_nao_vai_para_o_details_json
+FAILED tests/test_attempts_v2.py::test_d5_a_entrega_vazia_em_item_de_producao_nao_domina_a_unidade
+FAILED tests/test_attempts_v2.py::test_d5_a_entrega_vazia_em_item_de_producao_dos_dois_dias_nao_domina
+FAILED tests/test_attempts_v2.py::test_d7_o_reparo_nao_pode_ser_repetido_depois_de_um_reparo_valido
+9 failed, 2 passed, 56 deselected in 4.32s
+
+Os **9 testes de defeito mordem** (falham no codigo antigo, passam no
+novo). Os **2 que passam** nao sao probes de defeito: sao as DUAS
+guardas de comportamento que ja estavam CORRETAS e que o reparo
+mantem — `test_item_de_outra_unidade_na_occurrence_ativa_409` (o 409
+`item_nao_ativo` quando o item de outra unidade ESTA atribuido) e
+`test_item_de_outra_unidade_atribuido_e_aceito` (o 200 e a evidencia
+contra a unidade DELE).
+
+Com o codigo NOVO (o do HEAD):
+
+$ python3 -m pytest -q tests/test_attempts_v2.py \
+      -k "d1 or d2 or d3 or d4 or d5 or d7 or outra_unidade"
+11 passed, 56 deselected in 3.09s
+
+O METODO da "mordida" do D1 exigiu UMA ITERACAO: a primeira versao do
+teste injetava o `skip` concorrente no MESMO `dict` do assignment (e
+nao mordia — o codigo antigo gravava o dict inteiro, entao a mutacao
+se confundia com a gravacao). O teste foi REESCRITO para fazer o skip
+concorrente numa CONEXAO SEPARADA (como um outro request faria), e
+ai passou a morder de verdade (`assert 1 == 2`: o cursor voltava a 1).
+
+
+7) UM COMMIT REESCRITO (declarado, como o briefing exige)
+-----------------------------------------------------------
+
+O commit final da evidencia/nota/issues (`08f08cf`) foi um
+`git commit --amend` do commit anterior (`a5d6905`, que nao existe
+mais). A RAZAO: o `git add` do `app/learning.py` pegou uma versao
+STALE do indice (o arquivo tinha sido restaurado de um backup
+durante a prova da mordida) e o commit gravou um REVERT ACIDENTAL do
+`app/learning.py` (perdeu o `conn=`, o `_curar_degrau_faltante` e a
+releitura do assignment dentro do lock). Detectado por
+`git diff 73e05ce a5d6905 -- app/learning.py` (360 linhas alteradas
+para tras) e CORRIGIDO com o `--amend` (o `app/learning.py` correto
+voltou e o commit agora mex so na evidencia, na nota e no
+`.omo/issues.md`).
+
+O ESTADO FINAL do branch:
+
+  7fa3ef5 — feat(api): attempts v2, derive de unidade e vínculo de sessão
+  73e05ce — feat(api): attempts v2, derive de unidade e vínculo de sessão
+  08f08cf — feat(api): attempts v2, derive de unidade e vínculo de sessão
+             (o commit final: a evidencia, a nota e o `.omo/issues.md`)
+
+Nenhum outro commit foi reescrito.
