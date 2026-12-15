@@ -106,6 +106,8 @@
   **commit reescrito com `git commit --amend`** (o primeiro tinha
   `__pycache__` staged por engano; o amend removeu-os da árvore — o
   `git rm -r --cached` não deixou nenhum `.pyc` rastreado).
+- `bee85a0` — .omo/evidence/plano-estudo-real/task-7-plano-estudo-real.txt
+  + .omo/notepads/task7.md
 
 ## Asserts trocados nos testes existentes
 - NENHUM. Nenhum arquivo de teste fora do escopo foi alterado; a suíte
@@ -113,10 +115,9 @@
 
 ## Verificação
 - `python3 -m pytest -q tests/test_learning_api_v2.py` → 53 passed
-- `python3 -m pytest -q tests/test_learning_api_v2.py -k "placement or units or steps or plan"` → 47 passed
-- `python3 -m pytest -q tests/test_learning_api_v2.py -k "unauth or other_user or conflict"` → 2 passed
-- `python3 -m pytest -q` (suíte completa) → 798 passed (rodada antes do
-  2º commit; rodada final registrada na evidência)
+- `python3 -m pytest -q tests/test_learning_api_v2.py -k "placement or units or steps or plan"` → 46 passed
+- `python3 -m pytest -q tests/test_learning_api_v2.py -k "unauth or other_user or conflict"` → 4 passed
+- `python3 -m pytest -q` (suíte completa) → **803 passed, 0 failed**
 - `python3 -m pyflakes app/learning.py app/plan.py app/db.py tests/test_learning_api_v2.py` → exit 0
 
 ## Coberto por teste x fora do escopo

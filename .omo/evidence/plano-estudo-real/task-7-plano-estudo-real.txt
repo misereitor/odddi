@@ -11,6 +11,8 @@ COMMIT: feat(api): currículo, passos e plano de hoje
            `git commit --amend` — o primeiro commit tinha `__pycache__`
            staged por engano; o `git rm -r --cached` removeu-os da
            ÁRVORE. Nenhum `.pyc` está rastreado no repo.)
+  bee85a0  feat(api): currículo, passos e plano de hoje   (a evidência e a
+           nota de execução)
 
 
 -------------------------------------------------------------------------------
@@ -43,7 +45,7 @@ $ python3 -m pytest -q
 ........................................................................ [ 89%]
 ........................................................................ [ 98%]
 ...........                                                              [100%]
-803 passed in 166.94s (0:02:46)
+803 passed in 160.27s (0:02:40)
 
 0 failed. (Baseline antes do todo 7: 750 testes verdes; o delta é o
 próprio `tests/test_learning_api_v2.py` — 53 testes.)
@@ -54,18 +56,20 @@ próprio `tests/test_learning_api_v2.py` — 53 testes.)
 -------------------------------------------------------------------------------
 
 $ python3 -m pytest -q tests/test_learning_api_v2.py -k "placement or units or steps or plan"
-...............................................                          [100%]
-47 passed, 6 deselected in 12.43s
+..............................................                           [100%]
+46 passed, 7 deselected in 11.54s
 
 $ python3 -m pytest -q tests/test_learning_api_v2.py -k "unauth or other_user or conflict"
-..                                                                       [100%]
-2 passed, 51 deselected in 0.72s
+....                                                                     [100%]
+4 passed, 49 deselected in 1.18s
 
 (Nomes dos testes renomeados para casar com os `-k` do briefing:
- `test_unauth_todas_as_rotas_novas_401`,
- `test_plan_start_com_plan_id_other_user_409_plano_desatualizado`,
- `test_plan_start_unidade_conflitante_409`,
- `test_plan_start_unidade_conflitante_plan_id_de_unidade_409`.)
+ `test_unauth_todas_as_rotas_novas_401` (sem cookie),
+ `test_plan_start_com_plan_id_other_user_409_plano_desatualizado`
+ (usuário alheio),
+ `test_plan_start_unidade_conflict_409` e
+ `test_plan_start_unidade_conflict_plan_id_de_unidade_409`
+ (conflito de unidade).)
 
 
 -------------------------------------------------------------------------------

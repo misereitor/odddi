@@ -581,7 +581,7 @@ def test_plan_start_com_plan_id_invalido_409_e_nao_cria_sessao(client):
 # ---------------------------------------------------------------------------
 
 
-def test_plan_start_unidade_conflitante_409(client):
+def test_plan_start_unidade_conflict_409(client):
     """(8) Sessao ativa de OUTRA unidade → 409 `unidade_conflitante` e a
     sessao existente NAO e trocada."""
     user = _aluno(client)
@@ -626,7 +626,7 @@ def test_plan_start_com_unidade_escolhida(client):
     assert novo and novo[0]["unit_id"] == "A1-U3"
 
 
-def test_plan_start_unidade_conflitante_plan_id_de_unidade_409(client):
+def test_plan_start_unidade_conflict_plan_id_de_unidade_409(client):
     """(8b) O MESMO `plan_id` (de uma unidade) SEM `unit_id` → 409
     `plano_desatualizado` (o servidor nao adivinha a unidade)."""
     _aluno(client)
