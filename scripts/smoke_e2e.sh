@@ -229,6 +229,17 @@ cfg = yaml.safe_load(open(cfg_path, encoding="utf-8"))
 problems = []
 svcs = cfg.get("services") or {}
 
+# Nomes de volume do projeto PADRAO que o smoke NUNCA pode montar. O
+# Compose prefixa o nome do projeto, entao o volume renderizado pode ser
+# `<proj>_modelos_voz` — a deteccao e por SUFIXXO, nao por igualdade.
+PADRAO_SUFIXO = ("dados_db", "modelos_voz")
+
+
+def eh_padrao(nome):
+    n = str(nome or "")
+    return any(n == s or n.endswith("_" + s) for s in PADRAO_SUFIXO)
+
+
 # (1) exatamente 1 publicacao de porta, no servico `app`
 pubs = []
 for name, svc in svcs.items():
@@ -261,11 +272,9 @@ for name, svc in svcs.items():
 #     inocia): vem da AUSENCIA EFETIVA no config resolvido, verificada
 #     aqui tanto no nivel de SERVICO quanto no nivel top-level.
 vols = cfg.get("volumes") or {}
-PADRAO = ("dados_db", "modelos_voz")
 for key, info in vols.items():
     nm = (info or {}).get("name") or key
-    base_nm = nm.split("_")[0] if nm.startswith("ingles-ia-local_") else nm
-    if nm in PADRAO or base_nm in PADRAO or nm.startswith("ingles-ia-local_"):
+    if eh_padrao(nm):
         problems.append("volume do projeto padrao presente no config (top-level): %s (name=%s)" % (key, nm))
 if "dados_db_smoke" not in vols:
     problems.append("volume do banco do smoke ausente (dados_db_smoke)")
@@ -280,8 +289,7 @@ for name, svc in svcs.items():
     for m in (svc.get("volumes") or []):
         src = str(m.get("source") or "")
         tgt = str(m.get("target") or "")
-        chave = src.split("_")[0] if src.startswith("ingles-ia-local_") else src
-        if src in PADRAO or chave in PADRAO:
+        if eh_padrao(src):
             problems.append("servico '%s' monta o volume PADRAO %r (target=%s) - o smoke nao pode tocar o dado do projeto padrao" % (name, src, tgt))
         if tgt == "/models/voice" or "voz" in src or "voice" in src:
             problems.append("servico '%s' tem mount de VOZ (%s:%s) - o smoke e de TEXTO" % (name, src, tgt))
