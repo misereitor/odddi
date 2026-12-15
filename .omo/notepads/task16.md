@@ -193,3 +193,135 @@ ganhou dependência): `python3 -c "import playwright"` OK, chromium 148.0.7778.9
   foi chamado**.
 - Nenhum dado real de aluno em log/fixture/evidência (o QA usa `ana@qa.local`
   num banco temporário).
+
+---
+
+# RETRY — correção do D1 (regressão) e do D3 (cobertura)
+
+Veredito do verificador independente: **CONFIRMED 8,5/10** (relatório
+`/tmp/verify-todo16-relatorio.md`, alvo `3045986`). Pendências corrigidas
+neste retry: **D1** (MÉDIO, regressão), **D2** (BAIXO) e **D3** (BAIXO).
+
+## D1 — o texto do aluno aparecia 2× no DOM (MUST NOT (g))
+
+**Causa**: três caminhos renderizavam o `correction.original` do aluno
+**em duplicata**:
+1. a **HISTÓRIA** (`renderizarHistorico`) passava `mostrarOriginal = true`
+   **fixo** — o `original` de um turno de voz (a transcrição) voltava ao
+   cartão e a bolha do aluno já tinha o mesmo texto;
+2. o **TURNO POR TEXTO** (`renderizarTurno`) renderizava a bolha do aluno
+   **e** o cartão carregava o `original` (o mesmo texto) → 2 ocorrências;
+3. a **VOZ** já estava certa (o `original` = a transcrição é omitido).
+
+**Correção (por caminho — o critério (e) continua vivo)**:
+- `deveMostrarOriginal(original, textoAluno, origem)` ganhou o
+  `origem === "historico"`: no histórico o original só entra quando ele
+  **NÃO** é o texto visível na bolha do aluno acima (`mesmoTexto` compara
+  ignorando caixa/espaços das pontas).
+- `renderizarTurno` (texto): quando o cartão vai carregar o `original`
+  (o "antes" do antes/depois), a **bolha do aluno não o repete** → o
+  texto do aluno aparece **1×** (o cartão assume o "antes").
+- `renderizarHistorico`: o `original` é comparado com o `text_en` da
+  mensagem do aluno anterior; se coincide → **omitido** (a bolha já tem).
+- `originalDoPayload(payload)` (novo) lê o `original` da **primeira**
+  correção do payload — tolerante a `correction` como **objeto ou lista**
+  (o D2a).
+
+**Contagem de ocorrências do texto do aluno no DOM** (a mesma medição do
+verificador — `probe_d1.js`):
+
+| caminho | ANTES (`3045986`) | DEPOIS |
+|---|---|---|
+| HISTÓRIA | **2** | **1** |
+| TEXTO | **2** | **1** |
+| VOZ | 1 | 1 |
+
+## D2 — o "original" (critério (e)) em todos os caminhos
+
+- **`correction` como LISTA**: `renderizarTurno` lia
+  `payload.correction.original` (que é `undefined` numa lista) → o
+  original não entrava. Agora `originalDoPayload` lê a primeira correção
+  da lista → o cartão é ensinável.
+- **A ABERTURA** (`renderizarRespostaTutora` sem o 2º argumento): o
+  `mostrarOriginal === undefined` zerava o original. Agora o ausência do
+  argumento significa "abertura" (não há bolha do aluno → o original
+  entra). A abertura passou por uma função nova, `renderizarAberturaTutora`,
+  que também **reinicia** o limite de intervenção do turno.
+- **HISTÓRIO**: o `original` entra quando ele **não** está na bolha (o
+  critério (e) continua vivo no histórico).
+
+Efeito colateral corrigido no caminho: o limite de "uma intervenção por
+turno" (`intervencaoExibidaNoTurno`) é **por turno** — quem **inicia** um
+turno declara isso (`renderizarRespostaTutora(payload, mostrarOriginal,
+novoTurno)`; o `renderizarTurno` e o `renderizarAberturaTutora` iniciam
+turno; cada mensagem do histórico é um turno próprio). Antes, um
+`renderizarRespostaTutora` avulso herdava o estado do turno anterior e
+**perdia o cartão** (foi o que a sonda D2 expôs).
+
+## D3 — a ordem do degrau agora é **protegida** por teste
+
+O teste anterior (`test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor`)
+chamava `renderizarTurno` **direto** — nunca passava por
+`enviarParaChat`, então a mutação da ordem passava a suíte verde.
+**Substituído** por **3 testes que passam pelo caminho REAL**:
+
+| Teste | Caminho real | Mutação que morde |
+|---|---|---|
+| `test_ladder_a_ordem_do_degrau_e_travada_pelo_caminho_real` | `enviarParaChat` (chat de texto) | **M8** |
+| `test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_voz` | `enviarFalaAoChat` (voz contínua) | **M8b** |
+| `test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_abertura` | `comecarConversa` (abertura) | **M8c** |
+
+O harness usa um `fetch` falso que **muda o degrau do servidor** (0 → 1)
+entre os turnos; o LLM sempre **sugere** 3 (`rung_achieved`), então o
+cartão tem que mostrar o degrau do **servidor** (regra 11).
+
+**Controle negativo obrigatório** (mutações aplicadas numa **cópia**,
+`/tmp/opencode/mut-todo16/repo` — nunca no branch):
+
+```
+M8  -> FAILED test_ladder_a_ordem_do_degrau_e_travada_pelo_caminho_real            (exit 1)
+M8b -> FAILED test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_voz        (exit 1)
+M8c -> FAILED test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_abertura   (exit 1)
+```
+
+## Testes novos neste retry (4 — casam com o `-k "correcao or ladder"`)
+
+| Teste | Prova |
+|---|---|
+| `test_ladder_a_ordem_do_degrau_e_travada_pelo_caminho_real` | (3)/(D3) M8 morde |
+| `test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_voz` | (3)/(D3) M8b morde |
+| `test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_abertura` | (3)/(D3) M8c morde |
+| `test_ladder_o_texto_do_aluno_aparece_uma_vez_no_dom_em_cada_caminho` | (g)/(D1) 1 ocorrência em **histórico**, **texto** e **voz** |
+| `test_ladder_o_original_do_aluno_e_ensinavel_em_todos_os_caminhos` | (e)/(D2) o original entra na **lista**, na **abertura** e no **histórico** (quando não está na bolha) |
+
+O teste antigo de 13 linhas (`test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor`)
+foi **removido** (não mordia) e **substituído** pelos 3 testes de caminho real.
+**Nenhum outro teste foi alterado**; **nenhum assert existente foi removido**.
+
+## Commits (neste retry)
+
+- `8c49745` — `fix(ui): original do aluno uma unica vez no dom e ordem do degrau coberta`
+  (`app/static/app.js`, `tests/test_frontend.py`)
+- (commit final) — `fix(ui): original do aluno uma unica vez no dom e ordem do degrau coberta`
+  (a evidência e esta nota)
+
+Nenhum commit anterior foi reescrito (nenhum `amend`).
+
+## Verificação (neste retry)
+
+- `node --check app/static/app.js` → exit 0
+- `pytest -q tests/test_frontend.py -k "correcao or ladder"` → **17 passed**, 57 deselected
+  (coleta = **17**; antes eram 13)
+- `pytest -q tests/test_frontend.py` → **74 passed**
+- `pytest -q` (suíte completa) → **928 passed**, 0 falhas
+- QA Playwright 390×844 → **48/48 ok** (o QA ganhou 3 checks: o histórico
+  não duplica o texto do aluno, o cartão do histórico continua ensinável)
+- Escopo: `git diff --name-only 16a7a03..HEAD` → os mesmos **7 arquivos**
+  (nada fora do escopo; nenhum `app/*.py` tocado)
+
+## Cleanup
+
+- As mutações de controle negativo ficaram em `/tmp/opencode/mut-todo16/`
+  (cópia descartável — o branch nunca foi mutado).
+- O QA rodou com `DB_PATH` temporário e uvicorn em porta efemera; nenhum
+  container/porta de produção tocado; o Ollama real nunca foi chamado.

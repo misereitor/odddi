@@ -441,6 +441,40 @@ def main():
                       for c in page.query_selector_all("#chat-messages .cartao-correcao")),
                   "")
 
+            # ---------- (5b) o HISTORICO (o reload) ----------
+            # D1: no historico, o `original` da correcao e o MESMO texto
+            # que a bolha do aluno mostra: o cartao NAO pode repetir
+            # (o texto do aluno apareceria 2x no DOM — MUST NOT (g)).
+            page.evaluate(
+                """(texto) => {
+                  renderizarHistorico([
+                    {role: "user", text_en: texto, client_turn_id: "turn-voz-1"},
+                    {role: "assistant", text_en: "I went yesterday to school.",
+                     correction_json: {original: texto,
+                       corrected: "I went yesterday to school.",
+                       explanation_pt: "No passado, o verbo go vira went."}},
+                  ]);
+                }""",
+                transcricao,
+            )
+            time.sleep(0.3)
+            texto_hist = page.inner_text("#chat-messages")
+            ocorrencias_hist = texto_hist.count(transcricao)
+            check("QA (g/D1) no HISTORICO o texto do aluno aparece 1x no DOM",
+                  ocorrencias_hist == 1, f"{ocorrencias_hist} ocorrencias")
+            cartoes_hist = page.query_selector_all("#chat-messages .cartao-correcao")
+            dentro_hist = cartoes_hist[-1].inner_text() if cartoes_hist else ""
+            check("QA (g/D1) no HISTORICO o cartao NAO repete o texto do aluno",
+                  bool(cartoes_hist) and transcricao not in dentro_hist,
+                  f"{transcricao!r} em {dentro_hist[:160]!r}")
+            # E o cartao do historico continua ENSINAVEL (criterio (e)):
+            # o corrigido, a razao e o que fazer a seguir estao la.
+            check("QA (e/D2) o cartao do historico continua ensinavel",
+                  "Assim em inglês" in dentro_hist
+                  and "Por quê:" in dentro_hist
+                  and "O que fazer agora:" in dentro_hist,
+                  dentro_hist[:200])
+
             browser.close()
     finally:
         server.should_exit = True
