@@ -234,6 +234,28 @@ def main():
                 "Origem da estimativa do nível" in texto_pagina,
             )
 
+            # (D2) O AJUSTE DE APOIO (plateau) aparece na tela, com um
+            # texto legivel em pt-BR (nunca "undefined"/"null").
+            check(
+                "QA (D2) o 'Ajuste de apoio no plano' aparece na tela",
+                "Ajuste de apoio no plano" in texto_pagina,
+            )
+            dd_apoio = page.inner_text('dd[data-campo="nivel_apoio"]')
+            check(
+                "QA (D2) o ajuste de apoio tem texto legivel (nao undefined/null)",
+                dd_apoio.strip() != ""
+                and "undefined" not in dd_apoio
+                and "null" not in dd_apoio
+                and "[object Object]" not in dd_apoio,
+                f"dd={dd_apoio!r}",
+            )
+            prog_apoio = ctx.request.get(base + "/api/progress").json()
+            check(
+                "QA (D2) o 'nivel_support_adjustment' chega no payload da API",
+                isinstance(prog_apoio.get("nivel_support_adjustment"), dict),
+                repr(prog_apoio.get("nivel_support_adjustment"))[:160],
+            )
+
             # A contagem de "palavras a revisar" bate com a API.
             prog = ctx.request.get(base + "/api/progress").json()
             dd_due = page.inner_text('dd[data-campo="vocab_due"]')
@@ -372,6 +394,58 @@ def main():
                 len(rotulos) == 6 and all(r and r.strip() for r in rotulos),
                 json.dumps(rotulos, ensure_ascii=False),
             )
+            # (D4) Os rotulos das notas 0/1/2 dizem que a palavra VOLTA
+            # HOJE — e NUNCA "quase lembrei" (leitura de sucesso que o
+            # motor NAO faz: `grade <= 2` zera o intervalo no SM-2).
+            mapa_rotulos = dict(
+                zip(
+                    page2.eval_on_selector_all(
+                        "#srs-notas button[data-grade]",
+                        "els => els.map(e => e.getAttribute('data-grade'))",
+                    ),
+                    rotulos,
+                )
+            )
+            check(
+                "QA (D4) as notas 0/1/2 dizem que a palavra volta hoje",
+                all(
+                    "hoje" in mapa_rotulos.get(str(n), "").lower()
+                    for n in (0, 1, 2)
+                ),
+                json.dumps({k: mapa_rotulos.get(k) for k in ("0", "1", "2")},
+                           ensure_ascii=False),
+            )
+            check(
+                "QA (D4) nenhuma nota de erro diz 'quase' (leitura de sucesso)",
+                all(
+                    "quase" not in mapa_rotulos.get(str(n), "").lower()
+                    for n in (0, 1, 2)
+                ),
+                json.dumps({k: mapa_rotulos.get(k) for k in ("0", "1", "2")},
+                           ensure_ascii=False),
+            )
+            # E o SM-2 REAL concorda com o rotulo (lido do motor).
+            sys.path.insert(0, str(REPO_ROOT))
+            from app import db as db_motor  # noqa: E402
+
+            bia_motor = db_motor.get_user_by_email("bia@qa.local")
+            if bia_motor is not None:
+                sm2 = {}
+                agora = "2026-12-15T10:00:00+00:00"
+                for grade in range(6):
+                    palavra = db_motor.upsert_vocab(
+                        bia_motor["id"], "sm2_w%d" % grade, "pt%d" % grade
+                    )
+                    linha = db_motor.review_vocab(
+                        bia_motor["id"], palavra["id"], grade, now=agora
+                    )
+                    sm2[grade] = dict(linha)
+                check(
+                    "QA (D4) o SM-2 real: notas 0/1/2 voltam HOJE, 3/4/5 depois",
+                    all(sm2[g]["due_at"] == agora for g in (0, 1, 2))
+                    and all(sm2[g]["due_at"] != agora for g in (3, 4, 5)),
+                    json.dumps({g: sm2[g]["due_at"] for g in range(6)}),
+                )
 
             # ---------- (6) contraste do texto alterado ----------
             css = (REPO_ROOT / "app" / "static" / "style.css").read_text(encoding="utf-8")
