@@ -1287,6 +1287,419 @@ def test_todo14_steps_passo_ativo_e_o_primeiro_incompleto():
 
 
 # ---------------------------------------------------------------------------
+# (D1) A escada combina as DUAS rotas do servidor (harness node/vm)
+#
+# O `kind` do passo (`verificada`/`praticada`) SAI de
+# `GET /api/learning/units/{id}/steps` (todo 7) e o `estado` SAI de
+# `GET /api/learning/units/{id}` (todo 8) — a rota de detalhe NAO
+# devolve o `kind` do passo. O harness usa o payload REAL das duas
+# rotas (sem `kind` no detalhe) e prova que o DOM mostra
+# "Tipo: verificada"/"Tipo: praticada" e o estado do servidor.
+#
+# O MESMO harness e o controle negativo do MUST NOT:
+#  - o estado NUNCA e recalculado no JS (passo sem `estado` =>
+#    "Estado nao informado", e nao "Pendente");
+#  - NENHUMA rota `/units/{id}/close` e chamada (nem existe no
+#    servidor: as chamadas do `/plano` so podem ser as duas rotas
+#    publicas do contrato).
+# ---------------------------------------------------------------------------
+
+# O payload REAL de `GET /api/learning/units/A1-U1` (todo 8): o
+# `kind` do passo NAO existe aqui — so `step_id`, `tipo`, `ordem`,
+# `prompt_pt`, `itens` e `estado`.
+_T14_PAYLOAD_DETALHE = {
+    "unit_id": "A1-U1",
+    "nivel": "A1",
+    "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+    "status": "nao_iniciada",
+    "motivo": "nenhuma evidencia registrada",
+    "faltam": [],
+    "steps": [
+        {"step_id": "A1-U1-s1", "tipo": "reconhecer", "ordem": 1,
+         "prompt_pt": "Reconhecer o significado das palavras da unidade.",
+         "itens": [{"item_id": "A1-U1-s1-i1", "kind": "verificada"}],
+         "estado": "pendente"},
+        {"step_id": "A1-U1-s2", "tipo": "construir", "ordem": 2,
+         "prompt_pt": "Construir frases em inglês com as palavras da unidade.",
+         "itens": [{"item_id": "A1-U1-s2-i1", "kind": "verificada"}],
+         "estado": "em_andamento"},
+        {"step_id": "A1-U1-s3", "tipo": "produzir_apoiado", "ordem": 3,
+         "prompt_pt": "Produzir com apoio: completar a frase modelo.",
+         "itens": [{"item_id": "A1-U1-s3-i1", "kind": "praticada"}],
+         "estado": "nao_verificavel"},
+        {"step_id": "A1-U1-s4", "tipo": "produzir_livre", "ordem": 4,
+         "prompt_pt": "Produzir sem apoio: tarefa livre da unidade.",
+         "itens": [{"item_id": "A1-U1-s4-i1", "kind": "praticada"}],
+         "estado": "pendente"},
+    ],
+}
+
+# O payload REAL de `GET /api/learning/units/A1-U1/steps` (todo 7):
+# AQUI o `kind` do passo existe (`verificada`/`praticada`), junto com o
+# `can_do`, o `prompt_pt` e os `items` (SEM gabarito).
+_T14_PAYLOAD_STEPS = {
+    "unit_id": "A1-U1",
+    "steps": [
+        {"unit_id": "A1-U1", "nivel": "A1", "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+         "curriculum_version": 1, "step_id": "A1-U1-s1", "tipo": "reconhecer",
+         "ordem": 1, "kind": "verificada",
+         "prompt_pt": "Reconhecer o significado das palavras da unidade.",
+         "items": [{"item_id": "A1-U1-s1-i1", "kind": "verificada",
+                    "prompt_pt": "Qual é a tradução de \"friend\"?"}]},
+        {"unit_id": "A1-U1", "nivel": "A1", "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+         "curriculum_version": 1, "step_id": "A1-U1-s2", "tipo": "construir",
+         "ordem": 2, "kind": "verificada",
+         "prompt_pt": "Construir frases em inglês com as palavras da unidade.",
+         "items": [{"item_id": "A1-U1-s2-i1", "kind": "verificada",
+                    "prompt_pt": "Construa uma frase em inglês."}]},
+        {"unit_id": "A1-U1", "nivel": "A1", "curriculum_version": 1,
+         "step_id": "A1-U1-s3", "tipo": "produzir_apoiado", "ordem": 3,
+         "kind": "praticada",
+         "prompt_pt": "Produzir com apoio: completar a frase modelo.",
+         "items": [{"item_id": "A1-U1-s3-i1", "kind": "praticada",
+                    "prompt_pt": "Complete a frase em inglês."}]},
+        {"unit_id": "A1-U1", "nivel": "A1", "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+         "curriculum_version": 1, "step_id": "A1-U1-s4", "tipo": "produzir_livre",
+         "ordem": 4, "kind": "praticada",
+         "prompt_pt": "Produzir sem apoio: tarefa livre da unidade.",
+         "items": [{"item_id": "A1-U1-s4-i1", "kind": "praticada",
+                    "prompt_pt": "Produza uma frase em inglês."}]},
+    ],
+}
+
+_T14_HARNESS_ESCADA_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const PAYLOAD_DETALHE = JSON.parse(process.argv[3]);
+const PAYLOAD_STEPS = JSON.parse(process.argv[4]);
+const MODO = process.argv[5] || "ambos";
+
+const src = fs.readFileSync(APP_JS, "utf8");
+
+function makeEl(id) {
+  const el = {
+    id: id, value: "", textContent: "", innerText: "", className: "",
+    attrs: {}, _classes: new Set(), children: [],
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { this.children.push(c); return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [], focus: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+const IDS = ["escada-passos", "escada-unidade", "escada-status", "escada-motivo",
+             "escada-erro", "btn-iniciar-passo", "btn-encerrar-tarefa",
+             "unidade-atual-objetivo", "unidade-atual-passo",
+             "unidade-atual-status", "btn-unidade-atual",
+             "trilha-unidades", "plano-erro", "sessao-status", "nivel-atual"];
+
+function novoContexto() {
+  const els = {};
+  IDS.forEach(function (id) { els[id] = makeEl(id); });
+  const chamadas = [];
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+      querySelectorAll: function () { return []; },
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      chamadas.push({ url: String(caminho), method: opcoes.method || "GET" });
+      const url = String(caminho);
+      const responder = function (status, corpo) {
+        return Promise.resolve({
+          ok: status >= 200 && status < 300,
+          status: status,
+          json: function () { return Promise.resolve(corpo); },
+        });
+      };
+      /* A rota de DETALHE (todo 8): o payload REAL — SEM o `kind`
+       * do passo. */
+      if (/\/api\/learning\/units\/[^/]+$/.test(url)) {
+        if (MODO === "sem-detalhe") return responder(404, { detail: "not found" });
+        return responder(200, PAYLOAD_DETALHE);
+      }
+      /* A rota da ESCADA (todo 7): o payload REAL — COM o `kind`. */
+      if (/\/api\/learning\/units\/[^/]+\/steps$/.test(url)) {
+        if (MODO === "sem-steps") return responder(404, { detail: "not found" });
+        return responder(200, PAYLOAD_STEPS);
+      }
+      /* A sessao do dia: o `plan/current` devolve a sessao aberta e o
+       * `plan/finish` encerra. */
+      if (/\/api\/learning\/plan\/current$/.test(url)) {
+        return responder(200, { session_id: "ses-1" });
+      }
+      if (/\/api\/learning\/plan\/finish$/.test(url)) {
+        return responder(200, { status: "abandonada" });
+      }
+      return responder(200, {});
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  return { ctx: ctx, els: els, chamadas: chamadas };
+}
+
+/* Os `li` da escada (o DOM final da lista). */
+function lisDaEscada(els) {
+  return els["escada-passos"].children;
+}
+
+function textoDaEscada(els) {
+  return lisDaEscada(els).map(function (li) {
+    return li.children.map(function (c) { return c.textContent; }).join(" | ");
+  }).join("\n");
+}
+
+(async function () {
+  const c = novoContexto();
+  /* O CAMINHO REAL do aluno: clicar na unidade da trilha
+   * (`abrirUnidade` -> `carregarEscadaDaUnidade` -> `renderEscada`). */
+  await c.ctx.abrirUnidade("A1-U1");
+
+  const lis = lisDaEscada(c.els);
+  assert.strictEqual(lis.length, 4, "a escada tem que ter 4 passos: " + textoDaEscada(c.els));
+
+  /* ---------- (D1) O `kind` REAL do servidor aparece no DOM ---------- */
+  const kinds = lis.map(function (li) { return li.getAttribute("data-step-kind"); });
+  assert.deepStrictEqual(
+    kinds, ["verificada", "verificada", "praticada", "praticada"],
+    "o kind do servidor tem que aparecer no DOM: " + JSON.stringify(kinds));
+  const texto = textoDaEscada(c.els);
+  assert.ok(texto.indexOf("Tipo: verificada") >= 0, "falta 'Tipo: verificada': " + texto);
+  assert.ok(texto.indexOf("Tipo: praticada") >= 0, "falta 'Tipo: praticada': " + texto);
+  assert.ok(texto.indexOf("Tipo: ") + 6 !== texto.indexOf("Tipo: "),
+    "o 'Tipo:' nao pode ficar vazio: " + texto);
+
+  /* O `estado` vem do DETALHE (o servidor). */
+  const estados = lis.map(function (li) { return li.getAttribute("data-step-estado"); });
+  if (MODO === "sem-detalhe") {
+    /* Sem a rota de detalhe: o estado NAO e inventado. */
+    assert.deepStrictEqual(estados, ["", "", "", ""],
+      "sem o detalhe, o estado fica vazio: " + JSON.stringify(estados));
+    assert.ok(texto.indexOf("Estado não informado") >= 0,
+      "sem o detalhe, a tela diz 'Estado não informado': " + texto);
+  } else {
+    assert.deepStrictEqual(
+      estados, ["pendente", "em_andamento", "nao_verificavel", "pendente"],
+      "o estado do servidor tem que aparecer no DOM: " + JSON.stringify(estados));
+  }
+
+  /* As DUAS rotas foram consumidas (o `kind` vem do `/steps`). */
+  const urls = c.chamadas.map(function (x) { return x.url; });
+  assert.ok(urls.indexOf("/api/learning/units/A1-U1") >= 0,
+    "a rota de detalhe tem que ser consumida: " + JSON.stringify(urls));
+  assert.ok(urls.indexOf("/api/learning/units/A1-U1/steps") >= 0,
+    "a rota da escada (/steps) tem que ser consumida: " + JSON.stringify(urls));
+
+  /* ---------- (MUST NOT) NENHUMA rota `/units/{id}/close` ---------- */
+  for (const url of urls) {
+    assert.ok(url.indexOf("/close") < 0,
+      "o cliente nao pode chamar uma rota /close: " + url);
+    assert.ok(!/\/api\/learning\/units\/[^/]+\/(close|concluir|finalizar|completar)/.test(url),
+      "rota inventada: " + url);
+  }
+  /* As chamadas do `/plano` nao podem ser POST em rota de unidade. */
+  for (const ch of c.chamadas) {
+    if (ch.method !== "GET") {
+      assert.ok(ch.url.indexOf("/api/learning/units/") < 0,
+        "o cliente nao pode escrever em /units/: " + ch.url);
+    }
+  }
+
+  /* ---------- (MUST NOT) O estado NAO e recalculado no JS ---------- */
+  /* Um passo SEM `estado` no detalhe: a tela diz "Estado nao
+   * informado" — ela NUNCA inventa `pendente`. */
+  const semEstado = JSON.parse(JSON.stringify(PAYLOAD_DETALHE));
+  semEstado.steps.forEach(function (p) { delete p.estado; });
+  const ctx2 = novoContexto();
+  const fetchOriginal = ctx2.ctx.fetch;
+  ctx2.ctx.fetch = function (caminho, opts) {
+    const url = String(caminho);
+    if (/\/api\/learning\/units\/[^/]+$/.test(url)) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: function () { return Promise.resolve(semEstado); },
+      });
+    }
+    return fetchOriginal(caminho, opts);
+  };
+  await ctx2.ctx.abrirUnidade("A1-U1");
+  const texto2 = textoDaEscada(ctx2.els);
+  assert.ok(texto2.indexOf("Estado não informado") >= 0,
+    "sem estado do servidor, a tela tem que dizer 'Estado não informado': " + texto2);
+  assert.ok(texto2.indexOf("Pendente") < 0,
+    "o JS NUNCA pode inventar o estado 'Pendente': " + texto2);
+  const estados2 = lisDaEscada(ctx2.els).map(function (li) {
+    return li.getAttribute("data-step-estado");
+  });
+  assert.deepStrictEqual(estados2, ["", "", "", ""],
+    "sem estado do servidor, o atributo fica vazio: " + JSON.stringify(estados2));
+
+  /* ---------- (D4) O cartao "Unidade atual" segue a unidade escolhida --- */
+  const c3 = novoContexto();
+  /* A trilha: A1-U1 `em_andamento` e A1-U5 `nao_iniciada`. */
+  c3.ctx.unidadesTrilha = [
+    { id: "A1-U1", nivel: "A1", titulo: "Primeiros contatos",
+      can_do: "Cumprimentar pessoas e me apresentar em inglês",
+      status: "em_andamento", motivo: "faltam 2 palavras revisadas" },
+    { id: "A1-U5", nivel: "A1", titulo: "Outra unidade",
+      can_do: "Falar de rotina diaria", status: "nao_iniciada",
+      motivo: "nenhuma evidencia registrada" },
+  ];
+  c3.ctx.renderUnidadeAtual(c3.ctx.unidadesTrilha);
+  assert.ok(c3.els["unidade-atual-objetivo"].textContent.indexOf("Primeiros contatos") >= 0,
+    "o cartao inicial fala da unidade em andamento: "
+    + c3.els["unidade-atual-objetivo"].textContent);
+  /* O aluno clica em OUTRA unidade. */
+  await c3.ctx.abrirUnidade("A1-U5");
+  const objetivo = c3.els["unidade-atual-objetivo"].textContent;
+  const status = c3.els["unidade-atual-status"].textContent;
+  assert.ok(objetivo.indexOf("A1-U5") >= 0 || objetivo.indexOf("Outra unidade") >= 0,
+    "o cartao tem que falar da unidade ESCOLHIDA: " + objetivo);
+  assert.ok(objetivo.indexOf("Primeiros contatos") < 0,
+    "o cartao nao pode continuar falando da unidade antiga: " + objetivo);
+  assert.ok(status.indexOf("A1-U5") >= 0 || status.indexOf("m3") >= 0
+    || status.indexOf("nenhuma evidencia") >= 0 || status.indexOf("nao_iniciada") >= 0,
+    "o status tem que ser o da unidade escolhida: " + status);
+  assert.ok(status.indexOf("faltam 2 palavras") < 0,
+    "o status nao pode continuar sendo o da unidade antiga: " + status);
+
+  /* ---------- (f) "Encerrar sessao" chama o `plan/finish` ---------- */
+  const c4 = novoContexto();
+  await c4.ctx.encerrarSessao();
+  const finishes = c4.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/api/learning/plan/finish") >= 0;
+  });
+  assert.strictEqual(finishes.length, 1,
+    "o 'Encerrar sessao' tem que chamar o plan/finish: "
+    + JSON.stringify(c4.chamadas));
+  const attempts = c4.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/api/learning/attempts") >= 0;
+  });
+  assert.strictEqual(attempts.length, 0,
+    "o 'Encerrar sessao' NAO pode usar a rota legada de attempts: "
+    + JSON.stringify(attempts));
+
+  console.log("NODE_TODO14_ESCADA_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def _t14_rodar_harness_escada(modo="ambos"):
+    """Roda o harness da escada (node/vm) e devolve o `CompletedProcess`."""
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with _tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness_escada.js"
+        harness.write_text(_T14_HARNESS_ESCADA_JS, encoding="utf-8")
+        return _subprocess.run(
+            [
+                node, str(harness), str(STATIC_DIR / "app.js"),
+                json.dumps(_T14_PAYLOAD_DETALHE),
+                json.dumps(_T14_PAYLOAD_STEPS),
+                modo,
+            ],
+            capture_output=True, text=True, timeout=60,
+        )
+
+
+def test_todo14_steps_escada_tem_o_kind_real_do_servidor_no_dom():
+    """(D1) O `kind` REAL do servidor aparece no DOM da escada.
+
+    A rota de DETALHE (todo 8) NAO devolve o `kind` do passo: ele vem
+    de `GET /api/learning/units/{id}/steps` (todo 7). O harness consome
+    as DUAS rotas com o payload real e prova que o DOM mostra
+    "Tipo: verificada"/"Tipo: praticada" (o rotulo do servidor, nao um
+    texto chumbado no JS) e o `estado` do detalhe.
+    """
+    run = _t14_rodar_harness_escada()
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_ESCADA_OK" in run.stdout
+
+
+def test_todo14_steps_escada_o_estado_nao_e_recalculado_no_js():
+    """(e) (MUST NOT) O estado do passo NUNCA e recalculado no JS.
+
+    Com um passo SEM `estado` no servidor, a tela diz "Estado nao
+    informado" — ela NUNCA inventa `pendente`.
+    """
+    run = _t14_rodar_harness_escada()
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_ESCADA_OK" in run.stdout
+
+
+def test_todo14_steps_escada_nao_chama_rota_de_close():
+    """(MUST NOT) NENHUMA rota `/units/{id}/close` e chamada.
+
+    O `/plano` so conversa com as rotas publicas do contrato (o
+    detalhe e o `/steps`, em GET).
+    """
+    run = _t14_rodar_harness_escada()
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_ESCADA_OK" in run.stdout
+
+
+def test_todo14_steps_escada_fallback_sem_detalhe_usa_o_steps():
+    """O fallback (detalhe em 404) continua funcionando: o `/steps`.
+
+    O `estado` fica vazio ("Estado nao informado"), mas o `kind` (que
+    vem do `/steps`) continua no DOM.
+    """
+    run = _t14_rodar_harness_escada("sem-detalhe")
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_ESCADA_OK" in run.stdout
+
+
+def test_todo14_steps_cartao_unidade_atual_segue_a_unidade_escolhida():
+    """(D4) O cartao "Unidade atual" fala da unidade ESCOLHIDA.
+
+    Depois de clicar em outra unidade da trilha, o objetivo e o status
+    nao podem continuar apontando para a unidade antiga.
+    """
+    run = _t14_rodar_harness_escada()
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_ESCADA_OK" in run.stdout
+
+
+# ---------------------------------------------------------------------------
 # (d) O MOTIVO do status e texto visivel
 # ---------------------------------------------------------------------------
 
@@ -1317,12 +1730,15 @@ def test_todo14_status_da_unidade_tem_motivo_na_api(client):
 # ---------------------------------------------------------------------------
 
 
-def test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada():
+def test_todo14_steps_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada():
     """(f) "Encerrar sessao" chama `POST /api/learning/plan/finish`.
 
     E NAO a rota legada `POST /api/learning/attempts`; e NAO marca a
     unidade como `dominada` (regra 12: fim de sessao != unidade
     dominada).
+
+    O nome tem "steps" para que o gate do briefing
+    (`-k "trilha or steps or nivel"`) colete este teste.
     """
     js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
     inicio = js.index("async function encerrarSessao(")
@@ -1333,7 +1749,7 @@ def test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada():
     assert "{ session_id: sessionId }" in bloco
 
 
-def test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada(client):
+def test_todo14_steps_encerrar_sessao_no_servidor_nao_marca_dominada(client):
     """(5) Clicar "Encerrar sessao" deixa o status != `dominada`.
 
     O `plan/finish` fecha a sessao; o derive da unidade continua
@@ -1356,7 +1772,7 @@ def test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada(client):
     assert dominadas == [], dominadas
 
 
-def test_todo14_encerrar_tarefa_usa_a_rota_legada_e_nao_inventa_rota_nova():
+def test_todo14_steps_encerrar_tarefa_usa_a_rota_legada_e_nao_inventa_rota_nova():
     """(f) "Encerrar esta tarefa" usa a rota LEGADA (todo 8 a mantem).
 
     Nao existe (nem deve existir) uma rota `/units/{id}/close`.
