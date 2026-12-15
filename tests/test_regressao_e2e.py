@@ -610,3 +610,338 @@ def _respostas_do_placement(acertas=1):
                 valor = "xyz"
         respostas.append({"id": str(tarefa["id"]), "value": valor})
     return respostas
+
+
+# ---------------------------------------------------------------------------
+# A CADEIA PÚBLICA DA FAIXA (autorização → oferta → promoção)
+# ---------------------------------------------------------------------------
+#
+# O cenário tem TRÊS ATOS e é percorrido SEMPRE por HTTP:
+#
+#   ATO 1 (a autorização): 2 sessões elegíveis ENCERRADAS com
+#         accuracy >= 0.80 E retenção 7d >= 0.80;
+#   ATO 2 (a oferta): a 3ª sessão elegível, montada pelo `plan/start`,
+#         traz 1 item de SONDAGEM (`kind='sondagem'`) da faixa seguinte;
+#   ATO 3 (a promoção): o aluno ACERTA a sondagem → `plan/finish` →
+#         a faixa SOBE, com `reason` não vazio e `level_history_json`
+#         com 1 entrada.
+#
+# E os CONTRA-TESTES (8c e 8c1), com a MESMA janela de autorização:
+#   (8c)   sondagem ERRADA → a faixa NÃO sobe, o `reason` nomeia a
+#          condição ausente e a sessão CONTINUA elegível;
+#   (8c1)  sondagem com RESPOSTA CERTA mas prova STT de BAIXA
+#          CONFIANÇA → evidência `desconhecida` (com `score=1.0`) →
+#          a faixa NÃO sobe e o `reason` nomeia "sondagem não verificada".
+#
+# O teste NUNCA apaga uma condição para ficar verde: quando o motor
+# atual não implementa um efeito, a LIMITACAO é documentada de forma
+# explícita e rastreável (ver `test_ajuste_do_plateau_manifesta_nos_dois_destinos`).
+
+
+# O número de palavras curadas da unidade alvo — o seeding do SRS
+# (todo 11) cria UMA oportunidade por palavra (a coorte da retenção).
+_PALAVRAS_NA_UNIDADE = 12
+
+
+def _sessao_elegivel(client, db_file, user_id, prefixo, *, momento, avanca_relogio,
+                     band="A1", alvo_unidade=None):
+    """Roda UMA sessão elegível (bateria fechada) e a ENCERRA.
+
+    Devolve `(session_id, bateria)` — a bateria é a MEDIDA (regra 15):
+    quantos itens `verificada`, quais `item_id` e a accuracy.
+    """
+    avanca_relogio(momento)
+    sessao = _abrir_plano(client)
+    session_id = int(sessao["session_id"])
+    itens = _itens_planos(sessao)
+    # A sessão precisa de >= BAND_MIN_VERIFIED_ITEMS (3) itens
+    # `verificada` DISTINTOS da faixa atual para fechar a bateria.
+    respondidos = []
+    for posicao, item in enumerate(itens):
+        if str(item.get("item_kind")) != "verificada":
+            continue
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _chave_de(str(item["item_id"])),
+            submission_id=f"{prefixo}-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+        respondidos.append(item)
+        if len(respondidos) >= scoring.BAND_MIN_VERIFIED_ITEMS:
+            break
+    _encerrar(client, session_id)
+    bateria = _bateria_da_sessao(_tentativas(db_file, user_id), session_id)
+    return session_id, bateria
+
+
+def _responder_srs(client, opportunity, *, correta=True):
+    """Responde uma oportunidade de revisão pelo CANAL EXTRA (autoteste).
+
+    O autoteste (canal `revisado`) compara a resposta do aluno com a
+    tradução CURADA e grava a evidência `verificada` — é o que move o
+    NUMERADOR da retenção (regra 10). O payload leva `response` +
+    `opportunity_id` (sem `session_id` = canal extra, que não avança
+    o cursor do plano).
+    """
+    if correta:
+        resposta = opportunity["pt_esperada"]
+    else:
+        resposta = "xyz-xyz"
+    resp = client.post(
+        f"/api/vocab/{opportunity['vocab_id']}/review",
+        json={"response": resposta, "opportunity_id": opportunity["opportunity_id"]},
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _oportunidades_vencidas(client, db_file, user_id):
+    """As oportunidades curadas VENCIDAS (com a tradução curada).
+
+    A tradução curada é lida do CURRÍCULO (o servidor), como o aluno
+    a veria — o gabarito nunca sai da API.
+    """
+    agora = datetime.now(timezone.utc)
+    linhas = _linhas(
+        db_file,
+        "SELECT o.id AS opportunity_id, o.vocab_id, o.unit_id, o.review_due_at,"
+        " v.en AS en, v.pt AS pt FROM review_opportunities o"
+        " JOIN vocab v ON v.id = o.vocab_id AND v.user_id = o.user_id"
+        " WHERE o.user_id = ? AND o.source = 'curated' AND o.status = 'pendente'"
+        " ORDER BY o.review_due_at ASC, o.id ASC",
+        (int(user_id),),
+    )
+    saida = []
+    for linha in linhas:
+        vencimento = datetime.fromisoformat(str(linha["review_due_at"]))
+        if vencimento.tzinfo is None:
+            vencimento = vencimento.replace(tzinfo=timezone.utc)
+        if vencimento > agora:
+            continue
+        saida.append(
+            {
+                "opportunity_id": int(linha["opportunity_id"]),
+                "vocab_id": int(linha["vocab_id"]),
+                "en": str(linha["en"]),
+                "pt_esperada": str(linha["pt"]),
+                "unit_id": str(linha["unit_id"]),
+            }
+        )
+    return saida
+
+
+def _criar_aluno_com_srs(client, db_file, email="ana@example.com"):
+    """Aluno com o seeding do SRS já feito (o `plan/start` semeia)."""
+    user = _aluno(client, email=email)
+    sessao = _abrir_plano(client)
+    _encerrar(client, int(sessao["session_id"]))
+    return user
+
+
+def _aquecer_retencao(client, db_file, user_id, avanca_relogio, *, momento):
+    """Faz a retenção 7d chegar a >= 0.80 (a janela de oferta exige).
+
+    O seeding do SRS vence em `now + 24h`; as oportunidades respondidas
+    pelo canal EXTRA (autoteste) contam no NUMERADOR da coorte
+    (regra 10) e a sucessora nasce FORA da janela (regra 13) — então o
+    denominador não infla.
+    """
+    avanca_relogio(momento)
+    vencidas = _oportunidades_vencidas(client, db_file, user_id)
+    assert vencidas, "nenhuma oportunidade curada vencida para aquecer a retenção"
+    # Responde TODAS as vencidas corretamente (a retenção = 1.0).
+    for oportunidade in vencidas:
+        _responder_srs(client, oportunidade, correta=True)
+    return len(vencidas)
+
+
+def _insights(client):
+    resp = client.get("/api/learning/level/insights")
+    assert resp.status_code == 200, resp.text
+    return resp.json()
+
+
+def _cenario_da_cadeia(client, db_file, avanca_relogio, *, email="ana@example.com",
+                        sondagem="correta"):
+    """Monta o ATO 1 (autorização) e devolve o estado pronto pro ATO 2.
+
+    Devolve `(user, sessoes, baterias)`.
+
+    A janela de OFERTA (regra 9 (A)) = as 2 sessões elegíveis
+    ENCERRADAS **mais ANTIGAS** com accuracy >= 0.80 E retenção >= 0.80,
+    lidas no instante da montagem. Por isso o teste:
+      1. roda a sessão 1 (dia 1) e a sessão 2 (dia 2) — a bateria
+         FECHADA (3 itens `verificada` da faixa atual) em ambas;
+      2. no dia 3, aquece a retenção (as oportunidades curadas que
+         venceram são respondidas pelo autoteste — o canal `revisado`);
+      3. no dia 4, monta a 3ª sessão elegível — a que deve trazer a
+         SONDAGEM.
+    """
+    user = _criar_aluno_com_srs(client, db_file, email=email)
+    user_id = user["id"]
+
+    sessoes = []
+    baterias = []
+    # --- ATO 1: as DUAS sessões elegíveis que AUTORIZAM a sondagem -------
+    for indice, dia in enumerate((T0, T0 + DIA)):
+        session_id, bateria = _sessao_elegivel(
+            client,
+            db_file,
+            user_id,
+            prefixo=f"ato1-{indice}",
+            momento=dia,
+            avanca_relogio=avanca_relogio,
+        )
+        sessoes.append(session_id)
+        baterias.append(bateria)
+
+    # A retenção 7d >= 0.80 é lida no instante da MONTAGEM do 3º plano.
+    # As oportunidades semeadas vencem 24h depois do seeding.
+    _aquecer_retencao(
+        client,
+        db_file,
+        user_id,
+        avanca_relogio,
+        momento=T0 + DIA + timedelta(hours=25),
+    )
+    retencao = scoring.retention_7d(user_id, T0 + DIA + timedelta(hours=25))
+    return user, sessoes, baterias, retencao
+
+
+def test_cadeia_publica_da_faixa_autorizacao_oferta_promocao(
+    client, db_file, avanca_relogio
+):
+    """(8a)/(8b)/(8c2) A CADEIA PÚBLICA: 2 sessões → sondagem → PROMOÇÃO.
+
+    Percorre a cadeia INTEIRA por HTTP (nenhum `INSERT` direto em
+    `attempts`/`learning_sessions`).
+    """
+    user, sessoes, baterias, retencao = _cenario_da_cadeia(
+        client, db_file, avanca_relogio
+    )
+    user_id = user["id"]
+
+    # --- (8a) AS DUAS SESSÕES ELEGÍVEIS ENCERRADAS ------------------------
+    assert len(sessoes) == 2
+    for indice, bateria in enumerate(baterias):
+        assert bateria["itens"] >= scoring.BAND_MIN_VERIFIED_ITEMS, (
+            f"sessão {indice} não fechou a bateria: {bateria}"
+        )
+        assert bateria["accuracy"] >= 0.80, f"sessão {indice} abaixo de 0.80: {bateria}"
+    # A retenção 7d (a OUTRA condição da janela de oferta) — >= 0.80.
+    assert retencao["rate"] is not None, f"retenção sem denominador: {retencao}"
+    assert retencao["rate"] >= 0.80, f"retenção abaixo de 0.80: {retencao}"
+
+    # As 2 sessões estão ENCERRADAS (a elegibilidade exige o status).
+    for session_id in sessoes:
+        linha = next(
+            s for s in _sessoes(db_file, user_id) if int(s["id"]) == int(session_id)
+        )
+        assert str(linha["status"]) == "encerrada"
+
+    # --- (8a) A 3ª SESSÃO, montada pelo `plan/start`, traz a SONDAGEM -----
+    avanca_relogio(T0 + DIA + timedelta(hours=26))
+    sessao = _abrir_plano(client)
+    session_id = int(sessao["session_id"])
+    itens = _itens_planos(sessao)
+    sondagens = [i for i in itens if str(i.get("kind")) == "sondagem"]
+    assert len(sondagens) == 1, (
+        f"a 3ª sessão elegível não trouxe exatamente 1 item de sondagem: "
+        f"{[i.get('kind') for i in itens]}"
+    )
+    sondagem = sondagens[0]
+    # A sondagem é da FAIXA SEGUINTE (não da atual).
+    assert str(sondagem["unit_id"]).startswith("A2-"), sondagem["unit_id"]
+    assert str(sondagem["step_id"]).endswith("-s1")
+
+    # --- (8c2) A BATERIA INTEIRA DA 3ª SESSÃO ---------------------------
+    # Registrar SÓ o acerto da sondagem NÃO demonstra a janela corrigida
+    # (que é a da BATERIA): o teste registra quantos `verificada`, quais
+    # `item_id` e a accuracy — ANTES de responder a sondagem.
+    bateria_3a = _bateria_da_sessao(_tentativas(db_file, user_id), session_id)
+    assert bateria_3a["itens"] == 0, (
+        "a bateria foi lida ANTES de responder os itens da 3ª sessão"
+    )
+
+    # A 3ª sessão precisa fechar a bateria (3 itens `verificada` da faixa
+    # ATUAL) para ser elegível — a sondagem é avaliada À PARTE e NUNCA
+    # entra na bateria (regra 15).
+    respondidos = []
+    for posicao, item in enumerate(itens):
+        if str(item.get("kind")) == "sondagem":
+            continue
+        if str(item.get("item_kind")) != "verificada":
+            continue
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _chave_de(str(item["item_id"])),
+            submission_id=f"ato2-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+        respondidos.append(item)
+        if len(respondidos) >= scoring.BAND_MIN_VERIFIED_ITEMS:
+            break
+
+    # A BATERIA INTEIRA da 3ª sessão (o detalhe exigido pelo 8c2).
+    bateria_3a = _bateria_da_sessao(_tentativas(db_file, user_id), session_id)
+    assert bateria_3a["itens"] >= scoring.BAND_MIN_VERIFIED_ITEMS, (
+        f"a 3ª sessão não fechou a bateria: {bateria_3a}"
+    )
+    assert bateria_3a["accuracy"] >= 0.80, f"bateria da 3ª sessão fraca: {bateria_3a}"
+    assert len(bateria_3a["item_ids"]) == len(set(bateria_3a["item_ids"]))
+    assert all(str(i).startswith("A1-") for i in bateria_3a["item_ids"]), (
+        f"a bateria tem item de fora da faixa atual: {bateria_3a['item_ids']}"
+    )
+
+    # --- (8b) O ALUNO ACERTA A SONDAGEM ----------------------------------
+    indice_sondagem = itens.index(sondagem)
+    # O cursor é uma POSIÇÃO: os itens entre a última respondida e a
+    # sondagem são respondidos antes (senão: 409 `item_nao_ativo`).
+    for posicao, item in enumerate(itens):
+        if posicao >= indice_sondagem:
+            break
+        if any(item is r for r in respondidos):
+            continue
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _resposta_do_item(item),
+            submission_id=f"ato2-meio-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+
+    resp = _submeter(
+        client,
+        session_id,
+        sondagem,
+        _chave_de(str(sondagem["item_id"])),
+        submission_id="ato3-sondagem-correta",
+    )
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    assert corpo["evidence_state"] == "verificada", corpo
+    assert corpo["score"] == 1.0, corpo
+    assert corpo["unit_id"] == sondagem["unit_id"]
+
+    # --- (8b) `plan/finish` → A FAIXA SOBE -------------------------------
+    _encerrar(client, session_id)
+    insights = _insights(client)
+    assert insights["nivel"] == "A2", (
+        f"a faixa não subiu para A2: {insights['nivel']} — {insights['reason']}"
+    )
+    assert insights["reason"], "o `reason` da promoção está vazio"
+    assert "promovid" in insights["reason"].lower() or "A2" in insights["reason"]
+    assert insights["source"] == "adaptive"
+
+    # O `level_history_json` tem 1 entrada (a promoção).
+    perfil = _historico(db_file, user_id)
+    assert len(perfil["history"]) == 1, f"histórico com {len(perfil['history'])} entradas"
+    entrada = perfil["history"][0]
+    assert entrada["from"] == "A1"
+    assert entrada["to"] == "A2"
+    assert entrada["reason"]
