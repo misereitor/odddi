@@ -2878,8 +2878,11 @@ function renderProgressoCarregando() {
   if (lista) {
     lista.querySelectorAll("[data-campo]").forEach(function (dd) { dd.textContent = "Carregando..."; });
   }
+  /* (g) O `#nivel-atual` vem do `/api/learning/level/insights`: quando
+   * os insights JA chegaram, o carregamento do progresso nao pode
+   * sobrescrever o nivel com "Carregando...". */
   var nivelEl = $("nivel-atual");
-  if (nivelEl) nivelEl.textContent = "Carregando...";
+  if (nivelEl && !insightsNivel) nivelEl.textContent = "Carregando...";
   mostrarOculto("progresso-retry-btn", true);
 }
 
@@ -3262,14 +3265,18 @@ function renderEscada(unitId, escada) {
   passos.forEach(function (passo) {
     var li = document.createElement("li");
     li.setAttribute("data-step-id", passo.step_id || "");
-    li.setAttribute("data-step-estado", passo.estado || "");
+    /* O estado e do SERVIDOR: quando a rota de detalhe (todo 8) nao
+     * devolveu o estado, a tela diz "estado não informado" — ela NUNCA
+     * inventa `pendente` (isso seria recalcular o status no JS). */
+    var estado = passo.estado || "";
+    li.setAttribute("data-step-estado", estado);
     li.setAttribute("data-step-kind", passo.kind || "");
     var cabecalho = elemento("span", "escada-passo-titulo",
       (passo.step_id || "") + " — " + rotuloTipoPasso(passo.tipo));
     cabecalho.setAttribute("data-step-id", passo.step_id || "");
     li.appendChild(cabecalho);
-    li.appendChild(elemento("span", "status status-" + (passo.estado || ""),
-      rotuloEstadoPasso(passo.estado)));
+    li.appendChild(elemento("span", "status status-" + estado,
+      estado ? rotuloEstadoPasso(estado) : "Estado não informado"));
     li.appendChild(elemento("span", "escada-passo-kind", "Tipo: " + (passo.kind || "")));
     if (passo.can_do) {
       li.appendChild(elemento("span", "escada-passo-can-do", "Objetivo: " + passo.can_do));
@@ -3714,11 +3721,14 @@ function srsItemAtual() {
   return srsFila[srsIndice] || null;
 }
 
-/* O item atual tem chave curada? (a traducao vem do `vocab` curado) */
+/* O item atual tem chave curada? (a traducao vem do `vocab` curado)
+ *
+ * A REGRA E DO SERVIDOR: o autoteste so aceita uma oportunidade
+ * `source='curated'`. Entao "tem chave curada" = "tem uma
+ * oportunidade" — o cliente nao adivinha o `source`. */
 function srsTemChaveCurada(item) {
   if (!item) return false;
-  if (item.source === "llm") return false;
-  return true;
+  return item.opportunity_id !== null && item.opportunity_id !== undefined;
 }
 
 /* A traducao (do auto-relato) vem do `GET /api/vocab/due`, casada por
@@ -3831,7 +3841,10 @@ async function carregarSrs() {
       };
     });
     /* As palavras de `source='llm'` (sem chave curada) so entram pelo
-     * auto-relato: entram na MESMA fila, com `source='llm'`. */
+     * auto-relato: entram na MESMA fila, SEM `opportunity_id`. A
+     * ausencia da oportunidade E a regra do servidor (o autoteste so
+     * aceita `source='curated'`), entao o cliente nao adivinha nada:
+     * sem oportunidade, so auto-relato. */
     (Array.isArray(fila) ? fila : []).forEach(function (linha) {
       if (!linha) return;
       var jaEsta = srsFila.some(function (i) {
@@ -3843,7 +3856,6 @@ async function carregarSrs() {
         en: linha.en,
         opportunity_id: null,
         unit_id: linha.unit_id || "",
-        source: linha.source || "llm",
       });
     });
     srsIndice = 0;

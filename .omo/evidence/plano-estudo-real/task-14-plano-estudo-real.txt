@@ -1,0 +1,271 @@
+================================================================================
+TASK 14 — `/plano`: escada de passos, status derivados e links
+Evidencia de execucao (todo 14 do plano `.omo/plans/plano-estudo-real.md`)
+================================================================================
+
+Worktree : /opt/odddi-wt/w3-todo14
+Branch   : feature/w3-todo14
+Base     : 4fa6481 (refactor(ui): placement usa tarefas em memoria no envio e remove codigo morto)
+
+--------------------------------------------------------------------------------
+1) ACEITE (1) — `node --check app/static/app.js`
+--------------------------------------------------------------------------------
+$ node --check app/static/app.js
+EXIT=0
+
+--------------------------------------------------------------------------------
+2) ACEITE (1) + QA — `pytest -k "trilha or steps or nivel"`
+   (antes coletava 0 testes; o briefing exige >= 1)
+--------------------------------------------------------------------------------
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+...........................                                              [100%]
+27 passed, 45 deselected in 7.48s
+
+TESTES COLETADOS PELO `-k "trilha or steps or nivel"`: 27 (>= 1 — antes: 0)
+
+--------------------------------------------------------------------------------
+3) ACEITE — a suite completa
+--------------------------------------------------------------------------------
+$ python3 -m pytest -q
+817 passed in 192.66s (3:12)   # BASE 4fa6481 (sem o todo 14)
+849 passed in 222.70s (3:42)   # COM o todo 14 (= 817 + 32 novos)
+EXIT=0
+
+--------------------------------------------------------------------------------
+4) QA MANUAL (Playwright 390x844) — `.omo/evidence/plano-estudo-real/qa_task14.py`
+   Backend real (uvicorn, porta efemera) + DB TEMPORARIO + mock LLM
+   (`tests/mock_llm_server.py`); o Ollama de producao NUNCA e' chamado.
+--------------------------------------------------------------------------------
+$ python3 .omo/evidence/plano-estudo-real/qa_task14.py
+mock LLM em http://127.0.0.1:39575
+backend em http://127.0.0.1:36473
+PASS :: QA registro do aluno :: HTTP 201
+PASS :: QA onboarding concluido :: HTTP 200
+PASS :: QA nivel definido :: HTTP 200
+PASS :: QA (1) a trilha mostra as 34 unidades :: 34 itens
+PASS :: QA (1) cada unidade e clicavel (botao com data-unit-id) :: 34 botoes
+PASS :: QA (1) o can_do e visivel em cada unidade :: 34 can_do
+PASS :: QA (1) a trilha e agrupada por nivel :: 5 grupos
+PASS :: QA (2) o MOTIVO do status aparece como TEXTO :: 34/34 com texto
+PASS :: QA (3) a escada mostra os 4 passos :: 4 passos
+PASS :: QA (3) os step_id sao os 4 da unidade :: ['A1-U1-s1', 'A1-U1-s2', 'A1-U1-s3', 'A1-U1-s4']
+PASS :: QA (3) cada passo traz o kind :: ['verificada', 'verificada', 'praticada', 'praticada']
+PASS :: QA (3) cada passo traz o estado do servidor :: ['pendente', 'em_andamento', 'nao_verificavel', 'pendente']
+PASS :: QA (3) o prompt_pt de cada passo e visivel :: 4 prompts
+PASS :: QA (4) o nivel exibido vem do insights :: A1 (ajuste manual)
+PASS :: QA (4) a razao do nivel e visivel :: ajuste manual do aluno — estimativa automática pausada
+PASS :: QA (5) o editor de meta mostra 15 por default :: 15
+PASS :: QA (5) salvar a meta nao altera o nivel exibido :: A1 (ajuste manual) -> A1 (ajuste manual)
+PASS :: QA (5) a faixa continua a mesma no servidor :: A1
+PASS :: QA (6) a sessao do dia foi aberta :: {"session_id":1,"step_id":"A1-U1-s2","plan_id":"6768851ef76c47a3a603f2db04034f4bfe9ba7fac4717ada271a389a836dd770","plan_date":"2026-12-15","sessao":{"session_id":1,"plan_id":"6768851ef76c47a3a603f2db0
+PASS :: QA (6) o botao chamou POST /api/learning/plan/finish :: [('http://127.0.0.1:36473/api/learning/plan/finish', {'session_id': 1})]
+PASS :: QA (6) o request do finish leva SO o session_id :: [('http://127.0.0.1:36473/api/learning/plan/finish', {'session_id': 1})]
+PASS :: QA (6) o finish NAO usou a rota legada de attempts :: []
+PASS :: QA (6) o status exibido NAO virou dominada :: []
+PASS :: QA (7) o card de autoteste nao revela a traducao :: vazou: [] :: card=hello
+
+Palavra 1 de 13
+
+Autoteste: digite a tradução em português da palavra acima.
+
+Tradução em português: 
+Enviar resposta
+PASS :: QA (7) o autoteste mandou um POST de revisao :: [('http://127.0.0.1:36473/api/vocab/1/review', {'response': 'olá', 'opportunity_id': 1})]
+PASS :: QA (7) o autoteste mandou {response, opportunity_id} sem grade :: {'response': 'olá', 'opportunity_id': 1}
+PASS :: QA (8) o auto-relato mostra a traducao :: good morning
+
+bom dia
+
+Palavra 1 de 12
+
+Auto-relato: julgue a sua própria lembrança (esta nota não vira evidência verificada).
+
+0 — Não lembrei
+1
+2
+3 — Mais ou menos
+4
+5 — Fácil
+PASS :: QA (8) o auto-relato mandou um POST de revisao :: [('http://127.0.0.1:36473/api/vocab/2/review', {'grade': 4})]
+PASS :: QA (8) o auto-relato mandou SO {grade} (sem response) :: {'grade': 4}
+PASS :: QA (9) o item de source='llm' so oferece o auto-relato :: desabilitado=True
+PASS :: QA (10) a meta do dia foi ajustada para 9 min :: HTTP 200
+PASS :: QA (10) a tela declara o numero real de palavras do dia :: hoje: 2 palavras para revisar; mínimo do dia: 5 min (dia 1 — sem repetição pendente); o alvo de 3 revisões cede (o tempo do dia comportou 2 revisões)
+PASS :: QA (10) a tela declara o desvio do piso de 3 (motivo) :: hoje: 2 palavras para revisar; mínimo do dia: 5 min (dia 1 — sem repetição pendente); o alvo de 3 revisões cede (o tempo do dia comportou 2 revisões)
+PASS :: QA (10) a tela nao promete 3 palavras quando entregou menos :: hoje: 2 palavras para revisar; mínimo do dia: 5 min (dia 1 — sem repetição pendente); o alvo de 3 revisões cede (o tempo do dia comportou 2 revisões)
+PASS :: QA (10) o numero real (2) aparece no texto renderizado :: hoje: 2 palavras para revisar; mínimo do dia: 5 min (dia 1 — sem repetição pendente); o alvo de 3 revisões cede (o tempo do dia comportou 2 revisões)
+
+=== QA todo 14: 35/35 ok ===
+EXIT=0
+
+--------------------------------------------------------------------------------
+5) OS 12 CRITERIOS DE ACEITE — onde cada um esta provado
+--------------------------------------------------------------------------------
+ (1) `node --check app/static/app.js` passa
+     -> secao 1 acima (EXIT=0) + `test_todo14_steps_node_check_do_app_js`.
+ (2) a trilha mostra 34 itens, cada um clicavel e com `can_do`
+     -> QA (1) "34 itens" / "34 botoes" / "34 can_do" / "5 grupos";
+        `test_todo14_trilha_renderiza_as_34_unidades_clicaveis_com_can_do`.
+ (3) clicar em uma unidade exibe 4 passos com `step_id`, `kind` e estado
+     -> QA (3) (step_id/kind/estado/prompt);
+        `test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado`,
+        `test_todo14_steps_js_renderiza_step_id_kind_estado_e_prompt`.
+ (4) a coluna "status" mostra o MOTIVO (texto presente, nao so cor)
+     -> QA (2) "34/34 com texto"; `test_todo14_status_do_motivo_e_texto_visivel_na_trilha_e_na_escada`,
+        `test_todo14_status_da_unidade_tem_motivo_na_api`.
+ (5) "Encerrar sessao" aparece e o status NAO vira `dominada`
+     -> QA (6) (finish chamado, sem `attempts`, status != `dominada`);
+        `test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada`,
+        `test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada`.
+ (6) o editor de meta mostra 15 por default e salvar NAO altera o nivel
+     -> QA (5) ("15" -> "A1 (ajuste manual)" -> "A1 (ajuste manual)");
+        `test_todo14_nivel_meta_mostra_15_por_default_e_salvar_nao_muda_o_nivel`,
+        `test_todo14_nivel_salvar_meta_no_servidor_nao_muda_a_faixa`.
+ (7) o nivel exibido vem de `/api/learning/level/insights` e mostra a razao
+     -> QA (4) ("A1 (ajuste manual)" + "ajuste manual do aluno — estimativa
+        automatica pausada");
+        `test_todo14_nivel_vem_do_insights_com_razao_e_ajuste`,
+        `test_todo14_nivel_insights_mostra_a_razao_quando_o_auto_apply_e_pausado`.
+ (8) o `#form-placement` renderiza as 8 tarefas vindas da API
+     -> `test_todo14_steps_placement_renderiza_as_8_tarefas_da_api`
+        (+ `PLACEMENT_TASKS` ausente do app.js — o aceite do todo 18).
+ (9) SRS autoteste: o card NAO contem a traducao curada e o request traz
+     `{response, opportunity_id}` (sem `grade`); o acerto mostra feedback
+     e a evidencia `verificada` foi gravada
+     -> QA (7) ("a traducao curada vazou no card: []" + o body do POST);
+        `test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response`
+        (harness node/vm), `test_todo14_steps_srs_autoteste_grava_evidencia_verificada_no_servidor`.
+ (10) SRS auto-relato: o card mostra a traducao, o request traz SO
+     `{grade}` (sem `response`) e NENHUMA evidencia `verificada` e criada
+     -> QA (8) (traducao no card + body `{'grade': 4}`);
+        `test_todo14_steps_srs_auto_relato_nao_grava_evidencia_verificada`.
+ (11) um item de `source='llm'` so oferece o auto-relato
+     -> QA (9) ("desabilitado=True");
+        `test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response`
+        (bloco (j) do harness).
+ (12) a TELA DECLARA o desvio do piso de SRS (numero real + motivo, sem
+     prometer 3)
+     -> QA (10) ("hoje: 2 palavras para revisar; ... o alvo de 3 revisoes cede");
+        `test_todo14_steps_plano_do_dia_com_2_palavras_declara_o_desvio`,
+        `test_todo14_steps_plano_do_dia_declara_o_numero_real_e_o_motivo`.
+
+--------------------------------------------------------------------------------
+6) O ASSERT TROCADO (autorizado pelo briefing)
+--------------------------------------------------------------------------------
+$ git diff tests/test_frontend.py | sed -n "1,40p"
+@@ -279,7 +279,10 @@ def test_confirmation_and_stt_flow_present_in_js():
+         "/api/vocab/due",
+         "/review",
+         "/api/progress",
+-        "/api/learning/path",
++        # (todo 14) A trilha do /plano consume a rota NOVA
++        # `GET /api/learning/units` (as 34 unidades com status
++        # derivado); a legada `/api/learning/path` saiu do app.js.
++        "/api/learning/units",
+         "/api/learning/placement",
+         "/api/auth/logout",
+         "/api/auth/me",
+@@ -1016,3 +1019,918 @@ def test_todo18_manifest_continua_valido_e_sem_mudanca_de_escopo():
+
+O briefing exige: trocar o marcador `"/api/learning/path"` por
+`"/api/learning/units"` e DEIXAR INTACTAS todas as demais asserções
+do teste (`MediaRecorder`, `"/api/stt"`, `needs_confirmation`,
+`transcript-confirm-btn`, `canSendTranscript`, `sttNeedsConfirmation`,
+`"/api/tts/reply"`, `"/api/vocab/due"`, `"/review"`, `"/api/progress"`,
+`"/api/learning/placement"`, `"/api/auth/logout"`, `"/api/auth/me"`,
+`provider_api_available`).
+
+Dif (git) do bloco — SO o marcador mudou (+ o comentario que o explica):
+
+@@ -279,7 +279,10 @@ def test_confirmation_and_stt_flow_present_in_js():
+         "/api/vocab/due",
+         "/review",
+         "/api/progress",
+-        "/api/learning/path",
++        # (todo 14) A trilha do /plano consume a rota NOVA
++        # `GET /api/learning/units` (as 34 unidades com status
++        # derivado); a legada `/api/learning/path` saiu do app.js.
++        "/api/learning/units",
+         "/api/learning/placement",
+         "/api/auth/logout",
+         "/api/auth/me",
+@@ -1016,3 +1019,918 @@ def test_todo18_manifest_continua_valido_e_sem_mudanca_de_escopo():
+     assert manifest["display"] == "standalone"
+     assert manifest["theme_color"] == "#1f3a5f"
+     assert len(manifest["icons"]) >= 3
++
++# ===================================================================
++# TODO 14 — `/plano`: escada de passos, status derivados e links
++# ===================================================================
++#
++# Os nomes destes testes casam com o `-k "trilha or steps or nivel"`
++# do QA (o `-k` precisa coletar >= 1 teste).
++#
++# O que estes testes provam:
++#
++# - (a) a trilha consome `GET /api/learning/units` (as 34 unidades com o
++#   status DERIVADO pelo servidor) e NAO MAIS `GET /api/learning/path`;
++#   cada unidade e clicavel e mostra o `can_do`;
++# - (b)/(c) a escada de passos mostra os 4 passos com `step_id`, `kind`
+
+--------------------------------------------------------------------------------
+7) `git diff --stat` (todo 14)
+--------------------------------------------------------------------------------
+$ git diff --stat 4fa6481..HEAD
+ app/static/app.js      | 707 ++++++++++++++++++++++++++++++++++---
+ app/static/plano.html  |  99 ++++--
+ tests/test_frontend.py | 920 ++++++++++++++++++++++++++++++++++++++++++++++++-
+ 3 files changed, 1662 insertions(+), 64 deletions(-)
+
+$ git status --short (arquivos novos do todo 14)
+ M app/static/app.js
+ M tests/test_frontend.py
+?? .omo/evidence/plano-estudo-real/qa_task14.py
+?? .omo/evidence/plano-estudo-real/task-14-plano-estudo-real.txt
+?? .omo/notepads/task14.md
+
+--------------------------------------------------------------------------------
+8) DEPENDENCIAS NAO ESTEADAS NESTE BASE (registro, sem mexer no backend)
+--------------------------------------------------------------------------------
+- `GET /api/learning/units/{unit_id}` (o DETALHE com o status derivado e o
+  estado POR PASSO) e do todo 8 (`5b91be8`, branch wave2) — nao esta no
+  base deste lane. O `/plano` CONSOME essa rota (contrato do briefing) e
+  cai para `GET /api/learning/units/{unit_id}/steps` quando ela nao
+  responde 404. O estado do passo NUNCA e recalculado no JS: sem o
+  detalhe, a tela mostra "Estado nao informado".
+  O QA (Playwright) intercepta a rota com o payload do todo 8 (como o
+  aceite (2) pede: "a API de unidades mockada").
+- A rota legada `POST /api/learning/attempts` neste base ainda e a do R3
+  (grava `acertos=1/total=1`, sem `evidence_state`/`kind='manual_close'`
+  e sem `unit_status` no body) — o contrato completo e do todo 8. O teste
+  do todo 14 nao presume o `unit_status`: prova o COMPORTAMENTO (a
+  entrega nao marca `dominada`).
+- `GET /api/vocab/due` nao devolve a coluna `source` (a forma da lista e
+  um contrato de `tests/test_learning.py`). O cliente usa a REGRA DO
+  SERVIDOR: tem `opportunity_id` => tem chave curada (o autoteste so
+  aceita `source='curated'`); sem oportunidade => so auto-relato.
+- `GET /api/learning/path` continua no BACKEND (o todo 8 e o
+  `tests/test_redesign3.py` ainda o usam); so o FRONTEND parou de
+  consumi-lo.
+
+--------------------------------------------------------------------------------
+9) NADA FORA DO ESCOPO
+--------------------------------------------------------------------------------
+Tocados: `app/static/plano.html`, `app/static/app.js`,
+`tests/test_frontend.py`, esta evidencia e `.omo/notepads/task14.md`.
+NAO tocados: `app/tutor.py`, `app/learning.py`, `app/db.py`,
+`app/scoring.py`, `app/plan.py`, `app/level.py`, `app/errors.py`,
+`app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`, `Dockerfile`,
+`requirements.txt`, `.env`, `app/static/index.html`,
+`app/static/conversa.html`, `app/static/sw.js`,
+`app/static/manifest.webmanifest`.
+Nenhuma porta de producao tocada (3000 WAHA / 443,80 nginx / 8000).
+Nenhum `docker compose down -v`, nenhum `docker system prune`.
+O Ollama real NUNCA foi chamado (mock LLM de `tests/mock_llm_server.py`).
+Nenhum dado real de aluno em log/fixture/evidencia.
+
+--------------------------------------------------------------------------------
+10) COMMITS
+--------------------------------------------------------------------------------
+$ git log --oneline 4fa6481..HEAD
+825e20b feat(ui): escada de passos e status derivados no plano
