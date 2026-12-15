@@ -1619,7 +1619,7 @@ autoritativo novo.
 O desfecho **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`, nenhum
