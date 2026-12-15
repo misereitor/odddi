@@ -42,6 +42,7 @@ REQUIRED_DISK_BYTES=$((25 * 1024 ** 3))
 PROD_PORTS="3000 443 80 8000 3100"
 MODE="run"
 VARIANT=""
+RAW=0                               # devolve o exit REAL do preflight
 FAKE_AVAIL=""                        # usado SO para provar a recusa do gate
 
 # Os dois artefatos que o smoke depende. O gate de "arvore versionada
@@ -71,6 +72,7 @@ while [ $# -gt 0 ]; do
         --fake-avail)     FAKE_AVAIL="${2:?--fake-avail precisa de um numero de bytes}"; shift 2 ;;
         --self-test-gate) MODE="gate-selftest"; shift ;;
         --all-variants)   MODE="all-variants"; shift ;;
+        --raw)            RAW=1; shift ;;
         --list-variants)  echo "$VARIANTS"; exit 0 ;;
         -h|--help)        usage; exit 0 ;;
         *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
@@ -811,7 +813,7 @@ if [ "$MODE" = "all-variants" ]; then
         # code e o do preflight de verdade (0 = aceitou, 1 = recusou o
         # config, 10 = recusou por SKIPPED) e a mutacao da arvore (que o
         # filho restaura no cleanup) nao vaza para a proxima.
-        bash "$SCRIPT_PATH" --preflight-only --variant "$v" --ts "$TS"
+        bash "$SCRIPT_PATH" --preflight-only --raw --variant "$v" --ts "$TS"
         rc=$?
         echo "CONTRA-VARIANTE '$v' exit=$rc"
         if [ $rc -eq 0 ]; then
@@ -858,6 +860,11 @@ if [ -n "$VARIANT" ]; then
         exit 1
     fi
     echo "[smoke] OK: a variante quebrada '$VARIANT' foi RECUSADA"
+    # `--raw` devolve o exit REAL do preflight (0 = aceitou / 1 = recusou o
+    # config / 10 = recusou por SKIPPED) — e o que `--all-variants` mede.
+    if [ "$RAW" = "1" ]; then
+        exit $rc
+    fi
     exit 0
 fi
 
