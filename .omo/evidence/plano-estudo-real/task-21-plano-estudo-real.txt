@@ -2442,7 +2442,7 @@ DESFECHO
 ================================================================================
 
 >>> SKIPPED (registro de build `commit -> image ID` ausente para o commit
-    `63a2b4e7039623a72e2d8047677deccc22d486d9`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada mais recente]
+    `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)
 
 O motivo e EXATO e ESPECIFICO (nao generico): a falta e de REGISTRO DE BUILD.
 Nao e falta de imagem, nem de manifest, nem de egress, nem de porta — todas as
