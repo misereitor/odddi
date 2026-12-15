@@ -13,8 +13,11 @@
 #                                   é de TEXTO: NENHUM mount de voz)
 #     - `networks` sem `!override` -> o serviço continua na rede bridge
 #                                   NAO-interna do `compose.yaml` (egress)
-# `!reset` (usado em `build` e nos volumes de topo) limpa a chave herdada
-# em vez de mesclar.
+# As três tags são do NÍVEL DO SERVIÇO (`services.<svc>.ports/volumes/networks`).
+# `!reset` (usado em `build:`) limpa a chave herdada em vez de mesclar.
+# O `!override` no nível TOP-LEVEL do arquivo é INÓCUO para volumes (o
+# Compose concatena o mapa top-level): a garantia dos volumes vem da
+# AUSÊNCIA EFETIVA no config resolvido, verificada pelo preflight.
 #
 # Variáveis (todas obrigatórias; o preflight valida antes de qualquer `up`):
 #   SMOKE_TS        timestamp do smoke (ex.: 20261215T193000)
@@ -62,13 +65,22 @@ services:
     profiles: !override ["smoke-perfil-inativo"]
 
 volumes:
-  # Top-level: `!override` remove `dados_db` e `modelos_voz` do projeto
-  # PADRAO (o smoke nao usa nenhum dos dois; `modelos_voz` nem e montado).
+  # Top-level: a garantia NAO vem de uma tag `!override` aqui (o Compose
+  # CONCATENA o mapa top-level do arquivo base com o do override — o
+  # `!override` top-level e INOCU para volumes). A garantia real e a
+  # AUSENCIA EFETIVA no config resolvido, que o preflight confere:
+  #   - o `services.app.volumes` tem `!override` (o unico que substitui a
+  #     lista do servico) e monta SO o banco descartavel;
+  #   - o `services.llm.volumes` mantem o bind :ro dos MODELOS do host
+  #     (o `llm` precisa dele para servir o gemma4:12b) e o volume de VOZ
+  #     NAO e montado pelo `app` (o smoke e de TEXTO).
   # `name:` fixo = `dados_db_smoke_<ts>` (volume novo, descartavel).
-  dados_db_smoke: !override {name: "${SMOKE_DB_VOLUME:-dados_db_smoke_manual}"}
+  dados_db_smoke: {name: "${SMOKE_DB_VOLUME:-dados_db_smoke_manual}"}
 
 networks:
   # Rede INTERNAL do smoke: sem gateway -> sem rota para a internet.
   # `app` e `llm` falam entre si por aqui; o `llm` serve o modelo local
   # do bind :ro do host e nao precisa de saida externa.
+  # `internal: true` precisa vir do `!override` para SUBSTITUIR o valor
+  # herdado (a rede `default` do compose.yaml nao e internal).
   smoke: !override {internal: true}

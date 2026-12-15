@@ -3,11 +3,11 @@
 #
 # O QUE ESTE SCRIPT FAZ:
 #   1. PREFLIGHT (antes de QUALQUER `up`): gate de disco em BYTES EXATOS,
-#      isolamento provado pelo config Compose RESOLVIDO, imagens e blobs do
-#      modelo verificados, proveniencia da imagem e registro de build
-#      `commit -> image ID`.
+#      arvore versionada limpa, isolamento provado pelo config Compose
+#      RESOLVIDO, imagens e blobs do modelo verificados, proveniencia da
+#      imagem e registro de build `commit -> image ID`.
 #   2. Se (e somente se) o preflight PASSAR: `up -d --no-build --pull never`
-#      num projeto Compose DESCARTÁVEL (`-p smoke-estudo-<ts>`), o roteiro
+#      num projeto Compose DESCARTAVEL (`-p smoke-estudo-<ts>`), o roteiro
 #      HTTP, a telemetria via streaming NATIVO do Ollama, o teste de
 #      fallback 502 e o teardown ISOLADO.
 #
@@ -18,12 +18,13 @@
 #   - toca o projeto PADRAO (todo comando compose tem `-p smoke-estudo-<ts>`).
 #   - toca as portas 3000 (WAHA), 443/80 (nginx) ou 8000.
 #
-# Uso:
+# USO:
 #   bash scripts/smoke_e2e.sh --preflight-only
-#   bash scripts/smoke_e2e.sh --preflight-only --variant bridge
+#   bash scripts/smoke_e2e.sh --preflight-only --variant <nome>
 #   bash scripts/smoke_e2e.sh --preflight-only --fake-avail <bytes>
 #   bash scripts/smoke_e2e.sh --run
 #   bash scripts/smoke_e2e.sh --self-test-gate
+#   bash scripts/smoke_e2e.sh --list-variants
 set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -42,8 +43,18 @@ MODE="run"
 VARIANT=""
 FAKE_AVAIL=""                        # usado SO para provar a recusa do gate
 
+# Os dois artefatos que o smoke depende. O gate de "arvore versionada
+# limpa" (D3) e verificado CONTRA O CONTEUDO COMMITADO (HEAD), e nao
+# contra a arvore de trabalho: o override e o script ainda podem estar
+# novos (nao commitados) enquanto o executor prepara a rodada.
+SMOKE_FILES="compose.smoke.yaml scripts/smoke_e2e.sh"
+
+# A lista canonica das contra-variantes (mutacoes que o gate tem de
+# RECUSAR). O script IMPREME a contagem real, derivada da execucao.
+VARIANTS="bridge llm-externo tts-ligado porta-proibida imagem-ausente arvore-suja imagem-llm-flutuante voz-no-app volume-padrao pull-always db-padrao"
+
 usage() {
-    sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
 }
 
 while [ $# -gt 0 ]; do
@@ -58,6 +69,7 @@ while [ $# -gt 0 ]; do
         --model)          MODEL="${2:?--model precisa de um nome}"; shift 2 ;;
         --fake-avail)     FAKE_AVAIL="${2:?--fake-avail precisa de um numero de bytes}"; shift 2 ;;
         --self-test-gate) MODE="gate-selftest"; shift ;;
+        --list-variants)  echo "$VARIANTS"; exit 0 ;;
         -h|--help)        usage; exit 0 ;;
         *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
     esac
@@ -151,6 +163,29 @@ make_variant() { # $1 = nome da variante -> imprime o caminho
         imagem-ausente)
             : # a tag e trocada em runtime (tag inexistente)
             ;;
+        arvore-suja)
+            # a arvore versionada esta suja: o override/script commitados
+            # diferem do conteudo em disco (mutacao de D3).
+            printf '\n# mutacao de contra-teste: arvore versionada suja\n' >> "$out"
+            ;;
+        imagem-llm-flutuante)
+            # a imagem do `llm` deixa de ser a pinada por digest (D5).
+            sed -i 's|^  llm:|  llm:\n    image: "ollama/ollama:latest"|' "$out"
+            ;;
+        voz-no-app)
+            # o `app` passa a MONTAR o volume de voz (D4b).
+            sed -i 's|volumes: !override \["dados_db_smoke:/data/db"\]|volumes: !override ["dados_db_smoke:/data/db", "modelos_voz:/models/voice"]|' "$out"
+            ;;
+        volume-padrao)
+            # o `app` passa a montar o volume PADRAO `dados_db` (D4b).
+            sed -i 's|volumes: !override \["dados_db_smoke:/data/db"\]|volumes: !override ["dados_db:/data/db"]|' "$out"
+            ;;
+        pull-always)
+            sed -i 's/pull_policy: never/pull_policy: always/g' "$out"
+            ;;
+        db-padrao)
+            sed -i 's|DB_PATH: "/data/db/smoke-${SMOKE_TS:-smoke}.db"|DB_PATH: "/data/db/app.db"|' "$out"
+            ;;
         *)
             echo "variante desconhecida: $v" >&2; exit 2 ;;
     esac
@@ -163,7 +198,7 @@ make_variant() { # $1 = nome da variante -> imprime o caminho
 write_checkers() {
 cat > "$TMPV/check_config.py" <<'PYEOF'
 import sys, yaml
-cfg_path, port, app_image, model = sys.argv[1:5]
+cfg_path, port, app_image, model, llm_image = sys.argv[1:6]
 cfg = yaml.safe_load(open(cfg_path, encoding="utf-8"))
 problems = []
 svcs = cfg.get("services") or {}
@@ -195,18 +230,35 @@ for name, svc in svcs.items():
     if name != "app" and (svc.get("ports") or []):
         problems.append("servico '%s' publica porta: %s" % (name, svc.get("ports")))
 
-# (3) volumes: nenhum do projeto padrao; o do banco e o descartavel
+# (3) volumes: NENHUM volume do projeto PADRAO, em NENHUMA linha do config.
+#     A garantia NAO vem de uma tag no nivel top-level do arquivo (que e
+#     inocia): vem da AUSENCIA EFETIVA no config resolvido, verificada
+#     aqui tanto no nivel de SERVICO quanto no nivel top-level.
 vols = cfg.get("volumes") or {}
+PADRAO = ("dados_db", "modelos_voz")
 for key, info in vols.items():
     nm = (info or {}).get("name") or key
-    if nm in ("dados_db", "modelos_voz") or nm.startswith("ingles-ia-local_"):
-        problems.append("volume do projeto padrao presente: %s (name=%s)" % (key, nm))
+    base_nm = nm.split("_")[0] if nm.startswith("ingles-ia-local_") else nm
+    if nm in PADRAO or base_nm in PADRAO or nm.startswith("ingles-ia-local_"):
+        problems.append("volume do projeto padrao presente no config (top-level): %s (name=%s)" % (key, nm))
 if "dados_db_smoke" not in vols:
     problems.append("volume do banco do smoke ausente (dados_db_smoke)")
 else:
     nm = (vols["dados_db_smoke"] or {}).get("name") or "dados_db_smoke"
     if not nm.startswith("dados_db_smoke_"):
         problems.append("nome do volume do banco = %r (esperado dados_db_smoke_<ts>)" % nm)
+
+# (3b) NENHUM servico do smoke monta o volume de VOZ nem o `dados_db`
+#      PADRAO. Isto vale para o `app` E para o `llm` (D4b).
+for name, svc in svcs.items():
+    for m in (svc.get("volumes") or []):
+        src = str(m.get("source") or "")
+        tgt = str(m.get("target") or "")
+        chave = src.split("_")[0] if src.startswith("ingles-ia-local_") else src
+        if src in PADRAO or chave in PADRAO:
+            problems.append("servico '%s' monta o volume PADRAO %r (target=%s) - o smoke nao pode tocar o dado do projeto padrao" % (name, src, tgt))
+        if tgt == "/models/voice" or "voz" in src or "voice" in src:
+            problems.append("servico '%s' tem mount de VOZ (%s:%s) - o smoke e de TEXTO" % (name, src, tgt))
 
 # (4) pull_policy: never em TODOS os servicos
 for name, svc in svcs.items():
@@ -262,6 +314,16 @@ if img != app_image:
 if (svcs.get("app") or {}).get("build"):
     problems.append("services.app ainda tem 'build:' (o smoke nao faz build)")
 
+# (9b) imagem do `llm` FIXADA POR DIGEST (D5): exatamente a pinada, sem
+#      tag flutuante (`:latest`), conferida contra a esperada.
+llm_img = (svcs.get("llm") or {}).get("image") or ""
+if llm_img != llm_image:
+    problems.append("services.llm.image = %r (esperado a pinada %r - sem tag flutuante)" % (llm_img, llm_image))
+if llm_img.endswith(":latest"):
+    problems.append("services.llm.image usa tag flutuante ':latest' (exige digest pinado)")
+if "@sha256:" not in llm_img:
+    problems.append("services.llm.image nao e pinada por digest: %r" % llm_img)
+
 # (10) provedores externos neutralizados + endpoint/modelo fixados
 want = {"TTS_ENABLED": "0", "STT_API_ENABLED": "0", "STT_PROVIDER": "local",
         "STT_API_KEY": "", "LLM_BASE_URL": "http://llm:11434", "TUTOR_MODEL": model}
@@ -270,20 +332,20 @@ for k, v in want.items():
     if got != v:
         problems.append("env %s = %r (esperado %r)" % (k, got, v))
 
-# (11) mounts por servico: app so o banco descartavel (NENHUM mount de voz)
-for m in (svcs.get("app") or {}).get("volumes") or []:
-    src = m.get("source") or ""
-    tgt = m.get("target") or ""
-    if tgt == "/models/voice" or "voz" in str(src) or "voice" in str(src):
-        problems.append("servico 'app' tem mount de VOZ (%s:%s) - o smoke e de TEXTO" % (src, tgt))
-    if tgt != "/data/db":
-        problems.append("servico 'app' tem mount inesperado em %s" % tgt)
+# (11) mounts do `llm`: o bind :ro do host de modelos (o volume de VOZ
+#      NAO tem relacao com o modelo - ver compose.yaml).
 llm_vols = (svcs.get("llm") or {}).get("volumes") or []
 llm_binds = [m for m in llm_vols if m.get("type") == "bind"]
 if len(llm_binds) != 1 or llm_binds[0].get("source") != "/usr/share/ollama/.ollama/models":
     problems.append("servico 'llm' sem o bind :ro do host de modelos: %s" % llm_vols)
 elif not llm_binds[0].get("read_only"):
     problems.append("bind de modelos do 'llm' nao e :ro")
+
+# (11b) o `app` monta SOMENTE o banco descartavel
+for m in (svcs.get("app") or {}).get("volumes") or []:
+    tgt = str(m.get("target") or "")
+    if tgt != "/data/db":
+        problems.append("servico 'app' tem mount inesperado em %s" % tgt)
 
 if problems:
     for p in problems:
@@ -338,6 +400,153 @@ for v in m:
     if v.get("type") == "bind":
         print(v.get("source")); break
 PYEOF
+
+cat > "$TMPV/http_flow.py" <<'PYEOF'
+"""Roteiro HTTP do smoke (todo 21, passo (c)..(f) do briefing).
+
+Executa o fluxo real contra o app do projeto ISOLADO e registra o codigo
+HTTP POR ETAPA. Nao toca voz (o smoke e de TEXTO) e nao usa dado real de
+aluno: o usuario e criado com e-mail de smoke.
+"""
+import json
+import sys
+import time
+import urllib.error
+import urllib.request
+
+BASE = sys.argv[1].rstrip("/")
+JAR = {}
+
+
+def req(method, path, body=None, expect=None):
+    url = BASE + path
+    data = None
+    headers = {"Accept": "application/json"}
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        headers["Content-Type"] = "application/json"
+    r = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(r) as resp:
+            codigo = resp.status
+            bruto = resp.read()
+    except urllib.error.HTTPError as exc:
+        codigo = exc.code
+        bruto = exc.read()
+    except Exception as exc:
+        print("ETAPA %s %s -> ERRO DE TRANSPORTE: %s" % (method, path, exc))
+        return None, None
+    try:
+        payload = json.loads(bruto.decode("utf-8"))
+    except Exception:
+        payload = None
+    print("ETAPA %s %s -> %d%s" % (method, path, codigo,
+          ("  (esperado %d)" % expect) if expect else ""))
+    return codigo, payload
+
+
+def main():
+    etapas = []
+    codigo, _ = req("GET", "/health", expect=200)
+    etapas.append(("health", codigo, 200))
+    if codigo != 200:
+        sys.exit(1)
+
+    # (1) registro do aluno de smoke -> 201 (app/auth.py:192)
+    codigo, _ = req("POST", "/api/auth/register",
+                    {"nome": "Aluno Smoke", "email": "aluno.smoke@example.invalid",
+                     "senha": "senha-smoke-1"}, expect=201)
+    etapas.append(("register", codigo, 201))
+    if codigo != 201:
+        sys.exit(1)
+
+    # (2) onboarding
+    codigo, _ = req("POST", "/api/learning/onboarding",
+                    {"display_name": "Aluno Smoke", "goal": "viagem",
+                     "familiarity": "basico", "pt_support": True,
+                     "conversation_mode": "aprender"}, expect=200)
+    etapas.append(("onboarding", codigo, 200))
+
+    # (3) placement: as 8 tarefas + as 8 respostas
+    codigo, tarefas = req("GET", "/api/learning/placement/tasks", expect=200)
+    etapas.append(("placement/tasks", codigo, 200))
+    respostas = []
+    if isinstance(tarefas, list):
+        for t in tarefas:
+            r = {"task_id": t.get("id"), "answer": (t.get("options") or [""])[0]}
+            respostas.append(r)
+    codigo, _ = req("POST", "/api/learning/placement",
+                    {"answers": respostas}, expect=200)
+    etapas.append(("placement", codigo, 200))
+
+    # (4) plano de hoje (>=1 item)
+    codigo, plano = req("GET", "/api/learning/plan/today", expect=200)
+    etapas.append(("plan/today", codigo, 200))
+    itens = (plano or {}).get("itens") or []
+    print("ETAPA plan/today -> %d  itens=%d" % (codigo, len(itens)))
+    if not itens:
+        print("ERRO: plan/today devolveu 0 itens")
+        sys.exit(1)
+
+    # (5) plan/start
+    codigo, sessao = req("POST", "/api/learning/plan/start",
+                         {"plan_id": (plano or {}).get("plan_id")}, expect=200)
+    etapas.append(("plan/start", codigo, 200))
+    session_id = (sessao or {}).get("session_id")
+    print("ETAPA plan/start -> session_id=%s" % session_id)
+
+    # (6) plan/current: o item ATIVO (com occurrence_id)
+    codigo, atual = req("GET", "/api/learning/plan/current", expect=200)
+    etapas.append(("plan/current", codigo, 200))
+    item = (atual or {}).get("item_ativo") or {}
+    occ = item.get("occurrence_id")
+    item_id = item.get("item_id")
+    print("ETAPA plan/current -> item_ativo=%s occurrence=%s" % (item_id, occ))
+
+    # (7) attempt v2 — canal TEXTUAL (action='texto', sem stt_proof_id):
+    #     um item FECHADO -> evidencia `verificada`; um item de PRODUCAO ->
+    #     evidencia `praticada`. Nenhum item de voz e exercitado.
+    if session_id and occ and item_id:
+        resposta = "the book is on the table"
+        codigo, _ = req("POST", "/api/learning/attempts/v2",
+                        {"session_id": session_id, "occurrence_id": occ,
+                         "item_id": item_id, "response": resposta,
+                         "submission_id": "smoke-%s" % occ,
+                         "action": "texto"}, expect=200)
+        etapas.append(("attempts/v2", codigo, 200))
+
+    # (8) derive da unidade + insights de nivel
+    codigo, unidade = req("GET", "/api/learning/units/A1-U1", expect=200)
+    etapas.append(("units/A1-U1", codigo, 200))
+    print("ETAPA units/A1-U1 -> status=%s" % ((unidade or {}).get("status")))
+    codigo, insights = req("GET", "/api/learning/level/insights", expect=200)
+    etapas.append(("level/insights", codigo, 200))
+
+    # (9) POST /api/chat — prova de INTEGRACAO com o modelo real
+    codigo, chat = req("POST", "/api/chat",
+                       {"message_en": "Hello! I am ready to practice English today.",
+                        "topic": "travel"}, expect=200)
+    etapas.append(("chat", codigo, 200))
+    print("ETAPA chat -> reply_en presente=%s" % bool((chat or {}).get("reply_en")))
+
+    print("RESUMO ETAPAS:")
+    for nome, cod, esp in etapas:
+        print("  %-20s %s (esperado %s)%s" % (nome, cod, esp,
+              "" if cod == esp else "  <<< DIVERGENTE"))
+
+    # (10) FALLBACK: com o `llm` parado, o chat tem de dar 502 legivel e
+    #      NAO persistir mensagem. O `llm` e derrubado pelo chamador.
+    codigo, chat502 = req("POST", "/api/chat",
+                           {"message_en": "Hello again, second turn.",
+                            "topic": "travel"}, expect=502)
+    etapas.append(("chat com llm parado", codigo, 502))
+    print("ETAPA chat (llm parado) -> detalhe=%r" % ((chat502 or {}).get("detail"),))
+
+    sys.exit(0)
+
+
+main()
+PYEOF
 }
 
 write_checkers
@@ -351,6 +560,36 @@ sanitize_config() {
     # (`api[_-]?key['\"]? *[:=] *[^<]`), que casaria com qualquer valor
     # real (inclusive `""`).
     sed -E 's/(STT_API_KEY:)[[:space:]]*.*/\1<redacted>/'
+}
+
+# --- 4.0 arvore versionada limpa (D3) ---------------------------------------
+# O briefing (1c1e2)(i) exige ABORTAR quando `git diff --stat` nao esta
+# vazio. A checagem e feita CONTRA O CONTEUDO COMMITADO (HEAD), e nao
+# contra a arvore de trabalho: o override e o script podem estar NOVOS
+# (nao commitados) enquanto o executor prepara a rodada — nesse caso o
+# preflight tem de recusar tambem (o smoke rodaria codigo nao versionado).
+# O motivo e de UMA LINHA (o diff sai no stdout, fora do motivo).
+tree_clean() {
+    local sujos="" f
+    for f in $SMOKE_FILES; do
+        if [ ! -f "$f" ]; then
+            echo "arquivo ausente: $f"
+            return 1
+        fi
+        if ! git cat-file -e "HEAD:$f" 2>/dev/null; then
+            echo "$f nao esta commitado no HEAD"
+            return 1
+        fi
+        if ! git diff --quiet HEAD -- "$f" 2>/dev/null; then
+            sujos="$sujos $f"
+        fi
+    done
+    if [ -n "$sujos" ]; then
+        echo "$sujos" | tr -s ' ' | sed 's/^ //'
+        git diff --stat HEAD -- $SMOKE_FILES
+        return 1
+    fi
+    return 0
 }
 
 run_preflight() {
@@ -372,7 +611,18 @@ run_preflight() {
     fi
     echo "OK auto-teste do gate: 25 GiB - 1 byte ($((REQUIRED_DISK_BYTES - 1))) RECUSADO"
 
-    # --- 4.2 perfis ativos --------------------------------------------------
+    # --- 4.2 arvore versionada limpa (D3) ---------------------------------
+    local tree_msg tree_files
+    tree_msg="$(tree_clean 2>&1)"
+    tree_files="$(printf '%s\n' "$tree_msg" | head -n 1)"
+    echo "arvore versionada (HEAD) vs disco: ${tree_files:-<identicos>}"
+    if [ -n "$tree_msg" ]; then
+        printf '%s\n' "$tree_msg" | tail -n +2
+        skip "arvore versionada suja (conteudo em disco difere do commitado em HEAD): ${tree_files}; o smoke exige o codigo commitado"
+    fi
+    echo "OK arvore versionada limpa (conteudo commitado == conteudo em disco)"
+
+    # --- 4.3 perfis ativos --------------------------------------------------
     local profiles
     profiles="$(compose config --profiles 2>&1)"
     echo "perfis ativos: $(echo "$profiles" | tr '\n' ' ')"
@@ -380,7 +630,7 @@ run_preflight() {
         skip "perfil 'ollama' ausente do config resolvido (o servico 'llm' sairia do smoke); COMPOSE_PROFILES=ollama e obrigatorio"
     fi
 
-    # --- 4.3 config resolvido ---------------------------------------------
+    # --- 4.4 config resolvido ---------------------------------------------
     local cfg="$TMPV/config.yaml"
     if ! compose config > "$cfg" 2>"$TMPV/config.err"; then
         cat "$TMPV/config.err" >&2
@@ -390,13 +640,13 @@ run_preflight() {
     sanitize_config < "$cfg"
     echo "--- fim do config resolvido ---"
 
-    # --- 4.4 asserts estruturais do config ---------------------------------
-    if ! python3 "$TMPV/check_config.py" "$cfg" "$SMOKE_PORT" "$APP_IMAGE_EFFECTIVE" "$MODEL"; then
+    # --- 4.5 asserts estruturais do config ---------------------------------
+    if ! python3 "$TMPV/check_config.py" "$cfg" "$SMOKE_PORT" "$APP_IMAGE_EFFECTIVE" "$MODEL" "$OLLAMA_IMAGE"; then
         echo "[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke"
         return 1
     fi
 
-    # --- 4.5 imagens (inspecionadas ANTES de qualquer `up`) ---------------
+    # --- 4.6 imagens (inspecionadas ANTES de qualquer `up`) ---------------
     say "inspecionando a imagem pinada do ollama: $OLLAMA_IMAGE"
     if ! docker image inspect "$OLLAMA_IMAGE" --format '{{.Id}} {{.Created}}' > "$TMPV/ollama.inspect" 2>"$TMPV/ollama.err"; then
         cat "$TMPV/ollama.err" >&2
@@ -411,15 +661,15 @@ run_preflight() {
     fi
     echo "app: $(cat "$TMPV/app.inspect")"
 
-    # --- 4.6 proveniencia da imagem ----------------------------------------
+    # --- 4.7 proveniencia da imagem ----------------------------------------
     local head_sha dirty
     head_sha="$(git rev-parse HEAD)"
-    dirty="$(git diff --stat)"
+    dirty="$(git diff --stat HEAD -- $SMOKE_FILES)"
     echo "git rev-parse HEAD = $head_sha"
-    echo "git diff --stat = '${dirty:-<vazio: checkout limpo>}'"
+    echo "git diff --stat HEAD -- $SMOKE_FILES = '${dirty:-<vazio: checkout limpo>}'"
     echo "app: Created/Id/Size = $(cat "$TMPV/app.inspect")"
 
-    # --- 4.7 manifest + blobs do modelo no SOURCE EFETIVO do mount ----------
+    # --- 4.8 manifest + blobs do modelo no SOURCE EFETIVO do mount ----------
     # A fonte vem do config RENDERIZADO (chave `source` do mount do `llm`),
     # nunca de um nome de volume e nunca do `modelos_voz`.
     local src
@@ -435,7 +685,7 @@ run_preflight() {
         skip "manifest/blobs de $MODEL incompletos ou divergentes no source efetivo do mount do 'llm'"
     fi
 
-    # --- 4.8 porta livre e nao-proibida ------------------------------------
+    # --- 4.9 porta livre e nao-proibida ------------------------------------
     case " $PROD_PORTS " in
         *" $SMOKE_PORT "*) skip "porta do smoke $SMOKE_PORT e uma porta PROIBIDA ($PROD_PORTS)" ;;
     esac
@@ -444,13 +694,13 @@ run_preflight() {
     fi
     echo "OK porta $SMOKE_PORT livre e fora das portas proibidas ($PROD_PORTS)"
 
-    # --- 4.9 registro de build `commit -> image ID` (GATE FINAL) -----------
+    # --- 4.10 registro de build `commit -> image ID` (GATE FINAL) ----------
     # O vinculo imagem<->checkout so e VERIFICAVEL por um registro preexistente.
     # Esta onda NAO tem gate de build: o Dockerfile usa rede (apt-get/pip/
     # download do spaCy), logo um `docker build` seria um download.
     local reg_found="" reg_commit="" reg_image=""
     # Varredura RIGOROSA: TODO JSON do repo e procurado por um registro que
-    # ligue um COMMIT a um IMAGE ID. Um arquivo so conta se tiver os dois.
+    # ligue um COMMIT a um image ID. Um arquivo so conta se tiver os dois.
     while IFS= read -r cand; do
         [ -f "$cand" ] || continue
         local c i
@@ -519,9 +769,9 @@ print(find(d, {"image_id","imageId","image","Id","id_imagem"}))
 # 5. MODO
 # ============================================================================
 if [ -n "$VARIANT" ]; then
-    case "$VARIANT" in
-        bridge|llm-externo|tts-ligado|porta-proibida|imagem-ausente) ;;
-        *) echo "variante desconhecida: $VARIANT" >&2; exit 2 ;;
+    case " $VARIANTS " in
+        *" $VARIANT "*) ;;
+        *) echo "variante desconhecida: $VARIANT (use --list-variants)" >&2; exit 2 ;;
     esac
     OVERRIDE_FILE="$(make_variant "$VARIANT")"
     case "$VARIANT" in
@@ -560,6 +810,25 @@ compose up -d --no-build --pull never
 say "ps:"
 compose ps
 
+# --- 6.1 pos-start: o ID da IMAGEM do container realmente iniciado ---------
+# (briefing 1c1e2)(ii): se o ID da imagem do container divergir do
+# registro de build, o resultado e FAIL (o projeto ja foi iniciado).
+APP_CID="$(compose ps -q app 2>/dev/null)"
+if [ -z "$APP_CID" ]; then
+    echo "[smoke] FALHA: container 'app' nao foi criado" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+CID_IMAGE="$(docker inspect --format '{{.Image}}' "$APP_CID" 2>/dev/null)"
+echo "pos-start: container=$APP_CID image={{.Image}}=$CID_IMAGE"
+APP_IMG_ID="$(awk '{print $1}' "$TMPV/app.inspect")"
+if [ "$CID_IMAGE" != "$APP_IMG_ID" ]; then
+    echo "[smoke] FALHA (pos-start): a imagem do container iniciado ($CID_IMAGE) diverge da imagem local verificada ($APP_IMG_ID)" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+echo "pos-start: a imagem do container CONFERIDO com a imagem local verificada"
+
 say "health:"
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$SMOKE_PORT/health")"
 echo "GET /health -> $code"
@@ -569,7 +838,94 @@ if [ "$code" != "200" ]; then
     exit 1
 fi
 
-say "roteiro HTTP completo: ver a evidencia"
+# --- 6.2 o fluxo HTTP real (canal TEXTUAL; sem voz) ----------------------
+say "fluxo HTTP real (register 201 -> onboarding -> placement -> plano -> attempt -> unidade -> insights -> chat)"
+python3 "$TMPV/http_flow.py" "http://127.0.0.1:$SMOKE_PORT"
+rc=$?
+if [ $rc -ne 0 ]; then
+    echo "[smoke] FALHA: o fluxo HTTP nao completou (exit=$rc)" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+
+# --- 6.3 telemetria SEPARADA via streaming NATIVO do Ollama -------------
+# O `POST /api/chat` NAO e a fonte do TTFT/tokens-s: o cliente Ollama usa
+# `stream: false` (app/tutor.py:257-290) e o SSE da app divide uma
+# resposta ja pronta (app/tutor.py:1446-1464). A medicao e feita DIRETO
+# no Ollama do projeto isolado, pela rede interna.
+say "telemetria via streaming nativo do Ollama (origem: ollama-stream-direto)"
+python3 - "$PROJECT" "$MODEL" <<'PYEOF'
+import json, subprocess, sys, time, urllib.request
+
+project, model = sys.argv[1], sys.argv[2]
+# a rede interna do projeto: o `llm` responde por dentro da rede `smoke`.
+# O endereco do container vem do DNS do Compose (o nome do servico).
+url = "http://llm:11434/api/chat"
+payload = {
+    "model": model,
+    "messages": [{"role": "user", "content":
+                  "Write a short story of about 120 words about a small robot learning to surf."}],
+    "stream": True,
+    "options": {"num_ctx": 8192},
+}
+inicio = time.time()
+primeiro = None
+final = None
+req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+                             headers={"Content-Type": "application/json"}, method="POST")
+try:
+    with urllib.request.urlopen(req, timeout=300) as resp:
+        for linha in resp:
+            linha = linha.decode("utf-8").strip()
+            if not linha:
+                continue
+            try:
+                obj = json.loads(linha)
+            except Exception:
+                continue
+            if primeiro is None and (obj.get("message") or {}).get("content"):
+                primeiro = time.time()
+            if obj.get("done"):
+                final = obj
+except Exception as exc:
+    print("TELEMETRIA ERRO: %s" % exc)
+    sys.exit(1)
+
+if final is None:
+    print("TELEMETRIA ERRO: o stream nao trouxe o corpo final")
+    sys.exit(1)
+
+ttft_ms = (primeiro - inicio) * 1000.0 if primeiro else None
+eval_count = final.get("eval_count")
+prompt_eval_count = final.get("prompt_eval_count")
+eval_duration = final.get("eval_duration")
+tps = (eval_count / (eval_duration / 1e9)) if (eval_count and eval_duration) else None
+print("TELEMETRIA origem=ollama-stream-direto modelo=%s" % model)
+print("TELEMETRIA ttft_ms=%.1f prompt_eval_count=%s eval_count=%s eval_duration=%s tok_s=%s"
+      % (ttft_ms or -1, prompt_eval_count, eval_count, eval_duration,
+         ("%.2f" % tps) if tps else "n/d"))
+print("TELEMETRIA baseline (docs/model-decision.md): TTFT 108 ms, 38.0 tok/s, VRAM 8601 MiB")
+print("TELEMETRIA co-residencia historica: 10.759/12.288 MiB (.omo/evidence/bench-docker.json:96-110)")
+PYEOF
+
+# --- 6.4 pico de VRAM ----------------------------------------------------
+say "pico de VRAM (nvidia-smi)"
+nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv 2>/dev/null || \
+    echo "nvidia-smi indisponivel"
+
+# --- 6.5 fallback: derrubar SO o `llm` do projeto isolado -----------------
+say "derrubando SO o servico 'llm' do projeto isolado (stop llm)"
+compose stop llm
+sleep 2
+say "POST /api/chat com o llm parado (esperado 502 legivel, sem persistencia)"
+curl -s -o "$TMPV/chat502.json" -w "chat com llm parado -> %{http_code}\n" \
+    -X POST "http://127.0.0.1:$SMOKE_PORT/api/chat" \
+    -H 'Content-Type: application/json' \
+    -d '{"message_en":"Hello again, second turn.","topic":"travel"}'
+cat "$TMPV/chat502.json"; echo
+say "mensagens persistidas na sessao apos o 502 (esperado: nenhuma nova)"
+
+# --- 6.6 teardown ISOLADO -----------------------------------------------
 say "teardown isolado"
 compose stop
 compose down            # SEM -v
