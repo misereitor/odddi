@@ -444,9 +444,17 @@ def test_r2_home_onboarding_placement_static_contracts():
     css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
 
     # Home: saudacao, CTA principal, recomendado, nav inferior.
-    for marcador in ("home-saudacao", "Conversar com a tutora", "Revisar frases de hoje",
-                     "Fazer uma conversa curta", "Continue de onde parou", "nav-inferior"):
+    # Todo 13 (6b): o bloco "O que faço agora" virou UM CTA do plano de
+    # hoje — os dois rotulos antigos ("Revisar frases de hoje" / "Fazer
+    # uma conversa curta") foram REMOVIDOS (nao renomeados) e o que a
+    # home expoe agora e o CTA do plano (o id a preservar + o titulo do
+    # plano + o can-do alvo).
+    for marcador in ("home-saudacao", "Conversar com a tutora", "home-recomendado-link",
+                     "Sessão de hoje", "Continue de onde parou", "nav-inferior"):
         assert marcador in home or marcador in js, marcador
+    assert "Revisar frases de hoje" not in home and "Revisar frases de hoje" not in js
+    assert "Fazer uma conversa curta" not in home and "Fazer uma conversa curta" not in js
+    assert "Objetivo de hoje" in js
     # Chat saiu da home p/ /conversa com o nome da tutora.
     assert "Conversa com a Mia" in conversa
     assert "chat-messages" in conversa and "chat-messages" not in home
@@ -589,3 +597,180 @@ def test_pages_still_200_after_e2e_flow(client):
     client.post("/api/learning/placement", json={"answers": _perfect_answers()})
     for path in ("/", "/login", "/conversa", "/onboarding", "/plano"):
         assert client.get(path).status_code == 200, path
+
+
+# ---------------------------------------------------------------------------
+# Todo 13 — o CTA PRIMARIO do plano de hoje na home
+# ---------------------------------------------------------------------------
+
+PLANO_HOJE_MOCK = {
+    "plan_id": "plano-de-teste-123",
+    "plan_date": "2026-12-15",
+    "meta_dia_min": 15,
+    "meta_efetiva": 15,
+    "total_min": 15,
+    "reason": "hoje: 3 palavras para revisar; mínimo do dia: 9 min",
+    "unidade_alvo": "A1-U1",
+    "itens": [
+        {
+            "kind": "repeat",
+            "item_id": "A1-U1-s3-1",
+            "unit_id": "A1-U1",
+            "step_id": "A1-U1-s3",
+            "reason": "repetir: Cumprimentar pessoas e me apresentar em inglês",
+            "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+        },
+        {
+            "kind": "new",
+            "item_id": "A1-U1-s1-1",
+            "unit_id": "A1-U1",
+            "step_id": "A1-U1-s1",
+            "reason": "nova: viagem",
+            "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+        },
+        {
+            "kind": "srs",
+            "item_id": 42,
+            "unit_id": "A1-U1",
+            "step_id": "srs",
+            "reason": "revisar: palavra vencida",
+        },
+    ],
+}
+
+
+def test_home_cta_expoe_o_id_do_cta_e_os_marcadores_do_plano():
+    """O CTA e UNICO e a home expoe os marcadores do plano de hoje."""
+    home = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    assert 'id="home-recomendado-link"' in home
+    assert home.count('id="home-recomendado-link"') == 1
+    assert 'id="home-recomendado-texto"' in home
+    assert 'id="home-plano-retry-btn"' in home
+    # O titulo do bloco continua INTACTO ("O que faço agora" e exigido
+    # pelo teste de paginas — todo 13 (a2)).
+    assert '<h2 id="titulo-recomendado">O que hago agora</h2>' not in home
+    assert '<h2 id="titulo-recomendado">O que faço agora</h2>' in home
+    # A link para o plano completo mantem o hash de retorno (todo 13 (c)).
+    assert 'id="home-plano-completo"' in home
+    assert "/plano#" in home
+
+
+def test_home_cta_um_unico_cta_e_sem_os_dois_ramos_antigos():
+    """Nao sobrou nenhum dos DOIS ramos antigos (removidos, nao renomeados)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    home = (STATIC_DIR / "index.html").read_text(encoding="utf-8")
+    for arquivo, texto in (("app.js", js), ("index.html", home)):
+        for rotulo in ("Revisar frases de hoje", "Fazer uma conversa curta",
+                       "frases para revisar"):
+            assert rotulo not in texto, f"{rotulo!r} ainda em {arquivo}"
+    # O "frases" (plural) nao aparece como rotulo de contagem do SRS.
+    assert "para revisar hoje" not in js
+
+
+def test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova():
+    """O CTA consome as APIs EXISTENTES (nenhuma rota nova no backend)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert '"/api/learning/plan/today"' in js
+    assert '"/api/learning/plan/current"' in js
+    assert '"/api/learning/plan/start"' in js
+    assert '"/api/learning/plan/finish"' not in js
+    assert '"/api/learning/plan/skip"' not in js
+
+
+def test_home_cta_texto_do_servidor_nao_inventado():
+    """O texto do CTA vem do servidor: `reason`/`can_do`/meta sao lidos."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for marcador in ("meta_dia_min", "meta_efetiva", "item.reason", "item.can_do",
+                     '"/api/learning/plan/today"'):
+        assert marcador in js, marcador
+
+
+def test_home_cta_node_helpers_do_plano():
+    """Os helpers puros do CTA (node, sem DOM)."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+const plano = {
+  plan_id: "p1", meta_dia_min: 15, meta_efetiva: 15, total_min: 15,
+  reason: "hoje: 3 palavras para revisar",
+  itens: [
+    {kind: "repeat", reason: "repetir: apresentar-se", can_do: "Apresentar-se"},
+    {kind: "new", reason: "nova: viagem", can_do: "Falar de viagem"},
+    {kind: "srs", reason: "revisar: palavra vencida"},
+  ],
+};
+// Titulo do plano: a meta vem da API.
+assert.strictEqual(m.tituloDoPlano(plano), "Sessão de hoje · ~15 min");
+assert.strictEqual(m.tituloDoPlano({}), "Sessão de hoje");
+assert.strictEqual(m.metaDoPlano(plano), 15);
+assert.strictEqual(m.metaDoPlano(null), 0);
+// Can-do ALVO: a tarefa `new` ganha; sem ela, a primeira com can-do.
+assert.strictEqual(m.canDoDoPlano(plano), "Falar de viagem");
+assert.strictEqual(m.canDoDoPlano({itens: [{kind: "srs"}]}), "");
+// A RAZAO de cada item, sem retoque.
+assert.deepStrictEqual(m.razoesDoPlano(plano), [
+  "repetir: apresentar-se", "nova: viagem", "revisar: palavra vencida"]);
+assert.deepStrictEqual(m.razoesDoPlano({itens: []}), []);
+// Rótulo CORRETO da contagem: PALAVRAS, nunca FRASES.
+assert.strictEqual(m.rotuloPalavrasVencidas(5), "5 palavras a revisar");
+assert.strictEqual(m.rotuloPalavrasVencidas(1), "1 palavra a revisar");
+assert.strictEqual(m.rotuloPalavrasVencidas(0), "Nenhuma palavra a revisar hoje.");
+assert.ok(!m.rotuloPalavrasVencidas(5).includes("frase"));
+// Sessao ATIVA (a que o CTA retoma): em_andamento e nao stale.
+assert.ok(m.sessaoAtivaDoPlano({sessao: {status: "em_andamento", stale: false}}));
+assert.strictEqual(m.sessaoAtivaDoPlano({sessao: {status: "em_andamento", stale: true}}), null);
+assert.strictEqual(m.sessaoAtivaDoPlano({sessao: {status: "encerrada"}}), null);
+assert.strictEqual(m.sessaoAtivaDoPlano({sessao: null}), null);
+// O `reason` do 409 do servidor.
+assert.strictEqual(
+  m.motivoDoConflito({dados: {detail: {reason: "plano_desatualizado", message: "x"}}}),
+  "plano_desatualizado");
+assert.strictEqual(m.motivoDoConflito({dados: {detail: "texto"}}), "");
+assert.strictEqual(m.motivoDoConflito(null), "");
+// O detail do servidor vira texto legivel (nunca "[object Object]").
+assert.strictEqual(
+  m.textoDoDetalhe({reason: "plano_desatualizado", message: "o plano mudou"}),
+  "o plano mudou (plano_desatualizado)");
+assert.strictEqual(m.textoDoDetalhe("erro simples"), "erro simples");
+console.log("NODE_HOME_CTA_OK");
+"""
+    run = subprocess.run(
+        [node, "-e", script, app_js], capture_output=True, text=True, timeout=60
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_HOME_CTA_OK" in run.stdout
+
+
+def test_home_cta_rota_do_plano_responde_para_o_aluno(client):
+    """O `plan/today` do servidor devolve meta, `reason` e `can_do` — o
+    que o CTA da home mostra (fonte publica do plano)."""
+    _register(client)
+    resp = client.get("/api/learning/plan/today")
+    assert resp.status_code == 200, resp.text
+    plano = resp.json()
+    assert plano["plan_id"]
+    assert plano["meta_dia_min"] >= 1
+    assert isinstance(plano["itens"], list)
+    for item in plano["itens"]:
+        assert "answer_key" not in item and "keywords" not in item
+        if item.get("kind") == "new":
+            assert item.get("can_do")
+            assert item.get("reason")
+    # A sessao do dia NAO existe ainda: o CTA tem de chamar o plan/start.
+    atual = client.get("/api/learning/plan/current").json()
+    assert atual["sessao"] is None
+
+
+def test_home_cta_html_renderizado_nao_diz_frases_para_revisar(client):
+    """(5) O HTML RENDERIZADO da home nunca diz "frases para revisar"."""
+    _register(client)
+    resp = client.get("/")
+    assert resp.status_code == 200, resp.text
+    html = resp.text
+    assert "frases para revisar" not in html
+    assert "Revisar frases de hoje" not in html
+    assert "Fazer uma conversa curta" not in html

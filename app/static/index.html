@@ -31,8 +31,17 @@
 
   <section class="cartao" aria-labelledby="titulo-recomendado">
     <h2 id="titulo-recomendado">O que faço agora</h2>
-    <p id="home-recomendado-texto">Carregando...</p>
-    <p><a class="botao-link" id="home-recomendado-link" href="/conversa">Fazer uma conversa curta</a></p>
+    <!-- Todo 13: o CTA PRIMARIO do plano de hoje (a fonte publica do
+         plano). O texto vem do servidor (`/api/learning/plan/today`);
+         o cliente nao inventa meta nem razao. -->
+    <p id="home-recomendado-texto">Carregando o plano de hoje...</p>
+    <p id="home-plano-motivo" class="aviso"></p>
+    <p id="home-plano-can-do"></p>
+    <ul id="home-plano-razoes"></ul>
+    <p><button type="button" id="home-recomendado-link" class="botao-link" disabled>Carregando...</button></p>
+    <p id="home-plano-erro" class="erro" role="alert"></p>
+    <button type="button" id="home-plano-retry-btn" class="secundario oculto">Tentar de novo</button>
+    <p><a class="botao-link secundario-link" id="home-plano-completo" href="/plano#plano-hoje">Ver o plano completo</a></p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-atividades">

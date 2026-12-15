@@ -578,16 +578,33 @@ function mostrarErro(id, mensagem) {
   if (id === "chat-erro" && mensagem) definirPillEstado("erro", mensagem);
 }
 
+/* O texto legivel de um `detail` do servidor: string simples OU objeto
+ * `{reason, message}` (o 409 do plano) — nunca "[object Object]". */
+function textoDoDetalhe(detalhe) {
+  if (detalhe === null || detalhe === undefined) return "";
+  if (typeof detalhe === "string") return detalhe;
+  if (typeof detalhe === "object") {
+    var motivo = String(detalhe.reason || "");
+    var mensagem = String(detalhe.message || "");
+    if (mensagem && motivo) return mensagem + " (" + motivo + ")";
+    return mensagem || motivo;
+  }
+  return String(detalhe);
+}
+
 async function apiFetch(caminho, opcoes) {
   var resp = await fetch(caminho, Object.assign({ credentials: "same-origin" }, opcoes || {}));
   var dados = null;
   try { dados = await resp.json(); } catch (e) { dados = null; }
   if (!resp.ok) {
-    var detalhe = dados && dados.detail ? String(dados.detail)
+    var detalhe = dados && dados.detail ? textoDoDetalhe(dados.detail)
       : dados && dados.message ? String(dados.message)
       : "HTTP " + resp.status;
     var erro = new Error(detalhe);
     erro.status = resp.status;
+    /* O corpo da resposta viaja com o erro (o `detail.reason` do 409 do
+     * plano e lido pelo CTA da home — todo 13). */
+    erro.dados = dados;
     throw erro;
   }
   return dados;
@@ -3539,6 +3556,274 @@ async function initPlano() {
   });
 }
 
+/* ---------------- home: o CTA do plano de hoje (Todo 13) ----------------
+ *
+ * O CTA da home e a FONTE PUBLICA do plano do dia: o texto vem do
+ * SERVIDOR (`GET /api/learning/plan/today` -> `reason`, `can_do`, meta) —
+ * o cliente NAO inventa meta nem razao.
+ *
+ * O FLUXO do clique (uma unica retentativa automatica, sem loop):
+ *   1. `GET /api/learning/plan/current` — havendo sessao de plano ABERTA
+ *      (`status='em_andamento'`) e NAO `stale`, ela e RETOMADA e o
+ *      `plan/start` NAO e chamado (o `plan_id` recalculado ja pode ter
+ *      mudado depois que um SRS atribuido foi consumido, e nesse caso um
+ *      `plan/start` responderia `409 plano_desatualizado` a CADA clique —
+ *      o CTA ficaria preso);
+ *   2. sem sessao ativa (ou com ela `stale`) -> `POST
+ *      /api/learning/plan/start` (o rollover da sessao de ontem e do
+ *      SERVIDOR, todo 7 (i));
+ *   3. `409 plano_desatualizado` -> recarrega `plan/today` e refaz o
+ *      `plan/start` com o `plan_id` novo — UMA retentativa, sem loop.
+ */
+
+var PLANO_HOJE_TITULO = "Sessão de hoje";
+var PLANO_HOJE_RAZAO_DESATUALIZADO = "plano_desatualizado";
+
+/* O plano e a sessao aberta conhecidos pela home (o clique reconsulta). */
+var planoAtualDaHome = null;
+var sessaoAbertaDaHome = null;
+
+/* A meta do dia (ALVO do aluno) — nunca inventada no cliente. */
+function metaDoPlano(plano) {
+  if (!plano || typeof plano !== "object") return 0;
+  var candidatos = [plano.meta_dia_min, plano.meta_efetiva, plano.total_min];
+  for (var i = 0; i < candidatos.length; i++) {
+    var valor = Number(candidatos[i]);
+    if (Number.isFinite(valor) && valor > 0) return Math.round(valor);
+  }
+  return 0;
+}
+
+/* O TITULO do plano de hoje ("Sessão de hoje · ~15 min"). */
+function tituloDoPlano(plano) {
+  var meta = metaDoPlano(plano);
+  if (meta > 0) return PLANO_HOJE_TITULO + " · ~" + meta + " min";
+  return PLANO_HOJE_TITULO;
+}
+
+/* O can-do ALVO da tarefa (a tarefa `new` do dia; na ausencia dela, a
+ * primeira tarefa com can-do). */
+function canDoDoPlano(plano) {
+  if (!plano || !Array.isArray(plano.itens)) return "";
+  var qualquer = "";
+  for (var i = 0; i < plano.itens.length; i++) {
+    var item = plano.itens[i];
+    if (!item || typeof item !== "object") continue;
+    var can = String(item.can_do || "").trim();
+    if (!can) continue;
+    if (!qualquer) qualquer = can;
+    if (String(item.kind || "") === "new") return can;
+  }
+  return qualquer;
+}
+
+/* A RAZAO de cada item do plano (texto do servidor, sem retoque). */
+function razoesDoPlano(plano) {
+  var saida = [];
+  if (!plano || !Array.isArray(plano.itens)) return saida;
+  for (var i = 0; i < plano.itens.length; i++) {
+    var item = plano.itens[i];
+    if (!item || typeof item !== "object") continue;
+    var razao = String(item.reason || "").trim();
+    if (razao) saida.push(razao);
+  }
+  return saida;
+}
+
+/* A contagem de palavras vencidas — SEMPRE "palavras", nunca "frases"
+ * (o dado e `vocab_due`: palavras, nao frases). */
+function rotuloPalavrasVencidas(quantidade) {
+  var n = Number(quantidade);
+  if (!Number.isFinite(n) || n <= 0) return "Nenhuma palavra a revisar hoje.";
+  if (n === 1) return "1 palavra a revisar";
+  return n + " palavras a revisar";
+}
+
+/* A sessao de plano ABERTA e nao vencida (a que o CTA retoma). */
+function sessaoAtivaDoPlano(payload) {
+  if (!payload || typeof payload !== "object") return null;
+  var sessao = payload.sessao;
+  if (!sessao || typeof sessao !== "object") return null;
+  if (String(sessao.status || "") !== "em_andamento") return null;
+  if (sessao.stale === true) return null;
+  return sessao;
+}
+
+/* O `reason` de um 409 do servidor (`detail.reason`). */
+function motivoDoConflito(erro) {
+  if (!erro || !erro.dados) return "";
+  var detalhe = erro.dados.detail;
+  if (detalhe && typeof detalhe === "object") return String(detalhe.reason || "");
+  return "";
+}
+
+function renderPlanoNaHome(plano) {
+  var texto = $("home-recomendado-texto");
+  var motivo = $("home-plano-motivo");
+  var canDo = $("home-plano-can-do");
+  var lista = $("home-plano-razoes");
+  var btn = $("home-recomendado-link");
+  mostrarErro("home-plano-erro", "");
+  mostrarOculto("home-plano-retry-btn", true);
+  var itens = plano && Array.isArray(plano.itens) ? plano.itens : [];
+  if (lista) lista.textContent = "";
+  if (!plano || itens.length === 0) {
+    /* Estado "sem plano": a home NAO fica vazia nem quebrada — o aluno
+     * ve o que pode fazer (o plano completo e a conversa livre). */
+    if (texto) texto.textContent = "Hoje não há itens no plano.";
+    if (motivo) motivo.textContent = "";
+    if (canDo) canDo.textContent = "";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Sem plano para hoje";
+    }
+    return false;
+  }
+  if (texto) texto.textContent = tituloDoPlano(plano);
+  if (motivo) motivo.textContent = String(plano.reason || "");
+  var alvo = canDoDoPlano(plano);
+  if (canDo) canDo.textContent = alvo ? "Objetivo de hoje: " + alvo : "";
+  if (lista) {
+    var razoes = razoesDoPlano(plano);
+    for (var i = 0; i < razoes.length; i++) {
+      lista.appendChild(elemento("li", null, razoes[i]));
+    }
+  }
+  if (btn) {
+    btn.disabled = false;
+    btn.textContent = sessaoAbertaDaHome
+      ? "Continuar a sessão de hoje"
+      : "Começar a sessão de hoje";
+  }
+  return true;
+}
+
+function atualizarRotuloDoCta() {
+  var btn = $("home-recomendado-link");
+  if (!btn || btn.disabled) return;
+  btn.textContent = sessaoAbertaDaHome
+    ? "Continuar a sessão de hoje"
+    : "Começar a sessão de hoje";
+}
+
+/* Carrega o plano de hoje (texto do CTA) + a sessao aberta (rotulo). */
+async function carregarPlanoNaHome() {
+  var texto = $("home-recomendado-texto");
+  var btn = $("home-recomendado-link");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Carregando...";
+  }
+  if (texto) texto.textContent = "Carregando o plano de hoje...";
+  mostrarErro("home-plano-erro", "");
+  mostrarOculto("home-plano-retry-btn", true);
+  var plano = null;
+  try {
+    plano = await apiFetch("/api/learning/plan/today");
+    planoAtualDaHome = plano;
+  } catch (e) {
+    planoAtualDaHome = null;
+    if (texto) texto.textContent = "Não foi possível carregar o plano de hoje.";
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = "Plano indisponível";
+    }
+    mostrarErro(
+      "home-plano-erro",
+      "Não foi possível carregar o plano de hoje: " + (e && e.message ? e.message : "")
+    );
+    mostrarOculto("home-plano-retry-btn", false);
+    return null;
+  }
+  renderPlanoNaHome(planoAtualDaHome);
+  try {
+    var atual = await apiFetch("/api/learning/plan/current");
+    sessaoAbertaDaHome = sessaoAtivaDoPlano(atual);
+  } catch (e) {
+    sessaoAbertaDaHome = null;
+  }
+  atualizarRotuloDoCta();
+  return planoAtualDaHome;
+}
+
+/* O `plan/start` com UMA retentativa automatica: num 409
+ * `plano_desatualizado` o plano e recarregado e o start refeito com o
+ * `plan_id` novo (nunca em loop). */
+async function iniciarPlanoDoDia(plano) {
+  try {
+    return await apiJson("/api/learning/plan/start", "POST", {
+      plan_id: String(plano.plan_id),
+    });
+  } catch (e) {
+    if (!e || e.status !== 409) throw e;
+    if (motivoDoConflito(e) !== PLANO_HOJE_RAZAO_DESATUALIZADO) throw e;
+    var novo = await apiFetch("/api/learning/plan/today");
+    planoAtualDaHome = novo;
+    renderPlanoNaHome(novo);
+    return await apiJson("/api/learning/plan/start", "POST", {
+      plan_id: String(novo.plan_id),
+    });
+  }
+}
+
+/* Leva para a conversa com a sessao/plano carregados (o `unit_id` vai
+ * pelo storage `inglesia.pendingUnit` — o padrao do "Comecar unidade"). */
+function irParaConversaDoPlano(payload) {
+  var dados = payload && typeof payload === "object" ? payload : {};
+  var sessao = dados.sessao && typeof dados.sessao === "object" ? dados.sessao : {};
+  var ativo = dados.item_ativo && typeof dados.item_ativo === "object" ? dados.item_ativo : null;
+  var sessionId = dados.session_id || sessao.session_id || null;
+  var unitId = (ativo && ativo.unit_id) || sessao.unit_id || "";
+  var stepId = (ativo && ativo.step_id) || sessao.step_id || dados.step_id || "";
+  if (unitId) salvarUnidadePendenteEm(armazenamentoLocal(), unitId);
+  var params = [];
+  if (sessionId) params.push("session_id=" + encodeURIComponent(String(sessionId)));
+  if (unitId) params.push("unit_id=" + encodeURIComponent(String(unitId)));
+  if (stepId) params.push("step_id=" + encodeURIComponent(String(stepId)));
+  window.location.href = "/conversa" + (params.length ? "?" + params.join("&") : "");
+}
+
+/* O clique do CTA: consulta a sessao do dia, retoma ou inicia, e so
+ * entao navega (o plano e SEMPRE rastreado pelo servidor). */
+async function iniciarSessaoDoPlano() {
+  var btn = $("home-recomendado-link");
+  if (btn) btn.disabled = true;
+  mostrarErro("home-plano-erro", "");
+  try {
+    var atual = null;
+    try {
+      atual = await apiFetch("/api/learning/plan/current");
+    } catch (e) {
+      atual = null;
+    }
+    var sessao = sessaoAtivaDoPlano(atual);
+    if (sessao) {
+      sessaoAbertaDaHome = sessao;
+      irParaConversaDoPlano(atual);
+      return;
+    }
+    var plano = planoAtualDaHome;
+    if (!plano || !plano.plan_id) {
+      plano = await apiFetch("/api/learning/plan/today");
+      planoAtualDaHome = plano;
+      renderPlanoNaHome(plano);
+    }
+    var nova = await iniciarPlanoDoDia(plano);
+    irParaConversaDoPlano(nova);
+  } catch (e) {
+    mostrarErro(
+      "home-plano-erro",
+      "Não foi possível iniciar a sessão de hoje: " + (e && e.message ? e.message : "")
+    );
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = sessaoAbertaDaHome
+        ? "Continuar a sessão de hoje"
+        : "Começar a sessão de hoje";
+    }
+  }
+}
+
 /* ---------------- inicio (home, R2) ---------------- */
 
 async function initHome() {
@@ -3585,17 +3870,24 @@ async function initHome() {
   var recTexto = $("home-recomendado-texto");
   var recLink = $("home-recomendado-link");
   var due = progresso ? Number(pickProgress(progresso).due) || 0 : 0;
-  if (recTexto && recLink) {
-    if (due > 0) {
-      recTexto.textContent = "Você tem " + due + (due === 1 ? " frase" : " frases")
-        + " para revisar hoje. Um pouquinho por dia fixa mais que maratonas.";
-      recLink.href = "/plano";
-      recLink.textContent = "Revisar frases de hoje";
-    } else {
-      recTexto.textContent = "Que tal uma conversa curta com a Mia para aquecer? Poucos minutos já contam.";
-      recLink.href = "/conversa";
-      recLink.textContent = "Fazer uma conversa curta";
-    }
+  /* A contagem de palavras vencidas entra com o ROTULO CORRETO
+   * ("palavras", nunca "frases") e nao substitui o CTA do plano. */
+  if (recTexto && !planoAtualDaHome) {
+    recTexto.textContent = rotuloPalavrasVencidas(due);
+  }
+
+  /* O CTA do plano de hoje (Todo 13) — a fonte publica do plano. */
+  var btnCta = $("home-recomendado-link");
+  if (btnCta) {
+    btnCta.addEventListener("click", function () { iniciarSessaoDoPlano(); });
+  }
+  var btnRetryPlano = $("home-plano-retry-btn");
+  if (btnRetryPlano) {
+    btnRetryPlano.addEventListener("click", function () { carregarPlanoNaHome(); });
+  }
+  await carregarPlanoNaHome();
+  if (recTexto && !planoAtualDaHome) {
+    recTexto.textContent = rotuloPalavrasVencidas(due);
   }
 
   if (Array.isArray(sessoes) && sessoes.length > 0) {
@@ -3821,6 +4113,15 @@ if (typeof module !== "undefined" && module.exports) {
     copyModoConversa: copyModoConversa,
     modeMainText: modeMainText,
     modeMainLang: modeMainLang,
+    PLANO_HOJE_TITULO: PLANO_HOJE_TITULO,
+    tituloDoPlano: tituloDoPlano,
+    metaDoPlano: metaDoPlano,
+    canDoDoPlano: canDoDoPlano,
+    razoesDoPlano: razoesDoPlano,
+    rotuloPalavrasVencidas: rotuloPalavrasVencidas,
+    sessaoAtivaDoPlano: sessaoAtivaDoPlano,
+    motivoDoConflito: motivoDoConflito,
+    textoDoDetalhe: textoDoDetalhe,
     VOZ_CONFIG_CHAVE: VOZ_CONFIG_CHAVE,
     VOZ_SILENCIOS_MS: VOZ_SILENCIOS_MS,
     limiaresSensibilidade: limiaresSensibilidade,
