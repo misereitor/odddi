@@ -52,8 +52,13 @@ FAKE_AVAIL=""                        # usado SO para provar a recusa do gate
 SMOKE_FILES="compose.smoke.yaml scripts/smoke_e2e.sh"
 
 # A lista canonica das contra-variantes (mutacoes que o gate tem de
-# RECUSAR). O script IMPREME a contagem real, derivada da execucao.
+# RECUSAR) + a lista das variantes POSITIVAS (que o gate tem de ACEITAR).
+# O script IMPREME a contagem real, derivada da execucao.
 VARIANTS="bridge llm-externo tts-ligado porta-proibida imagem-ausente arvore-suja imagem-llm-flutuante voz-no-app volume-padrao pull-always db-padrao"
+# As POSITIVAS: config base (sem mutacao) + um registro de build VALIDO.
+# Sem elas o contador seria vacuamente satisfazivel (`aceitas` sempre 0) e
+# o gate `aceitas -ne 0` nunca dispararia.
+VARIANTS_POSITIVAS="positiva-config-base positiva-registro-valido"
 
 usage() {
     sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
@@ -1002,16 +1007,21 @@ if [ -n "$VARIANT" ]; then
     ( run_preflight "$VARIANT" )
     rc=$?
     echo "CONTRA-TESTE '$VARIANT' exit=$rc"
+    # `--raw` devolve o exit REAL do preflight (0 = aceitou / 1 = recusou o
+    # config / 10 = recusou por SKIPPED) — e o que `--all-variants` mede.
+    # A inversão abaixo (que transforma "aceitou" em "FALHA") é o modo
+    # NORMAL de uso de `--variant` (uma variante quebrada tem de ser
+    # recusada). Ela NAO pode vir antes do `--raw`: se viesse, um preflight
+    # que ACEITA (rc=0) viraria exit 1 e seria contado como "recusada" —
+    # o contador ficaria estruturalmente incapaz de reportar `aceitas > 0`.
+    if [ "$RAW" = "1" ]; then
+        exit $rc
+    fi
     if [ $rc -eq 0 ]; then
         echo "[smoke] FALHA: a variante quebrada '$VARIANT' foi ACEITA pelo preflight" >&2
         exit 1
     fi
     echo "[smoke] OK: a variante quebrada '$VARIANT' foi RECUSADA"
-    # `--raw` devolve o exit REAL do preflight (0 = aceitou / 1 = recusou o
-    # config / 10 = recusou por SKIPPED) — e o que `--all-variants` mede.
-    if [ "$RAW" = "1" ]; then
-        exit $rc
-    fi
     exit 0
 fi
 
