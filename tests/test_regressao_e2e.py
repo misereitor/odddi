@@ -408,6 +408,28 @@ def _historico(db_file, user_id):
     return linha
 
 
+def _detalhes_da_tentativa(db_file, user_id, submission_id):
+    """O `details_json` da tentativa (os MARCADORES normativos).
+
+    É a LEITURA que prova QUAL CAMINHO a evidência percorreu:
+    `confidence_low` (P6 — baixa confiança), `edited` (P4 — texto
+    editado) e `origin` (a prova íntegra = fala).
+    """
+    linhas = _linhas(
+        db_file,
+        "SELECT details_json FROM attempts WHERE user_id = ? AND submission_id = ?",
+        (int(user_id), str(submission_id)),
+    )
+    if not linhas:
+        return {}
+    bruto = linhas[0].get("details_json")
+    try:
+        detalhes = json.loads(bruto) if bruto else {}
+    except (TypeError, ValueError):
+        return {}
+    return detalhes if isinstance(detalhes, dict) else {}
+
+
 def _bateria_da_sessao(tentativas, session_id):
     """A bateria fechada da sessão (a MESMA régua do motor, regra 15).
 
@@ -1104,16 +1126,29 @@ def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
     """(8c1) CONTRA-TESTE: a sondagem com STT de BAIXA CONFIANÇA.
 
     A MESMA janela de autorização, com a sondagem respondida com a
-    RESPOSTA CERTA mas com uma prova STT de `confidence = 0.5` (prova
-    íntegra, texto inalterado) → a evidência é `desconhecida` (com
+    RESPOSTA CERTA mas com uma prova STT de `confidence = 0.5` — prova
+    ÍNTEGRA e texto **INALTERADO** (o `text_hash` da prova é igual ao
+    do texto submetido) → a evidência é `desconhecida` (com
     `score = 1.0`) → a faixa NÃO sobe e o `reason` nomeia "sondagem
     não verificada".
+
+    O CAMINHO EXERCITADO é o **P6** (baixa confiança), e o teste
+    TRAVA isso explicitamente: o `details_json` tem de trazer
+    `confidence_low: True` e `origin: "fala"` (prova íntegra, texto
+    inalterado) e **NÃO** pode trazer `edited: True` (que seria o
+    caminho P4, de texto editado — o que tem PRECEDÊNCIA sobre a
+    baixa confiança na tabela normativa da regra 16).
+
+    Sem essas asserções, remover a regra `if confidence_low: return
+    "desconhecida"` do motor NÃO faria este arquivo falhar — o
+    contra-teste não provaria o caminho que o briefing pede.
     """
     import app.stt as stt
 
     # O engine de STT FAKE (nenhum modelo, nenhuma GPU): devolve a
     # transcrição com `confidence` baixa (o `avg_logprob` dá 0.5).
-    monkeypatch.setattr(stt, "_engine", _FakeEngineBaixaConfianca())
+    engine = _FakeEngineBaixaConfianca()
+    monkeypatch.setattr(stt, "_engine", engine)
     monkeypatch.setenv("STT_PROVIDER", "local")
 
     # O cenário precisa de uma sessão COM `session_id` para a prova ser
@@ -1153,10 +1188,13 @@ def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
         client, session_id, itens, sondagem, "cc1", respondidos=respondidos
     )
 
-    # A PROVA DE STT: o aluno fala a resposta certa, o STT reconhece
-    # com BAIXA CONFIANÇA (0.5) — a prova é emitido pelo `/api/stt`
-    # (HTTP), amarrada à sessão, com o texto INALTERADO.
+    # A PROVA DE STT: o aluno FALA a resposta certa e o STT a
+    # reconhece com BAIXA CONFIANÇA (0.5). O engine FAKE transcreve
+    # **a própria resposta** — assim a prova é emitida pelo
+    # `/api/stt` (HTTP), amarrada à sessão, com o texto **INALTERADO**
+    # (o `text_hash` da prova bate com o texto submetido).
     chave = _chave_da_ocorrencia(sondagem)
+    engine.transcreve(chave)
     audio = _wav_de_teste()
     resp = client.post(
         "/api/stt",
@@ -1171,6 +1209,11 @@ def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
     stt_body = resp.json()
     assert stt_body["stt_proof_id"], "o /api/stt não emitiu comprovante"
     assert stt_body["confidence"] < 0.75, stt_body["confidence"]
+    # A transcrição é a PRÓPRIA resposta do aluno (o texto inalterado).
+    assert stt_body["transcript"] == chave, stt_body["transcript"]
+    # O `text_hash` da prova é o do texto NORMALIZADO (o mesmo do
+    # servidor) — ele confere com o do texto submetido.
+    assert stt_body["text_hash"] == scoring.text_hash(chave)
 
     # A submissão com a prova: a RESPOSTA CERTA, o texto INALTERADO.
     resp = _submeter(
@@ -1189,6 +1232,53 @@ def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
     # do STT) — mas a `desconhecida` NÃO move a faixa.
     assert corpo["evidence_state"] == "desconhecida", corpo
     assert corpo["score"] == 1.0, corpo
+
+    # O CAMINHO EXERCITADO É O P6 (BAIXA CONFIANÇA), não o P4 (texto
+    # editado): a prova é íntegra e o texto está inalterado.
+    detalhes = _detalhes_da_tentativa(db_file, user_id, "cc1-sondagem")
+    assert detalhes.get("confidence_low") is True, (
+        f"o contra-teste não exercitou a baixa confiança: {detalhes}"
+    )
+    assert detalhes.get("edited") is not True, (
+        f"o contra-teste exercitou o caminho do TEXTO EDITADO: {detalhes}"
+    )
+    assert detalhes.get("origin") == "fala", (
+        f"a prova íntegra não foi reconhecida como fala: {detalhes}"
+    )
+
+    # O CONTRATO NORMATIVO do marcador de baixa confiança, isolado.
+    #
+    # O rebaixamento por baixa confiança tem DOIS guardas redundantes no
+    # motor: o MARCADOR (`confidence_low`, derivado do comprovante) e o
+    # VALOR (`confidence < STT_MIN_CONFIDENCE`, lido da prova). Com a
+    # prova real os dois disparam juntos — por isso, remover SÓ o
+    # marcador é um no-op de comportamento e o contra-teste não o
+    # notaria. Esta asserção fixa o marcador ISOLADO (o valor
+    # ausente): com o valor ausente, SÓ o marcador pode rebaixar — e
+    # é ela que torna a remoção do marcador observável.
+    assert (
+        scoring.classify_evidence(
+            "closed_item",
+            item_kind="verificada",
+            action="transcricao",
+            confidence=None,
+            confidence_low=True,
+            has_proof=True,
+        )
+        == "desconhecida"
+    ), "o marcador de baixa confiança deixou de rebaixar a evidência"
+    # E o valor isolado também rebaixa (o outro guarda da regra 16).
+    assert (
+        scoring.classify_evidence(
+            "closed_item",
+            item_kind="verificada",
+            action="transcricao",
+            confidence=0.5,
+            confidence_low=False,
+            has_proof=True,
+        )
+        == "desconhecida"
+    ), "o valor de confiança baixo deixou de rebaixar a evidência"
 
     _encerrar(client, session_id)
 
@@ -1235,6 +1325,17 @@ class _FakeEngineBaixaConfianca:
 
     `confidence_from_avg_logprob(avg_logprob)` = `clamp(exp(avg_logprob))`
     → `avg_logprob = ln(0.5)` dá exatamente 0.5.
+
+    O texto transcrito é o que o ALUNO FALA — e o teste o faz
+    transcrever **a própria resposta** (a chave do item), para que o
+    `text_hash` da prova seja **igual** ao do texto submetido: a prova
+    fica ÍNTEGRA e o texto **INALTERADO** (é o caminho **P6** — baixa
+    confiança — e NÃO o caminho P4, de texto editado).
+
+    Se o engine transcrevesse OUTRO texto, o `text_hash` divergiria e o
+    servidor marcaria `edited: true` — o que provaria o caminho
+    errado (o `edited` tem precedência sobre a baixa confiança na
+    tabela normativa da regra 16).
     """
 
     def __init__(self, transcript="amigo"):
@@ -1249,6 +1350,14 @@ class _FakeEngineBaixaConfianca:
         return stt_module.LocalWhisperEngine._transcribe_once(
             self, self.model, wav_path, language
         )
+
+    def transcreve(self, texto: str):
+        """Troca a transcrição (o motor FAKE fala o que o teste quiser)."""
+        self.transcript = texto
+        self.model = _FakeModel(
+            [_FakeSegment(texto, math.log(0.5))], "en"
+        )
+        return self
 
 
 def _wav_de_teste():
