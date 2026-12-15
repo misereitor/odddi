@@ -1367,27 +1367,6 @@ def _sessao_de_plano_do_dia(user_id: int, plan_date: str):
         ).fetchone()
 
 
-def _sessao_fechada_com_plan_id(user_id: int, plan_date: str, plan_id: str):
-    """A sessão ENCERRADA do dia com o MESMO `plan_id` (ou None).
-
-    É o caminho do "já fiz este plano hoje": o `plan/start` NUNCA a
-    reabre nem sobrescreve o `assignment_json` dela (o registro do dia
-    — com as `occurrence_id` das evidências — precisa sobreviver, todo 7
-    (g)).
-    """
-    if not plan_id:
-        return None
-    with db.get_connection() as conn:
-        return conn.execute(
-            "SELECT id, user_id, status, unit_id, step_id, assignment_json,"
-            " plan_date, plan_id FROM learning_sessions"
-            " WHERE user_id = ? AND plan_date = ? AND plan_id = ?"
-            " AND status IN ('encerrada', 'abandonada')"
-            " ORDER BY id DESC LIMIT 1",
-            (int(user_id), str(plan_date), str(plan_id)),
-        ).fetchone()
-
-
 def _sessao_de_plano_aberta(user_id: int):
     """A sessão de plano ABERTA (`em_andamento`) mais recente, ou None."""
     return db.get_active_plan_session(user_id)
@@ -1490,6 +1469,16 @@ def learning_plan_start(
     `unit_id` divergir da tarefa `new` CONGELADA → **409
     `reason='unidade_conflitante'`** (motivo DISTINTO do
     `plano_desatualizado` — o cliente nao retenta sozinho).
+
+    SESSAO FECHADA (reparo do D4/D5/D6/D7): o `plan/start` NUNCA
+    devolve uma sessao `encerrada`/`abandonada` como se fosse
+    utilizavel — o `200` significa sempre "a sessao esta ABERTA" (a
+    distincao do `plan_id` preenchido e da sessao de CHAT). Uma sessao
+    do dia que ja foi encerrada/abandonada nao e reaproveitada: o
+    `plan_id` do dia nao bate mais com o plano recalculado → **409
+    `plano_desatualizado`** → o cliente recarrega o plano → chama de
+    novo com o `plan_id` NOVO → ai sim uma sessao NOVA `em_andamento` e
+    criada (a encerrada continua intacta — regra 17).
     """
     user_id = int(current_user["id"])
     agora = _relogio_do_servidor()
@@ -1529,24 +1518,18 @@ def learning_plan_start(
             # a MESMA `session_id`, sem criar outra linha.
             return _payload_da_sessao(sessao, assignment, agora)
 
-    # (3b) A MESMA sessao do dia, mas JA ENCERRADA (reparo do D1/D2).
-    #
-    # O `plan/start` NUNCA reabre uma sessao encerrada nem sobrescreve
-    # o `assignment_json` dela (o registro do dia — com as
-    # `occurrence_id` das evidencias — precisa sobreviver, todo 7 (g)).
-    # A sessao fechada e devolvida COMO ESTA (200, `status` fechado):
-    # o cliente recarrega o plano (`GET /api/learning/plan/today`) e
-    # so entao abre a sessao nova (que e o que o "encerrar a atual e
-    # comecar outra" do briefing (f3) faz).
-    sessao_fechada = _sessao_fechada_com_plan_id(
-        user_id, plan_date_do_dia, str(payload.plan_id or "")
-    )
-    if sessao_fechada is not None:
-        return _payload_da_sessao(
-            sessao_fechada, _assignment_da_sessao(sessao_fechada), agora
-        )
-
     # (4) O plan_id NAO bate com o plano recalculado → 409.
+    #
+    # A validação do `plan_id` acontece SEMPRE aqui — DEPOIS do
+    # rollover (que já foi COMMITADO) e ANTES de qualquer devolução de
+    # 200 (todo 7 (i2)/(9h1)). Uma sessão do dia que já foi ENCERRADA
+    # ou ABANDONADA nao é reaproveitada: o `plan_id` do dia não bate
+    # mais com o plano recalculado (o plano do dia já foi executado) e
+    # o cliente recebe **409 `plano_desatualizado`** → recarrega
+    # `GET /api/learning/plan/today` → chama de novo com o `plan_id`
+    # NOVO → aí sim uma sessão NOVA `em_andamento` é criada (a
+    # encerrada continua intacta — a janela consumida é irreversível,
+    # regra 17).
     if str(payload.plan_id or "") != plan_id_do_dia:
         _conflito(
             RAZAO_PLANO_DESATUALIZADO,

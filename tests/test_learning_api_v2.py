@@ -1970,9 +1970,16 @@ def test_d3_plan_finish_em_sessao_de_chat_com_entrega_nao_avalia(client, monkeyp
 
 
 def test_d1_plan_start_nao_reabre_a_sessao_encerrada(client):
-    """D1: um `plan/start` com o MESMO `plan_id` da sessao encerrada NAO
-    a reabre (nenhuma sessao fica `em_andamento`) e nao reseta o
-    assignment do dia."""
+    """D1/D4: um `plan/start` com o `plan_id` de uma sessao JA ENCERRADA
+    NUNCA devolve 200 com essa sessao fechada (o `200` significa sempre
+    "a sessao esta ABERTA" — briefing (f)).
+
+    O `plan_id` do dia nao bate mais com o plano recalculado (o plano do
+    dia ja foi executado) → **409 `plano_desatualizado`** → o cliente
+    recarrega o plano e chama de novo com o `plan_id` NOVO → ai sim uma
+    sessao NOVA `em_andamento` e criada (a encerrada fica INTACTA: a
+    janela consumida e irreversivel, regra 17).
+    """
     user = _aluno(client)
     plano = client.get("/api/learning/plan/today").json()
     inicio = client.post(
@@ -1987,15 +1994,186 @@ def test_d1_plan_start_nao_reabre_a_sessao_encerrada(client):
     assert fim.status_code == 200, fim.text
     assert fim.json()["status"] == "encerrada"
 
-    # Um novo `plan/start` com o MESMO `plan_id`.
+    # Um novo `plan/start` com o `plan_id` da sessao encerrada.
     r = client.post("/api/learning/plan/start", json={"plan_id": plano["plan_id"]})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["reason"] == "plano_desatualizado"
     sessoes = _sessoes(user["id"])
     # A sessao NAO pode voltar a `em_andamento` (a janela de avaliacao
-    # foi consumida).
+    # foi consumida) e NENHUMA sessao nova foi criada no caminho do 409.
     assert all(s["status"] != "em_andamento" for s in sessoes), sessoes
+    assert len(sessoes) == 1, sessoes
     # E o assignment do dia nao pode ser APAGADO.
     assert _n_linhas("attempts", user["id"]) == 1
     encerrada = [s for s in sessoes if s["id"] == sid][0]
     occs = [i.get("occurrence_id") for i in json.loads(encerrada["assignment_json"])["itens"]]
     assert occ in occs
+
+    # O cliente RECARREGA o plano (o `plan_id` novo) → a sessao NOVA e
+    # aberta e utilizavel; a encerrada fica INTACTA.
+    plano_novo = client.get("/api/learning/plan/today").json()
+    assert plano_novo["plan_id"] != plano["plan_id"]
+    ok = client.post("/api/learning/plan/start", json={"plan_id": plano_novo["plan_id"]})
+    assert ok.status_code == 200, ok.text
+    novo_sid = ok.json()["session_id"]
+    assert novo_sid != sid
+    sessoes = {s["id"]: s for s in _sessoes(user["id"])}
+    assert sessoes[novo_sid]["status"] == "em_andamento"
+    assert sessoes[sid]["status"] == "encerrada"
+    assert sessoes[sid]["band_evaluated_at"], "a janela consumida foi desfeita"
+    # E o `plan/current` devolve a sessao NOVA.
+    atual = client.get("/api/learning/plan/current").json()
+    assert atual["sessao"]["session_id"] == novo_sid
+    assert atual["sessao"]["status"] == "em_andamento"
+
+
+# ---------------------------------------------------------------------------
+# REPARO 2 — as regressoes D4/D5/D6/D7 introduzidas pelo passo (3b)
+# (o passo (3b) foi REMOVIDO: o `plan/start` nunca devolve uma sessao
+# fechada com 200 e o `plan_id` e sempre validado antes de qualquer
+# devolucao de 200)
+# ---------------------------------------------------------------------------
+
+
+def test_d4_plan_start_nunca_devolve_sessao_fechada_com_200(client):
+    """D4: NAO existe nenhum caminho que devolva 200 com uma sessao
+    `encerrada`/`abandonada` — o `200` significa sempre "a sessao esta
+    ABERTA" (briefing (f))."""
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    sid = inicio["session_id"]
+    occ = json.loads(_sessoes(user["id"])[0]["assignment_json"])["itens"][0][
+        "occurrence_id"
+    ]
+    _evidencia_por_occurrence(user["id"], sid, occ, 1.0)
+    client.post("/api/learning/plan/finish", json={"session_id": sid})
+
+    # Qualquer `plan/start` com o `plan_id` da sessao encerrada NUNCA
+    # devolve 200 com ela.
+    for payload in (
+        {"plan_id": plano["plan_id"]},
+        {"plan_id": plano["plan_id"], "unit_id": "A1-U1"},
+    ):
+        resp = client.post("/api/learning/plan/start", json=payload)
+        assert resp.status_code in (200, 409), resp.text
+        if resp.status_code == 200:
+            assert resp.json()["sessao"]["status"] == "em_andamento", resp.text
+    # Nenhuma sessao fechada foi devolvida como utilizavel.
+    assert all(s["status"] != "em_andamento" for s in _sessoes(user["id"]))
+
+
+def test_d5_409_plano_desatualizado_intra_dia_nao_e_interceptado(client):
+    """D5/(9h1): o CONTEUDO do plano mudou no MESMO dia → o re-POST com
+    o `plan_id` ANTIGO da **409 `plano_desatualizado`** (nunca 200 com a
+    sessao fechada).
+
+    Cenario: o `goal` muda (o plano muda de tipo de tarefa) → o
+    `plan_id` recalculado difere → o cliente reenvia o `plan_id` VELHO.
+    """
+    user = _aluno(client)
+    plano_antigo = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano_antigo["plan_id"]}
+    ).json()
+    sid = inicio["session_id"]
+    occ = json.loads(_sessoes(user["id"])[0]["assignment_json"])["itens"][0][
+        "occurrence_id"
+    ]
+    _evidencia_por_occurrence(user["id"], sid, occ, 1.0)
+    client.post("/api/learning/plan/finish", json={"session_id": sid})
+
+    # O CONTEUDO do plano muda no mesmo dia (o `goal`).
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE user_prefs SET goal = 'estudos' WHERE user_id = ?",
+                (int(user["id"]),),
+            )
+    finally:
+        conn.close()
+
+    plano_novo = client.get("/api/learning/plan/today").json()
+    assert plano_novo["plan_date"] == plano_antigo["plan_date"]
+    assert plano_novo["plan_id"] != plano_antigo["plan_id"]
+
+    # O cliente reenvia o `plan_id` VELHO → 409 (nao 200).
+    r = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano_antigo["plan_id"]}
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["reason"] == "plano_desatualizado"
+    # Nenhuma sessao nova no caminho do 409.
+    assert len(_sessoes(user["id"])) == 1
+
+
+def test_d6_plan_start_respeita_o_unit_id_da_sessao_encerrada(client):
+    """D6: um `plan/start` com o `plan_id` da sessao ENCERRADA da A1-U1 e
+    `unit_id='A1-U3'` → **409** (NUNCA 200 com a sessao da A1-U1) e a
+    sessao existente fica INTACTA."""
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today", params={"unit_id": "A1-U1"}).json()
+    inicio = client.post(
+        "/api/learning/plan/start",
+        json={"plan_id": plano["plan_id"], "unit_id": "A1-U1"},
+    ).json()
+    sid = inicio["session_id"]
+    occ = json.loads(_sessoes(user["id"])[0]["assignment_json"])["itens"][0][
+        "occurrence_id"
+    ]
+    _evidencia_por_occurrence(user["id"], sid, occ, 1.0)
+    client.post("/api/learning/plan/finish", json={"session_id": sid})
+
+    # O `plan_id` da A1-U1 (fechada) com uma OUTRA unidade → 409.
+    r = client.post(
+        "/api/learning/plan/start",
+        json={"plan_id": plano["plan_id"], "unit_id": "A1-U3"},
+    )
+    assert r.status_code == 409, r.text
+    assert r.json()["detail"]["reason"] in (
+        "plano_desatualizado",
+        "unidade_conflitante",
+    )
+    # A sessao existente fica INTACTA (status e assignment).
+    sessoes = _sessoes(user["id"])
+    assert len(sessoes) == 1, sessoes
+    assert sessoes[0]["status"] == "encerrada"
+    occs = [i.get("occurrence_id") for i in json.loads(sessoes[0]["assignment_json"])["itens"]]
+    assert occ in occs
+
+
+def test_d7_sessao_abandonada_nao_bloqueia_o_dia(client):
+    """D7: a sessao `abandonada` (que NAO consumiu janela de avaliacao)
+    nao bloqueia o dia: o `plan/start` cria uma sessao NOVA
+    `em_andamento` e o `plan/current` devolve ela."""
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    sid = inicio["session_id"]
+
+    # Sem nenhuma entrega → `abandonada` (a janela NAO foi consumida).
+    fim = client.post("/api/learning/plan/finish", json={"session_id": sid})
+    assert fim.status_code == 200, fim.text
+    assert fim.json()["status"] == "abandonada"
+    assert _sessoes(user["id"])[0]["band_evaluated_at"] is None
+
+    # O `plan/start` de novo → uma sessao NOVA utilizavel.
+    r = client.post("/api/learning/plan/start", json={"plan_id": plano["plan_id"]})
+    assert r.status_code == 200, r.text
+    novo_sid = r.json()["session_id"]
+    assert novo_sid != sid
+    sessoes = {s["id"]: s for s in _sessoes(user["id"])}
+    assert sessoes[novo_sid]["status"] == "em_andamento"
+    # A abandonada continua intacta.
+    assert sessoes[sid]["status"] == "abandonada"
+
+    # E o `plan/current` devolve a sessao NOVA (o dia nao ficou travado).
+    atual = client.get("/api/learning/plan/current").json()
+    assert atual["sessao"] is not None, atual
+    assert atual["sessao"]["session_id"] == novo_sid
+    assert atual["sessao"]["status"] == "em_andamento"
