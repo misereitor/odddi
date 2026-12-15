@@ -2288,6 +2288,237 @@ def test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response():
     assert "NODE_TODO14_SRS_OK" in run.stdout
 
 
+# ---------------------------------------------------------------------------
+# (D5) O FEEDBACK do SRS PERMANECE VISIVEL depois da submissao
+#
+# A fila REAL do backend tem 12 palavras. Com 1 item, o
+# `renderSrsAtual()` saia cedo no `if (!item)` e o
+# `feedback.textContent = ""` NUNCA executava — o feedback sobrevivia
+# POR ACASO (a mascara do D5). Com 2+ itens, o clear apagava o
+# feedback que a submissao tinha acabado de escrever: o aluno nunca
+# via se acertou (e perdia o aviso do auto-relato, a unica distincao
+# visivel entre os dois canais SRS).
+#
+# Este harness usa a fila REAL (12 itens) e mede o `#srs-feedback`
+# DEPOIS da submissao, nos DOIS canais.
+# ---------------------------------------------------------------------------
+
+_T14_HARNESS_FEEDBACK_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const src = fs.readFileSync(APP_JS, "utf8");
+const N = Number(process.argv[3] || 12);
+
+function makeEl(id) {
+  const el = {
+    id: id, value: "", textContent: "", innerText: "", className: "",
+    attrs: {}, _classes: new Set(),
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [], focus: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+/* A fila REAL: N palavras curadas (as do backend). */
+const PALAVRAS = [
+  ["hello", "olá"], ["good morning", "bom dia"], ["good night", "boa noite"],
+  ["bye", "tchau"], ["thanks", "obrigado"], ["please", "por favor"],
+  ["name", "nome"], ["friend", "amigo"], ["teacher", "professora"],
+  ["student", "estudante"], ["class", "aula"], ["book", "livro"],
+];
+
+function novoContexto(correct) {
+  const els = {};
+  ["srs-painel", "srs-vazio", "srs-en", "srs-pt", "srs-exemplo",
+   "srs-contador", "srs-aviso", "srs-resposta", "srs-resposta-linha",
+   "srs-notas", "srs-feedback", "srs-erro", "srs-cartao",
+   "btn-modo-autoteste", "btn-modo-auto-relato", "btn-enviar-autoteste",
+   "progresso-lista", "plano-erro", "sessao-status"].forEach(function (id) {
+    els[id] = makeEl(id);
+  });
+  els["srs-resposta"].value = "olá";
+  const ops = [];
+  const due = [];
+  for (let i = 0; i < N; i++) {
+    ops.push({ opportunity_id: 77 + i, vocab_id: 11 + i, en: PALAVRAS[i % 12][0],
+               unit_id: "A1-U1", review_due_at: "2026-12-10T00:00:00+00:00" });
+    due.push({ id: 11 + i, en: PALAVRAS[i % 12][0], pt: PALAVRAS[i % 12][1],
+               source: "curated", unit_id: "A1-U1",
+               due_at: "2026-12-10T00:00:00+00:00" });
+  }
+  const chamadas = [];
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+      querySelectorAll: function () { return []; },
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      chamadas.push({
+        url: String(caminho),
+        method: opcoes.method || "GET",
+        body: opcoes.body ? JSON.parse(opcoes.body) : null,
+      });
+      const url = String(caminho);
+      const responder = function (status, corpo) {
+        return Promise.resolve({
+          ok: status >= 200 && status < 300, status: status,
+          json: function () { return Promise.resolve(corpo); },
+        });
+      };
+      if (url.indexOf("/api/learning/review/opportunities") >= 0) {
+        return responder(200, ops);
+      }
+      if (url.indexOf("/api/vocab/due") >= 0) return responder(200, due);
+      if (url.indexOf("/review") >= 0 && opcoes.method === "POST") {
+        return responder(200, { correct: correct, score: correct ? 1 : 0,
+                                 review_source: "revisado" });
+      }
+      return responder(200, {});
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  ctx.carregarProgresso = async function () { return null; };
+  return { ctx: ctx, els: els, chamadas: chamadas };
+}
+
+(async function () {
+  /* ---------- (9) AUTOTESTE: o feedback do ACERTO fica visivel ---------- */
+  const c = novoContexto(true);
+  await c.ctx.carregarSrs();
+  assert.strictEqual(c.ctx.srsFila.length, N, "a fila tem que ter N itens");
+  c.els["srs-resposta"].value = "olá";
+  await c.ctx.enviarAutoteste();
+  const fbAcerto = c.els["srs-feedback"].textContent;
+  assert.ok(fbAcerto.length > 0,
+    "(9) o feedback do acerto tem que ficar VISIVEL depois da submissao"
+    + " (fila de " + N + " itens): " + JSON.stringify(fbAcerto));
+  assert.ok(fbAcerto.indexOf("Acertou") >= 0,
+    "(9) o feedback do acerto tem que dizer 'Acertou': " + fbAcerto);
+  /* O item avancou (o card mostra a proxima palavra) — o feedback
+   * sobreviveu a re-renderizacao. (Com 1 item a fila ACABOU: o
+   * painel some e o feedback continua no DOM.) */
+  if (N > 1) {
+    assert.strictEqual(c.els["srs-contador"].textContent,
+      "Palavra 2 de " + N, c.els["srs-contador"].textContent);
+  }
+
+  /* ---------- (9) AUTOTESTE: o feedback do ERRO fica visivel ---------- */
+  const cErr = novoContexto(false);
+  await cErr.ctx.carregarSrs();
+  cErr.els["srs-resposta"].value = "xyz";
+  await cErr.ctx.enviarAutoteste();
+  const fbErro = cErr.els["srs-feedback"].textContent;
+  assert.ok(fbErro.length > 0,
+    "(9) o feedback do erro tem que ficar VISIVEL depois da submissao: "
+    + JSON.stringify(fbErro));
+  assert.ok(fbErro.indexOf("Não é essa a tradução") >= 0,
+    "(9) o feedback do erro tem que explicar o erro: " + fbErro);
+
+  /* ---------- (10) AUTO-RELATO: o aviso fica visivel ---------- */
+  const c2 = novoContexto(true);
+  await c2.ctx.carregarSrs();
+  c2.ctx.trocarModoSrs("auto-relato");
+  await c2.ctx.avaliarSrs({ getAttribute: function () { return "4"; } });
+  const fbRelato = c2.els["srs-feedback"].textContent;
+  assert.ok(fbRelato.length > 0,
+    "(10) o aviso do auto-relato tem que ficar VISIVEL depois da submissao: "
+    + JSON.stringify(fbRelato));
+  assert.ok(fbRelato.indexOf("não vira evidência verificada") >= 0,
+    "(10) o auto-relato tem que avisar que nao vira evidencia verificada: "
+    + fbRelato);
+  if (N > 1) {
+    assert.strictEqual(c2.els["srs-contador"].textContent,
+      "Palavra 2 de " + N, c2.els["srs-contador"].textContent);
+  }
+
+  console.log("NODE_TODO14_FEEDBACK_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def _t14_rodar_harness_feedback(n=12):
+    """Roda o harness do feedback do SRS (node/vm) e devolve o resultado."""
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with _tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness_feedback.js"
+        harness.write_text(_T14_HARNESS_FEEDBACK_JS, encoding="utf-8")
+        return _subprocess.run(
+            [node, str(harness), str(STATIC_DIR / "app.js"), str(n)],
+            capture_output=True, text=True, timeout=60,
+        )
+
+
+def test_todo14_steps_srs_feedback_permanece_visivel_na_fila_real():
+    """(9)/(10) O feedback do SRS PERMANECE VISIVEL depois da submissao.
+
+    Com a fila REAL (12 palavras), a re-renderizacao do card (que
+    acontece a cada submissao) nao pode apagar o feedback do acerto
+    nem o aviso do auto-relato.
+    """
+    run = _t14_rodar_harness_feedback(12)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_FEEDBACK_OK" in run.stdout
+
+
+def test_todo14_steps_srs_feedback_permanece_visivel_com_2_itens():
+    """O mesmo comportamento com 2 itens (o minimo que expõe o bug).
+
+    Com 1 item o feedback sobrevivia POR ACASO; o teste tem que
+    proteger o caso de 2+ itens.
+    """
+    run = _t14_rodar_harness_feedback(2)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_FEEDBACK_OK" in run.stdout
+
+
+def test_todo14_steps_srs_feedback_permanece_visivel_com_1_item():
+    """Com 1 item (o caso que nunca manifesto o bug) continua igual."""
+    run = _t14_rodar_harness_feedback(1)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_FEEDBACK_OK" in run.stdout
+
+
 def test_todo14_steps_srs_autoteste_grava_evidencia_verificada_no_servidor(client):
     """(9) O autoteste grava a evidencia `verificada` (canal `revisado`).
 
