@@ -1641,6 +1641,38 @@ def test_progresso_metricas_rotulos_honestos_no_html():
     assert "Como calculamos" in progresso
     assert "evidência suficiente" in progresso
 
+    # (D5/M18) O `<dt>` de cada `data-campo` e asserido pelo TEXTO
+    # EXATO — nao "a string aparece em algum lugar do HTML". Trocar
+    # so o `<dt>` de `vocab_due` faz FALHAR.
+    rotulos_esperados = {
+        "nivel": "Nível",
+        "nivel_origem": "Origem da estimativa do nível",
+        "nivel_motivo": "Motivo do nível",
+        "nivel_apoio": "Ajuste de apoio no plano",
+        "acerto": "Acerto nos itens verificados",
+        "retencao_7d": "Retenção da revisão (7 dias)",
+        "dias_estudo": "Dias com atividade",
+        "streak": "Sequência de dias",
+        "vocab_due": "Palavras a revisar",
+        "correcoes": "Correções recebidas",
+        "dominio": "Domínio de vocabulário",
+        "unidades": "Unidades dominadas",
+        "unidades_por_nivel": "Unidades dominadas por nível",
+        "sessoes_total": "Sessões realizadas",
+        "itens_verificados": "Itens verificados",
+        "ultima_atividade": "Última atividade",
+    }
+    for campo, rotulo in rotulos_esperados.items():
+        achado = re.search(
+            r"<dt>\s*" + re.escape(rotulo) + r"\s*</dt>\s*"
+            r"<dd data-campo=\"" + re.escape(campo) + r"\">",
+            progresso,
+        )
+        assert achado, (
+            f"o campo {campo!r} nao tem o rotulo exato {rotulo!r} "
+            "(o <dt> e o <dd> tem que ser vizinhos)"
+        )
+
 
 def test_progresso_metricas_plano_ainda_usa_o_campo_legado():
     """(a2) O `/plano` (que o todo 17 NAO pode editar) mantem
@@ -2018,3 +2050,62 @@ def test_progresso_metricas_rotulos_do_srs_batem_com_o_sm2_do_backend():
         assert "volta hoje" in js.split('"%d":' % grade)[1][:120], grade
     for grade in (3, 4, 5):
         assert "volta depois" in js.split('"%d":' % grade)[1][:120], grade
+
+
+def test_progresso_metricas_aria_label_aplicado_aos_6_botoes_no_dom():
+    """(D5/M21) O `aria-label` e APLICADO de verdade aos 6 botoes do SRS.
+
+    O teste do mapa (`ROTULOS_NOTA_SRS`) nao prova a APLICACAO: um
+    `rotularBotoesDeNota()` que so rotulasse o botao 0 passaria nele.
+    Aqui um DOM falso entrega os 6 botoes (`#srs-notas button[data-grade]`)
+    e o teste confere o atributo em CADA um.
+
+    O teste MORDE: aplicar o rotulo so no botao 0 faz FALHAR.
+    """
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// Um DOM falso: 6 botoes do SRS (o seletor real do app.js).
+const botoes = [];
+for (const nota of ["0", "1", "2", "3", "4", "5"]) {
+  const atributos = {"data-grade": nota};
+  botoes.push({
+    getAttribute: (nome) => (nome in atributos ? atributos[nome] : null),
+    setAttribute: (nome, valor) => { atributos[nome] = valor; },
+    _atributos: atributos,
+  });
+}
+global.document = {
+  getElementById: () => null,
+  createElement: () => ({textContent: "", className: "", appendChild: () => {}}),
+  querySelectorAll: (sel) => (sel === "#srs-notas button[data-grade]" ? botoes : []),
+  readyState: "loading",
+  addEventListener: () => {},
+};
+global.window = {localStorage: null, location: {href: ""}};
+// Aplica (como o boot do /plano faz).
+m.rotularBotoesDeNota();
+// Os 6 botoes tem `aria-label` nao vazio.
+assert.strictEqual(botoes.length, 6);
+for (const botao of botoes) {
+  const rotulo = botao._atributos["aria-label"];
+  assert.ok(rotulo && rotulo.trim().length > 0,
+    "botao " + botao.getAttribute("data-grade") + " sem aria-label");
+  assert.ok(!/^\\s*\\d+\\s*$/.test(rotulo),
+    "aria-label so numerico: " + rotulo);
+  assert.strictEqual(rotulo, m.ROTULOS_NOTA_SRS[botao.getAttribute("data-grade")]);
+}
+// Idempotente: aplicar 2x nao muda nada.
+const antes = botoes.map(b => b._atributos["aria-label"]);
+m.rotularBotoesDeNota();
+assert.deepStrictEqual(botoes.map(b => b._atributos["aria-label"]), antes);
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
