@@ -29,14 +29,14 @@ services:
     # usa rede -> apt-get/pip/download do spaCy). A imagem vem do registro
     # local, verificada com `docker image inspect` ANTES de qualquer `up`.
     build: !reset null
-    image: "${SMOKE_APP_IMAGE}"
+    image: "${SMOKE_APP_IMAGE:-ingles-ia-local-app:latest}"
     pull_policy: never
-    ports: !override ["127.0.0.1:${SMOKE_PORT}:3100"]
+    ports: !override ["127.0.0.1:${SMOKE_PORT:-3199}:3100"]
     networks: !override {smoke: null}
     volumes: !override ["dados_db_smoke:/data/db"]
     environment:
       # Banco NOVO, descartável: NUNCA o `app.db` do projeto padrão.
-      DB_PATH: "/data/db/smoke-${SMOKE_TS}.db"
+      DB_PATH: "/data/db/smoke-${SMOKE_TS:-smoke}.db"
       # Provedores externos neutralizados (o smoke é de TEXTO, sem voz).
       STT_PROVIDER: "local"
       STT_API_ENABLED: "0"
@@ -65,7 +65,7 @@ volumes:
   # Top-level: `!override` remove `dados_db` e `modelos_voz` do projeto
   # PADRAO (o smoke nao usa nenhum dos dois; `modelos_voz` nem e montado).
   # `name:` fixo = `dados_db_smoke_<ts>` (volume novo, descartavel).
-  dados_db_smoke: !override {name: "${SMOKE_DB_VOLUME}"}
+  dados_db_smoke: !override {name: "${SMOKE_DB_VOLUME:-dados_db_smoke_manual}"}
 
 networks:
   # Rede INTERNAL do smoke: sem gateway -> sem rota para a internet.
