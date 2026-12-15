@@ -779,6 +779,48 @@ repo). Correção aplicada no MESMO PADRÃO que o root usou no commit
     $ python3 .omo/qa/qa-todo11-srs.py   → RESULTADO: todas as checagens do manual-QA passaram (exit 0)
 
 ------------------------------------------------------------------------------
+11.4b) A SUÍTE COMPLETA NA HEAD FINAL DO REPARO
+------------------------------------------------------------------------------
+
+  $ python3 -m pytest -q
+  ........................................................................ [ 87%]
+  ........................................................................ [ 94%]
+  .........................................................                [100%]
+  993 passed in 244.10s (0:04:04)
+
+  exit code : 0
+  failed    : 0
+  passed    : 993   (o MESMO total da entrega — o reparo acrescenta
+                    ASSERÇÕES, não testes: o delta contra o baseline
+                    `4bd3f69` (988) continua sendo **+5 testes**)
+
+  O AST-diff de `tests/` (base `4bd3f69` → HEAD):
+
+    asserts REMOVIDOS: 0 | ALTERADOS: 0 | funcoes de teste REMOVIDAS: 0
+    asserts 3516 -> 3689 (+173) | funcoes de teste 925 -> 930 (+5)
+    arquivos NOVOS: ['tests/test_regressao_e2e.py']
+
+  → nenhum assert existente foi removido ou degradado; os 173 asserts
+    novos estão todos no arquivo novo.
+
+  E as outras verificações:
+
+    $ node --check app/static/app.js
+    exit code : 0
+
+    $ grep -rniE "<padrao do aceite 6>" .omo/evidence/plano-estudo-real/
+    exit code : 1  (0 ocorrências)
+
+    $ git ls-files | grep -c '__pycache__'
+    0
+
+    $ git ls-files | grep -c '^\.omo/briefs'
+    0
+
+    $ ls .omo/evidence/plano-estudo-real/task-{1..20}-plano-estudo-real.txt | wc -l
+    20
+
+------------------------------------------------------------------------------
 11.5) D5/D6 — REGISTRADOS (sem correção nesta branch)
 ------------------------------------------------------------------------------
 

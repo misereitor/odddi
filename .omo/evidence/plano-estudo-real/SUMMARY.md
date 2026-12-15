@@ -102,11 +102,11 @@ Os 4 verificadores **não** são exigidos pelo todo 20 — eles rodam **depois**
 
 | medida | valor |
 |---|---|
-| suíte completa | **993 passed, 0 failed** (exit 0) — 231.74s (rodada do reparo) |
+| suíte completa | **993 passed, 0 failed** (exit 0) — 244.10s (rodada do reparo, HEAD final) |
 | base antes deste todo | 988 passed |
 | testes novos | 5 (`tests/test_regressao_e2e.py`) |
 | deselected | 0 |
-| tempo da suíte | 231.74s (3m51s) na rodada do reparo (era 228.04s na entrega) |
+| tempo da suíte | 244.10s (4m04s) na rodada do reparo (era 228.04s na entrega) |
 | `node --check app/static/app.js` | exit 0 (sem saída) |
 | o `grep` de segredo do aceite (6) sobre `.omo/evidence/plano-estudo-real/` (o padrão literal não é transcrito aqui: ele CONTÉM o termo que a evidência precisa zerar) | **0 ocorrências** |
 | arquivos de evidência `task-<N>` para N=1..20 | 20/20 presentes |
@@ -142,7 +142,7 @@ mordem** (o teste falha), e sem a mutação o arquivo passa (5 passed).
 | medida | valor (rodada do reparo) |
 |---|---|
 | `git diff --shortstat 4bd3f69 eda6f6f` | `23 files changed, 5991 insertions(+), 21 deletions(-)` |
-| `python3 -m pytest -q` | **993 passed, 0 failed**, exit 0, 231.74s |
+| `python3 -m pytest -q` | **993 passed, 0 failed**, exit 0, 244.10s |
 | `tests/test_regressao_e2e.py` isolado | **5 passed** |
 | baseline `4bd3f69` | 988 passed (o delta continua **+5 testes**) |
 | `node --check app/static/app.js` | exit 0 |
