@@ -4511,7 +4511,12 @@ function initRunner() {
   }
 }
 
-/* O seletor de unidades do runner (as 34 unidades do servidor). */
+/* O seletor de unidades do runner (as 34 unidades do servidor).
+ *
+ * REGRA 19: o `can_do`/o `titulo` da UNIDADE podem carregar a
+ * traducao curada da resposta (7/34 no `titulo`, 12/34 no `can_do` —
+ * o proprio servidor remove o `can_do` do `s3` por isso). O seletor
+ * mostra **so o `unit_id`** (o identificador, nunca o texto curado). */
 async function runnerPopularUnidades() {
   var seletor = $("runner-unidade-select");
   if (!seletor) return;
@@ -4526,7 +4531,7 @@ async function runnerPopularUnidades() {
     unidades.forEach(function (u) {
       var opt = document.createElement("option");
       opt.value = String(u.id || "");
-      opt.textContent = String(u.id || "") + " — " + String(u.can_do || "");
+      opt.textContent = String(u.id || "");
       seletor.appendChild(opt);
     });
   } catch (e) {

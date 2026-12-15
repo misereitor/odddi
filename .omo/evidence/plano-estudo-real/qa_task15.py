@@ -285,6 +285,88 @@ def main():
                   "Produza uma resposta em ingles" in dom_s4, dom_s4[:200])
             page.unroute(re.compile(r"/api/learning/plan/current$"))
 
+            # ---------- (D1) o `s1` NAO vaza a traducao curada ----------
+            # A unidade A1-U5: o item `s1` e a traducao de "body" e o
+            # `can_do` da UNIDADE ("Nomear partes do corpo e falar de
+            # saude") contem a resposta ("corpo"). O runner tem que
+            # mostrar um texto NEUTRO, nunca o `can_do` da unidade.
+            item_s1 = {
+                "occurrence_id": "occ-s1-qa",
+                "item_id": "A1-U5-s1-i1",
+                "kind": "new",
+                "item_kind": "verificada",
+                "unit_id": "A1-U5",
+                "step_id": "A1-U5-s1",
+                "prompt_pt": 'Qual e a traducao de "body"?',
+                "prompt_en": "body",
+                "options": ["medico", "olho", "pe", "corpo"],
+                "repair_state": "nenhum",
+                "rung": 0,
+            }
+            pagina_s1 = {
+                "session_id": session_id,
+                "step_id": "A1-U5-s1",
+                "sessao": {"session_id": session_id, "status": "em_andamento",
+                           "unit_id": "A1-U5", "step_id": "A1-U5-s1", "stale": False},
+                "itens": [item_s1],
+                "cursor": 0,
+                "item_ativo": item_s1,
+            }
+            # O `can_do` da UNIDADE (o que o `/units/{id}` devolve) e o
+            # que VAZAVA.
+            escada_a1u5 = {
+                "unit_id": "A1-U5",
+                "nivel": "A1",
+                "can_do": "Nomear partes do corpo e falar de saude",
+                "status": "em_andamento",
+                "motivo": "faltam 3 itens verificados e 1 pratica livre",
+                "faltam": ["A1-U5-s1-i2", "A1-U5-s1-i3"],
+                "steps": [
+                    {"step_id": "A1-U5-s1", "tipo": "reconhecer", "ordem": 1,
+                     "prompt_pt": "Reconhecer o significado das palavras da unidade.",
+                     "itens": [], "estado": "pendente"},
+                    {"step_id": "A1-U5-s2", "tipo": "construir", "ordem": 2,
+                     "prompt_pt": "Construir frases em ingles com as palavras da unidade.",
+                     "itens": [], "estado": "pendente"},
+                    {"step_id": "A1-U5-s3", "tipo": "produzir_apoiado", "ordem": 3,
+                     "prompt_pt": "Produzir com apoio: completar a frase modelo.",
+                     "itens": [], "estado": "nao_verificavel"},
+                    {"step_id": "A1-U5-s4", "tipo": "produzir_livre", "ordem": 4,
+                     "prompt_pt": "Produzir sem apoio: tarefa livre da unidade.",
+                     "itens": [], "estado": "nao_verificavel"},
+                ],
+            }
+            page.route(re.compile(r"/api/learning/units/A1-U5$"), lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps(escada_a1u5)))
+            page.route(re.compile(r"/api/learning/plan/current$"), lambda route: route.fulfill(
+                status=200, content_type="application/json", body=json.dumps(pagina_s1)))
+            page.goto(base + "/conversa", wait_until="networkidle")
+            page.wait_for_selector("#runner-passo:not(.oculto)", timeout=20000)
+            page.wait_for_timeout(600)
+            can_do_s1 = page.inner_text("#runner-can-do").strip()
+            card_s1 = page.inner_text("#runner-passo")
+            check("QA (D1) o `s1` NAO mostra o `can_do` da UNIDADE",
+                  "corpo" not in can_do_s1.lower(), can_do_s1)
+            check("QA (D1) o `s1` mostra um texto NEUTRO",
+                  "Identifique a palavra correspondente" in can_do_s1, can_do_s1)
+            # O gabarito ("corpo") pode estar no enunciado (a opcao) —
+            # o que NAO pode e o runner o ACRESCENTAR.
+            check("QA (D1) o runner nao introduz a traducao curada",
+                  "Nomear partes do corpo" not in card_s1, card_s1[:200])
+
+            # ---------- (D3) o "o que falta" (o derive do servidor) ----------
+            derivado_visivel = page.eval_on_selector(
+                "#runner-derivado", "el => !el.classList.contains('oculto')")
+            check("QA (D3) o bloco do 'o que falta' aparece", derivado_visivel)
+            motivo_derivado = page.inner_text("#runner-derivado-motivo").strip()
+            check("QA (D3) o MOTIVO do derive do servidor e visivel",
+                  "faltam 3 itens verificados" in motivo_derivado, motivo_derivado)
+            passos_derivados = page.inner_text("#runner-derivado-passos").strip()
+            check("QA (D3) o ESTADO por passo (do servidor) e visivel",
+                  "A1-U5-s1" in passos_derivados, passos_derivados)
+            page.unroute(re.compile(r"/api/learning/units/A1-U5$"))
+            page.unroute(re.compile(r"/api/learning/plan/current$"))
+
             # ---------- (2) o item SRS DO PLANO ----------
             # Um item SRS ativo: o card mostra SO a palavra em ingles.
             item_srs = {
@@ -445,6 +527,19 @@ def main():
             check("QA (6) o skip depois do finish e 409 sessao_encerrada",
                   resp.status == 409 and resp.json()["detail"]["reason"] == "sessao_encerrada",
                   f"HTTP {resp.status} :: {resp.text()[:120]}")
+
+            # ---------- (D5) SEM sessao de plano ----------
+            # A sessao foi encerrada: o `plan/current` devolve
+            # `sessao: null` — o runner NAO pode se anunciar como
+            # "percorreu todos os itens de hoje".
+            page.goto(base + "/conversa", wait_until="networkidle")
+            page.wait_for_timeout(1500)
+            sem_sessao = page.eval_on_selector(
+                "#runner-passo", "el => el.classList.contains('oculto')")
+            check("QA (D5) sem sessao de plano o runner fica OCULTO", sem_sessao)
+            enunciado_sem = page.inner_text("#runner-enunciado").strip()
+            check("QA (D5) sem sessao o runner NAO anuncia 'todos os itens percorridos'",
+                  "percorreu todos os itens" not in enunciado_sem, enunciado_sem)
 
             # ---------- (7) o `POST /api/stt` carrega a identidade ----------
             # O `transcreverBlob` do app.js e chamado com o

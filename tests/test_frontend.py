@@ -3685,8 +3685,58 @@ function textoDoServidor(item) {
   return partes.join(" | ");
 }
 
+function normalizar(t) {
+  return String(t || "")
+    .toLowerCase()
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 const vazamentos = [];
 const linhas = [];
+
+/* O SELECTOR de unidades: ele lista as 34 unidades — o `can_do`/
+ * o `titulo` da unidade podem carregar a traducao curada da resposta,
+ * entao o seletor mostra SO o `unit_id`. */
+async function varreSelector() {
+  const unidades = PAYLOADS.units.map(function (u) {
+    return { id: u.unit_id, can_do: u.can_do_unidade || "", titulo: u.titulo || "" };
+  });
+  ctx.fetch = function (caminho) {
+    const url = String(caminho);
+    if (url.indexOf("/api/learning/units") >= 0) {
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: function () { return Promise.resolve({ units: unidades }); },
+      });
+    }
+    return Promise.resolve({
+      ok: true, status: 200,
+      json: function () { return Promise.resolve({}); },
+    });
+  };
+  await ctx.runnerPopularUnidades();
+  const seletor = els["runner-unidade-select"];
+  const opcoes = seletor._children || [];
+  opcoes.forEach(function (op) {
+    const texto = String(op.textContent || "");
+    PAYLOADS.units.forEach(function (u) {
+      const gabaritos = u.gabaritos || {};
+      Object.keys(gabaritos).forEach(function (chave) {
+        const gab = normalizar(gabaritos[chave]);
+        if (gab.length >= 3 && normalizar(texto).indexOf(gab) >= 0) {
+          vazamentos.push({
+            unit_id: u.unit_id, step_id: "(seletor de unidades)",
+            item_id: chave, gabarito: gabaritos[chave],
+            onde: "seletor de unidades", texto: texto.slice(0, 200),
+          });
+        }
+      });
+    });
+  });
+}
 
 PAYLOADS.units.forEach(function (u) {
   const escada = u.escada;      /* o /units/{id} (o detalhe) */
@@ -3734,14 +3784,6 @@ PAYLOADS.units.forEach(function (u) {
   });
 });
 
-function normalizar(t) {
-  return String(t || "")
-    .toLowerCase()
-    .normalize("NFD").replace(/[̀-ͯ]/g, "")
-    .replace(/[^a-z0-9 ]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
-}
 
 /* O RELATORIO (o python le). */
 fs.writeFileSync(
@@ -3749,11 +3791,17 @@ fs.writeFileSync(
   JSON.stringify({ vazamentos: vazamentos, linhas: linhas }, null, 2)
 );
 
-if (vazamentos.length) {
-  console.error("VAZAMENTOS: " + JSON.stringify(vazamentos.slice(0, 10), null, 2));
+(async function () {
+  await varreSelector();
+  if (vazamentos.length) {
+    console.error("VAZAMENTOS: " + JSON.stringify(vazamentos.slice(0, 10), null, 2));
+    process.exit(1);
+  }
+  console.log("NODE_TODO15_SWEEP_OK unidades=" + PAYLOADS.units.length);
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
   process.exit(1);
-}
-console.log("NODE_TODO15_SWEEP_OK unidades=" + PAYLOADS.units.length);
+});
 """
 
 
@@ -3798,6 +3846,10 @@ def _t15_payloads_reais(client):
             "passos": passos,
             "escada": escada,
             "gabaritos": gabaritos,
+            # O `can_do`/o `titulo` da UNIDADE (o texto que pode
+            # carregar a traducao curada da resposta).
+            "can_do_unidade": str(unidade.get("can_do") or ""),
+            "titulo": str(unidade.get("titulo") or ""),
         })
     return {"units": unidades}
 
