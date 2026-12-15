@@ -439,3 +439,455 @@ $ git status --short
 ==============================================================================
 FIM DA EVIDENCIA — todo 19
 ==============================================================================
+
+
+==============================================================================
+FOLLOW-UP DO TODO 19 — correcao dos defeitos D1..D7 do verificador
+relatorio do verificador: /tmp/verify-todo19-relatorio.md
+branch:   feature/w4-todo19
+base:     main @ c147693
+data:     2026-12-15T18:01:03Z
+==============================================================================
+
+## 0. Escopo do follow-up
+
+Arquivos alterados pelo follow-up (git diff --stat c147693..HEAD):
+ .../evidence/plano-estudo-real/qa_task19_checks.py | 345 ++++++++++++++++
+ .../plano-estudo-real/qa_task19_evidence.sh        | 225 +++++++++++
+ .omo/evidence/plano-estudo-real/qa_task19_falha.py | 185 +++++++++
+ .../plano-estudo-real/qa_task19_negativos.sh       | 230 +++++++++++
+ .../plano-estudo-real/qa_task19_runbook.sh         | 178 +++++++++
+ .../task-19-plano-estudo-real.txt                  | 441 +++++++++++++++++++++
+ .omo/notepads/task19.md                            | 206 ++++++++++
+ app/static/privacidade.html                        |  10 +
+ app/tutor.py                                       |   6 +-
+ docs/curriculum.md                                 | 310 +++++++++++++++
+ docs/runbook.md                                    | 249 +++++++++++-
+ docs/verificacao-v2.md                             |  98 +++++
+ 12 files changed, 2458 insertions(+), 25 deletions(-)
+
+diff de app/tutor.py — SOMENTE texto das 3 mensagens (D1):
+diff --git a/app/tutor.py b/app/tutor.py
+index bc46c93..0601257 100644
+--- a/app/tutor.py
++++ b/app/tutor.py
+@@ -1603,7 +1603,7 @@ def record_learning_attempt(
+     """
+     if payload.unit_id not in _ALL_UNITS:
+         raise HTTPException(
+-            status_code=422, detail="unit_id nao existe no curriculum"
++            status_code=422, detail="unit_id não existe no currículo"
+         )
+     user_id = current_user["id"]
+     latest = db.get_latest_attempts_by_unit(user_id, only_legacy=True).get(payload.unit_id)
+@@ -1692,7 +1692,7 @@ def learning_phrases(current_user: dict = Depends(get_current_user)):
+ 
+ 
+ def _not_found():
+-    raise HTTPException(status_code=404, detail="Nao encontrado")
++    raise HTTPException(status_code=404, detail="Não encontrado")
+ 
+ 
+ def _build_chat_messages(
+@@ -2022,7 +2022,7 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
+         unit = _ALL_UNITS.get(payload.lesson_unit_id)
+         if unit is None:
+             raise HTTPException(
+-                status_code=422, detail="lesson_unit_id nao existe no curriculum"
++                status_code=422, detail="lesson_unit_id não existe no currículo"
+             )
+ 
+     # R3: validacoes da abertura ANTES do LLM (422 com detalhe PT,
+
+  (3 linhas, todas de MENSAGEM: 'nao'->'não', 'curriculum'->'currículo'.
+   ZERO mudanca de logica, assinatura, rota, status code ou teste.)
+
+NENHUMA dependencia nova / porta nova:
+  $ grep -c playwright requirements.txt  -> 0
+  $ grep -c playwright Dockerfile        -> 0
+  $ grep -rn '5000' docs/                -> 0 ocorrencias
+
+Arquivos INTOCADOS — comparados com a BASE c147693 (total da branch):
+  app/learning.py                  INALTERADO
+  app/curriculum.py                INALTERADO
+  app/curriculum.json              INALTERADO
+  scripts/                         INALTERADO
+  compose.yaml                     INALTERADO
+  Dockerfile                       INALTERADO
+  requirements.txt                 INALTERADO
+  .env                             INALTERADO
+  docs/model-decision.md           INALTERADO
+  app/static/app.js                INALTERADO
+
+Arquivos alterados APENAS no follow-up (base do follow-up = 891e888):
+ .omo/evidence/plano-estudo-real/qa_task19_falha.py |  37 ++++
+ .../plano-estudo-real/qa_task19_negativos.sh       | 230 +++++++++++++++++++++
+ .../plano-estudo-real/qa_task19_runbook.sh         |  67 ++++--
+ app/tutor.py                                       |   6 +-
+ docs/curriculum.md                                 |  18 +-
+ docs/runbook.md                                    |  31 ++-
+ docs/verificacao-v2.md                             |  70 +++++--
+ 7 files changed, 402 insertions(+), 57 deletions(-)
+
+  app/static/privacidade.html foi alterado na RODADA 1 do todo 19 (nao no
+  follow-up) — por isso aparece no diff c147693..HEAD e NAO no 891e888..HEAD.
+
+  No follow-up, app/static/privacidade.html nao foi tocado:
+    git diff --stat 891e888..HEAD -- app/static/privacidade.html -> 0
+
+==============================================================================
+1. D1 — acentos das 3 mensagens de app/tutor.py (CORRIGIDO)
+==============================================================================
+
+Antes (base c147693) / Depois (HEAD):
+  -            status_code=422, detail="unit_id nao existe no curriculum"
+  +            status_code=422, detail="unit_id não existe no currículo"
+  -    raise HTTPException(status_code=404, detail="Nao encontrado")
+  +    raise HTTPException(status_code=404, detail="Não encontrado")
+  -                status_code=422, detail="lesson_unit_id nao existe no curriculum"
+  +                status_code=422, detail="lesson_unit_id não existe no currículo"
+
+Conferencia: nao sobrou nenhuma das 3 mensagens sem acento em app/tutor.py:
+  (nenhuma — OK)
+
+As mensagens novas:
+  1606:            status_code=422, detail="unit_id não existe no currículo"
+  1695:    raise HTTPException(status_code=404, detail="Não encontrado")
+  2025:                status_code=422, detail="lesson_unit_id não existe no currículo"
+
+Nenhum teste depende do texto antigo (grep em tests/):
+  (vazio = nenhum assert sobre o texto antigo)
+
+A pendencia dos acentos foi TROCADA por registro de 'CORRIGIDO' em
+docs/verificacao-v2.md — ela nao aponta mais para um dono inexistente:
+  201:- **Acentos nas mensagens de erro do backend — CORRIGIDO no follow-up
+  201:- **Acentos nas mensagens de erro do backend — CORRIGIDO no follow-up
+
+==============================================================================
+2. D2 — referencia do debito O1 corrigida (app/learning.py:1415-1429)
+==============================================================================
+
+Trecho real do UPDATE no app/learning.py:
+  1415:     conn.execute(
+  1416:         "UPDATE learning_sessions SET assignment_json = ?, plan_date = ?,"
+  1417:         " plan_id = ?, unit_id = ?, step_id = ?, atualizado_em = ?"
+  1418:         " WHERE id = ? AND user_id = ?",
+  ... (o UPDATE termina em :1429; a funcao _gravar_assignment comeca em :1381)
+  1381:def _gravar_assignment(
+
+Como o doc cita agora:
+  249:  evidência órfã. Rastreável em `app/learning.py:1381-1430`
+  251:  `app/learning.py:1415-1429`, que sobrescreve `assignment_json`,
+  (a faixa antiga 1428-1443 NAO aparece mais)
+  ocorrencias da faixa antiga: 0
+
+==============================================================================
+3. D3 — prosa do runbook sobre o modo padrao do audit_prod.sh (VIGENTE)
+==============================================================================
+
+Prosa vigente agora (docs/runbook.md):
+  **O MODO PADRAO NAO E READ-ONLY.** Ele faz as mesmas checagens estaticas
+  e so pode executar um `up` do projeto **se a migracao JA TIVER
+  ACONTECIDO** — o script le o `user_version` do banco resolvido pelo
+  mesmo mecanismo do `--verify-gate` (o gate da secao 8) e, em **v9**
+  (versao anterior a v10), **RECUSA**: nao sobe, nao migra, e imprime o
+  **unico caminho do runbook** (a secao 8). Se o `user_version` **ja** for
+  o da versao corrente (ou seja, a migracao ja aconteceu), ele executa o
+  `up` — e o `up` do projeto padrao executa `db.init_db()` no startup, ou
+  seja, **e uma migracao** (porem uma migracao ja aplicada, que a v10 faz
+  de forma idempotente). Por isso o modo padrao **nao e um caminho de
+  auditoria**: use sempre `./scripts/audit_prod.sh --read-only`.
+
+Conferencia contra o codigo real (scripts/audit_prod.sh: o modo padrao RECUSA em v9):
+      fi
+      if [ "$DB_UV" != "$SCHEMA_CURRENT" ]; then
+          log "RECUSA: user_version do banco do projeto $PROJECT = ${DB_UV:-<desconhecido>}, versao corrente = $SCHEMA_CURRENT."
+          log "RECUSA: o modo padrao NAO e um caminho de deploy (o startup executa db.init_db() = migracao). Nada foi subido, nada foi migrado."
+          log "Unico caminho de deploy (docs/runbook.md):"
+          log "  1) scripts/backup-db.sh --mark-quiesced --project $PROJECT   (disco >= 25 GiB + app parada)"
+          log "  2) scripts/backup-db.sh --check-offline --project $PROJECT   (snapshot offline verificado)"
+          log "  3) scripts/backup-db.sh --verify-gate --project $PROJECT --allow-migration"
+          log "  4) docker compose -p $PROJECT up -d"
+          exit 1
+      fi
+
+O registro do comportamento ANTERIOR (literal exigido) continua presente:
+  ocorrencias: 1
+
+==============================================================================
+4. D4 — justificativa do escopo corrigida
+==============================================================================
+
+A frase que o verificador apontou ('app/tutor.py não é arquivo autorizado'):
+  ocorrencias: 0
+  (0 = a justificativa inferida sumiu)
+
+O que o doc diz agora sobre o escopo do todo 19:
+  215:    o root autorizou o executor do 19 a mexer **apenas** em
+
+==============================================================================
+5. D5 — TODAS as celulas da tabela de thresholds qualificadas
+==============================================================================
+
+Cada celula da coluna 'Base' que cita 'research'/'a pesquisa' precisa trazer
+a ressalva (heurística configurável / 'não este número' / 'não calibra')
+NA MESMA celula:
+
+   `PLAN_MIN_SRS_ITEMS`              OK
+   `LEVEL_MIN_SESSIONS`              OK
+   `LEVEL_MIN_ACCURACY_UP`           OK
+   `UNIT_SPACING_HOURS`              OK
+   `UNIT_MIN_ATTEMPTS`               OK
+   `PLATEAU_SESSIONS`                OK
+   `MAX_INTERRUPTIONS_PER_TURN`      OK
+   `ERROR_FAMILY_PER_SESSION`        OK
+   `LADDER_RUNGS`                    OK
+
+  (todas as celulas com research tem a ressalva na MESMA celula)
+
+A nota do bloco da tabela (heurísticas configuráveis, nao fatos de pesquisa):
+  234:> **Os números abaixo são HEURÍSTICAS CONFIGURÁVEIS do produto — NÃO são
+
+==============================================================================
+6. D6 — o QA agora morde um 'compose up' cru em QUALQUER posicao
+==============================================================================
+
+Regra nova implementada em qa_task19_runbook.sh:
+  (a) LINHA DE COMANDO (a linha, ignorando '>' de blockquote e espacos, COMECA
+      com 'docker compose up'): a remessa ao gate tem de estar NA PROPRIA
+      LINHA. Sem janela — um comando cru colado abaixo de uma linha ja
+      anotada e REPROVADO.
+  (b) LINHA DE PROSA: a remessa pode estar na propria linha ou no PARAGRAFO
+      (bloco delimitado por linha em branco) em que a linha esta.
+
+CONTROLES NEGATIVOS (mutacoes em COPIAS TEMPORARIAS em /tmp — nunca na branch):
+
+$ bash .omo/evidence/plano-estudo-real/qa_task19_negativos.sh
+==============================================================================
+CONTROLES NEGATIVOS (D6) — o QA tem de REPROVAR em qualquer posicao
+==============================================================================
+
+--- baseline (sem mutacao) ---
+PASS: baseline: o QA PASSA no runbook original (exit 0)
+
+--- C1: 'compose up' cru colado logo abaixo de uma linha JA anotada ---
+  (inserido 'docker compose up -d' na linha 28, logo abaixo da linha anotada)
+PASS: C1: o QA REPROVOU com um 'compose up' cru colado abaixo de linha anotada
+      FALHA: 2b: linha 28 (COMANDO) NAO traz a remessa ao gate na propria linha: docker compose up -d
+      RESULTADO: 1 FALHA(S)
+
+--- C1b: 'compose up' cru num trecho nunca coberto (secao 5) ---
+  (inserido 'docker compose up -d' na linha 190, na secao 5)
+PASS: C1b: o QA REPROVOU com um 'compose up' cru na secao 5
+      FALHA: 2b: linha 190 (COMANDO) NAO traz a remessa ao gate na propria linha: docker compose up -d
+      RESULTADO: 1 FALHA(S)
+
+--- C2: remover '--read-only' de uma ocorrencia de audit_prod.sh ---
+  (removido '--read-only' da 1a ocorrencia de audit_prod.sh)
+PASS: C2: o QA REPROVOU sem --read-only
+      FALHA: 2b: linha 203 tem audit_prod.sh SEM --read-only: ./scripts/audit_prod.sh   # exit 0 = producao inalterada
+      RESULTADO: 1 FALHA(S)
+
+--- C3: remover a dupla '--project ingles-ia-local --allow-default-project' ---
+  (removida a dupla de flags do '--check-offline')
+PASS: C3: o QA REPROVOU sem a dupla de flags
+      FALHA: 2b2: linha 116 SEM a dupla: scripts/backup-db.sh --check-offline
+      RESULTADO: 1 FALHA(S)
+
+--- C5: restaurar 'cat > /data/db/app.db' como caminho de restore ---
+  (restaurado o bloco do `cat > /data/db/app.db` + o `up` cru)
+PASS: C5: o QA REPROVOU com o  de volta
+      FALHA: 2b: linha 135 (COMANDO) NAO traz a remessa ao gate na propria linha: docker compose up -d app
+      FALHA: 2c: a linha "cat > /data/db/app.db" ainda aparece como caminho de restore
+      RESULTADO: 2 FALHA(S)
+
+
+--- C4a: apagar um dos 12 checks novos do R8 ---
+  (removido o check 12 da tabela R8)
+PASS: C4a: o QA REPROVOU com 11 checks na R8
+      QA cenario de FALHA — nada de aparelho real rotulado como verificado
+      FALHA: (a) check ausente na tabela: PWA instalável
+      FALHA: (a) exigido >=3 checks nao verificados; obtidos 2
+      FALHA: (d) a tabela R8 deveria ter 12 checks; obtidos 11
+      FALHA: (e) a R8 exige >=3 checks 'nao verificado (aparelho real)'; obtidos 2
+      RESULTADO: 4 FALHA(S)
+
+--- C4b: re-rotular um check de aparelho real como FEITO ---
+  (re-rotulado o check 10 como FEITO)
+PASS: C4b: o QA REPROVOU com um check de aparelho real rotulado FEITO
+      QA cenario de FALHA — nada de aparelho real rotulado como verificado
+      FALHA: (a) 'Voz contínua no Android' NAO esta como NÃO VERIFICADO (aparelho real): | 10 | Voz contínua no Android com microfone físico | **FEITO** | `docs/android.md` Opções A (USB/`adb reverse tcp:3100`) e B (Tailscale+HTTPS) descrevem o caminho, mas **neste ambiente não existe Android físico**: o que só se prova aqui é o **mic FAKE** do Chromium (R7), que **não** é microfone real. Limiares de RMS, silêncio para fim de fala (900/1400/2000 ms) e sensibilidade com voz humana, distância e ruído de ambiente: **não verificado**. |
+      FALHA: (a) exigido >=3 checks nao verificados; obtidos 2
+      FALHA: (e) a R8 exige >=3 checks 'nao verificado (aparelho real)'; obtidos 2
+      FALHA: (e) um check de aparelho real esta rotulado como FEITO: | 10 | Voz contínua no Android com microfone físico | **FEIT
+      RESULTADO: 4 FALHA(S)
+
+==============================================================================
+RESULTADO: TODOS OS CONTROLES NEGATIVOS MORDERAM
+==============================================================================
+exit=0
+
+==============================================================================
+7. D7 — redacao do gate na secao 4 (Atualizar modelo)
+==============================================================================
+
+Antes (base):
+  61:docker compose up -d --force-recreate app   # recria o app ja com a flag nova
+  71:`docker compose up -d --force-recreate app`.
+
+Depois (HEAD):
+  ## 4. Atualizar modelo (com gate de disco)
+  
+  Os modelos do llm vem do diretorio do Ollama do host, montado **read-only**
+  no container (`/usr/share/ollama/.ollama/models:ro` no `compose.yaml`): o
+  container nao baixa modelo sozinho. Fluxo:
+  
+  > **Trocar o modelo e subir CODIGO NOVO — o gate da secao 8 e
+  > OBRIGATORIO (nao e condicional).** O `--force-recreate` recria o
+  > container da app, e o startup executa `db.init_db()`: se o codigo novo
+  > subir sobre um banco antigo (v9), isso **e uma migracao**. Faca o gate
+  > **antes** do `up`. O **gate precisa preceder QUALQUER restart
+  > planejado** (secao 8.2).
+  
+  ```bash
+  scripts/check-budget.sh     # FAIL (exit!=0) se livres <25GiB ou imagens +15GiB
+  ollama pull <modelo:novo>   # NO HOST (servico existente), apos o gate acima
+  # no .env: TUTOR_MODEL=<modelo:novo>  (padrao atual: gemma4:12b, ver docs/model-decision.md)
+  # gate de deploy da secao 8 ANTES: disco -> quiesce -> snapshot -> --verify-gate --allow-migration
+  docker compose up -d --force-recreate app   # o `up` do projeto padrao E uma migracao: o gate da secao 8 e OBRIGATORIO antes deste comando
+  curl -s http://127.0.0.1:3100/health    # llm: reachable
+  ```
+  
+  Atualizar a **imagem** do llm = trocar o digest pinado em `compose.yaml`
+  (sempre a 0.33.2 — versoes novas quebram no bind `:ro`, ver comentario no
+  compose), rodar `scripts/check-budget.sh` antes/depois e
+  `docker compose up -d llm` (o `up` do projeto padrao E uma migracao: o
+  gate da secao 8 e OBRIGATORIO antes deste comando — o `up` do servico
+  `llm` nao sobe a app, mas o `restart: unless-stopped` do host pode
+  subir a app depois, e esse startup executa `db.init_db()`).
+  
+  ## 5. Parar tudo sem tocar producao
+
+A frase 'o gate precisa preceder QUALQUER restart planejado' continua presente:
+  ocorrencias: 2
+
+==============================================================================
+8. Os 6 criterios de aceite do briefing CONTINUAM PASS
+==============================================================================
+
+=== (1) docs/curriculum.md: os 6 marcadores ===
+  verificada     8
+  praticada      4
+  desconhecida   5
+  heurística    24
+  meta_dia_min   7
+  goal           12
+
+=== (2) as 2 frases literais + rollback + restart ===
+  'QUALQUER `compose up` do projeto padrão É uma migração'  -> 1
+  '`--read-only` é o único modo de auditoria'                 -> 1
+  'o gate precisa preceder QUALQUER restart planejado'         -> 2
+  secao de rollback da migracao v10                             -> 2
+  regra 'nao restaurar sobre o volume real sem autorizacao'    -> 1
+
+=== (2b)/(2b2)/(2c) contagens preservadas ===
+  ocorrencias de 'compose up'   -> 14
+  ocorrencias de 'audit_prod'   -> 2
+  ocorrencias de 'backup-db.sh' -> 16
+  'cat > /data/db/app.db' (so prosa negativa) -> 1
+
+=== (3) os 12 checks do R4 preservados + 12 novos ===
+  linhas REMOVIDAS de docs/verificacao-v2.md -> 0
+  checks na tabela do R4 -> 12
+  checks na tabela da R8 -> 12
+  linhas da R8 marcadas 'NÃO VERIFICADO (aparelho real)' -> 3
+
+=== (4) app/static/privacidade.html ===
+  'evidência' -> 5 | 'áudio' -> 4
+
+=== (5) portas ===
+  '5000' em docs/ -> 0 | portas citadas: 3000 3100 443 80 8000 
+
+=== (6) nenhum arquivo deletado ===
+  git diff --diff-filter=D -> 0 arquivo(s)
+
+=== (e)/(f) model-decision intocado e sem docs/decisoes/ ===
+  docs/model-decision.md -> 0 linhas de diff
+  docs/decisoes/ -> ls: cannot access 'docs/decisoes': No such file or directory
+
+==============================================================================
+9. Os 3 QA do executor + a suite de testes + a auditoria
+==============================================================================
+
+$ bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh
+
+==============================================================
+RESULTADO: TODOS OS CHECKS DO RUNBOOK PASSARAM
+==============================================================
+exit=0
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py
+
+total: 12 checks | nao verificados (aparelho real): 3
+OK: 12 checks e >=3 marcados como nao verificado (aparelho real)
+exit=0
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py
+======================================================================
+RESULTADO: O CENARIO DE FALHA PASSOU (nada de aparelho real como verificado)
+======================================================================
+exit=0
+
+$ python3 -m pytest tests/ -q
+........................................................................ [ 99%]
+......                                                                   [100%]
+870 passed in 242.08s (0:04:02)
+
+$ bash scripts/audit_prod.sh --read-only --out /tmp/opencode/task19-followup-audit.json
+[audit_prod] relatorio -> /tmp/opencode/task19-followup-audit.json
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=41.62 (>= 25) verdict_pass=True
+[audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
+exit=0
+
+Relatorio da auditoria (modo + veredito):
+  "modo": "read-only"
+  "pass": true
+
+==============================================================================
+10. git diff --stat FINAL (follow-up) e estado da arvore
+==============================================================================
+
+$ git diff --stat c147693..HEAD
+ .../evidence/plano-estudo-real/qa_task19_checks.py | 345 ++++++++++++++++
+ .../plano-estudo-real/qa_task19_evidence.sh        | 225 +++++++++++
+ .omo/evidence/plano-estudo-real/qa_task19_falha.py | 185 +++++++++
+ .../plano-estudo-real/qa_task19_negativos.sh       | 230 +++++++++++
+ .../plano-estudo-real/qa_task19_runbook.sh         | 178 +++++++++
+ .../task-19-plano-estudo-real.txt                  | 441 +++++++++++++++++++++
+ .omo/notepads/task19.md                            | 206 ++++++++++
+ app/static/privacidade.html                        |  10 +
+ app/tutor.py                                       |   6 +-
+ docs/curriculum.md                                 | 310 +++++++++++++++
+ docs/runbook.md                                    | 249 +++++++++++-
+ docs/verificacao-v2.md                             |  98 +++++
+ 12 files changed, 2458 insertions(+), 25 deletions(-)
+
+$ git log --oneline c147693..HEAD
+f6f5d53 docs: acerta as pendências do runbook, do verification e os acentos do backend
+891e888 docs: currículo, gate de migração e 12 verificações novas
+9a13b2a docs: currículo, gate de migração e 12 verificações novas
+418a54a docs: currículo, gate de migração e 12 verificações novas
+9c0d7f7 docs: currículo, gate de migração e 12 verificações novas
+
+$ git status --short
+ M .omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt
+ M .omo/notepads/task19.md
+?? .omo/briefs/
+?? .omo/evidence/plano-estudo-real/qa_task19_followup.sh
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+
+==============================================================================
+FIM DO FOLLOW-UP — todo 19 (D1..D7 corrigidos)
+==============================================================================

@@ -204,3 +204,181 @@ versionado).
 - **Nenhum dado real de aluno** em log, fixture ou evidência.
 - `__pycache__` gerados pelos QA — não versionados (não há `.gitignore`
   para eles, mas não foram adicionados ao commit).
+
+---
+
+# FOLLOW-UP do todo 19 — correção dos defeitos D1..D7 do verificador
+
+**Relatório do verificador**: `/tmp/verify-todo19-relatorio.md` (CONFIRMED
+8,7/10 — 0 defeitos bloqueantes, 6 aceites PASS, 5/5 controles negativos
+mordendo, 7 defeitos menores). Base do follow-up: `891e888`.
+
+## D1 — os acentos de `app/tutor.py`: CORRIGIDOS
+
+O verificador confirmou que as 3 mensagens **continuavam sem acento**
+nesta branch e que a pendência **não tinha dono real** (o todo 17 é de
+UI e nunca tocou `app/tutor.py`; nenhuma branch `w3-todo13/16/17/18`
+corrige as 3). O root **autorizou** o executor do 19 a corrigir **apenas**
+esses acentos.
+
+**Diff (3 linhas, só texto de mensagem — zero lógica/assinatura/rota/
+status code/teste):**
+
+```
+app/tutor.py:1606  "unit_id nao existe no curriculum"
+              ->  "unit_id não existe no currículo"
+app/tutor.py:1695  "Nao encontrado"
+              ->  "Não encontrado"
+app/tutor.py:2025  "lesson_unit_id nao existe no curriculum"
+              ->  "lesson_unit_id não existe no currículo"
+```
+
+Nenhum teste dependia do texto antigo (`grep` em `tests/` → vazio) e a
+suíte ficou em **870 passed** (mesmo número da base `c147693`).
+
+A **pendência** em `docs/verificacao-v2.md` foi **trocada** por um
+registro de "**CORRIGIDO no follow-up do todo 19**" — ela **não aponta
+mais** para o todo 17 (dono inexistente). Nota adicional lá: as
+mensagens equivalentes de `app/learning.py:241` e `app/learning.py:1161`
+(`"Nao encontrado"`) **continuam sem acento** — o root só autorizou
+`app/tutor.py`, e `app/learning.py` está no MUST NOT; ficam
+registradas com arquivo:linha para quem for dono do backend.
+
+## D2 — referência do débito O1 corrigida
+
+`app/learning.py:1428-1443` → **`app/learning.py:1381-1430`** (a função
+`_gravar_assignment`) com destaque para o **`UPDATE` de
+`app/learning.py:1415-1429`** (que sobrescreve `assignment_json`,
+`plan_id`, `unit_id` e `step_id` da sessão **já aberta** → as
+`occurrence_id` antigas ficam órfãs). Conferido no arquivo real da
+branch.
+
+## D3 — prosa do runbook sobre o modo padrão (agora descreve o VIGENTE)
+
+O parágrafo "**O MODO PADRAO NAO E READ-ONLY**" dizia que o modo padrão
+"pode executar um `up`" — **parcialmente falso** hoje: em **v9** ele
+**RECUSA** (confere em `scripts/audit_prod.sh:336-346`) e só executa o
+`up` se o `user_version` **já** for o corrente. Reescrito para descrever
+o comportamento **vigente**, mantendo o registro do comportamento
+**anterior** como histórico (a linha do literal exigido, exigida pelo
+aceite (2b), continua **intocada** e presente).
+
+## D4 — justificativa do escopo corrigida
+
+A frase "**`app/tutor.py` não é arquivo autorizado**" (que o verificador
+apontou como **inferência**, já que o briefing do 19 não define lista de
+arquivos autorizados) **sumiu**: 0 ocorrências. No lugar, o doc registra
+que o **root autorizou** a correção e o **escopo** dela (só as 3
+mensagens).
+
+## D5 — TODAS as células da tabela de thresholds qualificadas
+
+Verifiquei a tabela **inteira** (não só as 2 apontadas): **9** células
+citavam "research"/"a pesquisa" sem a ressalva na **mesma** célula
+(`PLAN_MIN_SRS_ITEMS`, `LEVEL_MIN_SESSIONS`, `LEVEL_MIN_ACCURACY_UP`,
+`UNIT_SPACING_HOURS`, `UNIT_MIN_ATTEMPTS`, `PLATEAU_SESSIONS`,
+`MAX_INTERRUPTIONS_PER_TURN`, `ERROR_FAMILY_PER_SESSION`,
+`LADDER_RUNGS`). **Todas as 9** foram reescritas com a forma
+`**heurística configurável** (a pesquisa sustenta a **direção** — … —,
+**não** este número)`. A nota do bloco continua intacta.
+
+## D6 — o QA agora morde um `compose up` cru em QUALQUER posição
+
+O verificador provou que o QA antigo aceitava um `compose up` cru
+inserido **logo abaixo** de uma linha já anotada (janela de 1 linha).
+
+**Nova regra** em `qa_task19_runbook.sh`:
+
+- **(a) LINHA DE COMANDO** (a linha, ignorando o `>` de blockquote e
+  espaços, **começa** com `docker compose up`): a remessa ao gate tem de
+  estar **NA PRÓPRIA LINHA**. **Sem janela** — um comando cru colado
+  abaixo de uma linha anotada é **REPROVADO**.
+- **(b) LINHA DE PROSA**: a remessa pode estar na própria linha **ou no
+  PARÁGRAFO** (bloco delimitado por linha em branco) em que a linha
+  está — a prosa é uma unidade coerente; a linha de comando não é.
+
+**Controles negativos** (novo script `qa_task19_negativos.sh`, mutações
+em **cópias temporárias** em `/tmp`, **nunca** na branch) — **todos
+morderam**:
+
+| Controle | Mutação | Resultado |
+|---|---|---|
+| baseline | nenhuma | QA **PASSA** (exit 0) |
+| C1 | `compose up` cru **colado abaixo** de uma linha já anotada (§ 1) | **REPROVOU** (linha 28 COMANDO sem remessa) |
+| C1b | `compose up` cru em trecho **nunca coberto** (§ 5) | **REPROVOU** (linha 190) |
+| C2 | remover `--read-only` de um `audit_prod.sh` | **REPROVOU** |
+| C3 | remover a dupla `--project … --allow-default-project` | **REPROVOU** |
+| C4a | apagar um dos 12 checks do R8 | **REPROVOU** (11 checks, 2 "aparelho real") |
+| C4b | re-rotular um check de aparelho real como FEITO | **REPROVOU** |
+| C5 | restaurar `cat > /data/db/app.db` | **REPROVOU** (2b + 2c) |
+
+O `qa_task19_falha.py` ganhou o bloco **(e)**: verifica que a R8 tem
+**≥3** checks "NÃO VERIFICADO (aparelho real)" e que **nenhum** check de
+aparelho real está rotulado FEITO.
+
+## D7 — redação do gate na § 4 (Atualizar modelo)
+
+A § 4 condicionava o gate a "se for a PRIMEIRA subida" — leitura
+apressada, já que trocar o modelo **é** subir código novo sobre um banco
+antigo. Reescrito: bloco de aviso **"o gate da seção 8 é OBRIGATÓRIO
+(não é condicional)"**, com a frase "o gate precisa preceder QUALQUER
+restart planejado" logo ali; o comando agora diz "o gate da secao 8 e
+OBRIGATORIO antes deste comando". A mesma formulação foi aplicada ao
+`up` do serviço `llm` (que não sobe a app, mas o
+`restart: unless-stopped` do host pode).
+
+## Pendências herdadas: rastreabilidade conferida
+
+O contexto do root pede para verificar se **D6 / D7 / D8 / O1** estão
+registradas de forma **rastreável** (arquivo:linha + descrição) e **sem
+afirmar cobertura falsa**. Conferência:
+
+- **D6** → `app/db.py:2339` (`vocab_due` conta `vocab.due_at`),
+  `app/static/app.js:265` (a home consome), `app/plan.py:1361` (o plano
+  lê `review_opportunities`). Registrado com os três pontos.
+- **D7** → `app/plan.py:247-248` (o payload devolve os **dois** números),
+  `app/plan.py:327` (a fórmula). **Detalhe novo**: o título da home que
+  escolhe o `meta_dia_min` está na branch `feature/w3-todo13`
+  (`app/static/app.js:3646`) e **ainda NÃO está mergeado** nesta branch
+  — a divergência é **latente** aqui, não visível nesta árvore.
+- **D8** → `erro.dados` está em `feature/w3-todo13`
+  (`app/static/app.js:661` e `:3711-3712`), **também não mergeado**.
+- **O1** → `app/learning.py:1381-1430` / `UPDATE` em `:1415-1429`.
+- Nenhum dos checks 1–9 **afirma** cobertura do caso O1 (a ressalva
+  explícita foi mantida).
+
+## Commits do follow-up
+
+- `f6f5d53` — `docs: acerta as pendências do runbook, do verification e os acentos do backend`
+  (app/tutor.py, docs/curriculum.md, docs/runbook.md,
+  docs/verificacao-v2.md, os 3 scripts de QA + o novo
+  `qa_task19_negativos.sh`)
+- (commit da evidência e desta nota, com a **mesma** mensagem)
+
+**Nenhum `git reset --amend`** — nenhum commit anterior foi reescrito.
+
+## Comandos de verificação do follow-up
+
+| Comando | Resultado |
+|---|---|
+| `bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh` | TODOS OS CHECKS PASSARAM (exit 0) |
+| `python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py` | 12 checks, 3 "aparelho real" (exit 0) |
+| `python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py` | CENARIO DE FALHA PASSOU (exit 0) |
+| `bash .omo/evidence/plano-estudo-real/qa_task19_negativos.sh` | TODOS OS CONTROLES NEGATIVOS MORDERAM (7/7) |
+| `python3 -m pytest tests/ -q` | **870 passed** (195 s) — igual à base `c147693` |
+| `bash scripts/audit_prod.sh --read-only` | exit 0, `verdict_pass=True`, **ZERO** up/stop/down/exec |
+| `git diff c147693..HEAD -- app/tutor.py` | **3 linhas**, só texto de mensagem |
+| `git diff --diff-filter=D --name-only c147693..HEAD` | vazio (nenhum arquivo deletado) |
+| `git diff --stat c147693..HEAD -- docs/model-decision.md` | vazio (intocado) |
+
+## Cleanup
+
+- As mutações dos controles negativos foram feitas em
+  `/tmp/opencode/task19-neg/` e removidas no fim do script.
+- A auditoria rodou **sempre** com `--read-only` e `--out` para
+  `/tmp/opencode/task19-followup-audit.json` (fora do repo).
+- Nenhum container de produção tocado, nenhuma porta de produção
+  alterada, nenhum `down -v`, nenhum `prune`, nenhum download de
+  modelo/imagem.
+- **Nenhum dado real de aluno** em log, fixture ou evidência.
+
