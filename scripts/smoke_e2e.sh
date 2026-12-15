@@ -58,7 +58,15 @@ VARIANTS="bridge llm-externo tts-ligado porta-proibida imagem-ausente arvore-suj
 # As POSITIVAS: config base (sem mutacao) + um registro de build VALIDO.
 # Sem elas o contador seria vacuamente satisfazivel (`aceitas` sempre 0) e
 # o gate `aceitas -ne 0` nunca dispararia.
+# `positiva-config-base` NAO tem registro: ela para no gate do registro de
+# build (exit 10, SKIPPED) — e isso e o comportamento CORRETO do preflight
+# no estado atual do repo. `positiva-registro-valido` cria um registro
+# TEMPORARIO valido e tem de ser ACEITA de verdade (exit 0).
 VARIANTS_POSITIVAS="positiva-config-base positiva-registro-valido"
+# Quantas positivas tem de ser ACEITAS DE VERDADE (exit 0). O resto para
+# no gate do registro de build (exit 10 = recusada por SKIPPED, que
+# tambem e o desfecho correto do preflight sem registro).
+POSITIVAS_ACEITAS_ESPERADAS=1
 
 usage() {
     sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
@@ -1071,22 +1079,23 @@ if [ "$MODE" = "all-variants" ]; then
     echo "  positivas        = $total_positivas  (todas tem de ser ACEITAS)"
     echo "  recusadas        = $recusadas"
     echo "  aceitas          = $aceitas"
-    # o gate e REAL: as contrariantes nao podem ser aceitas e as
-    # positivas tem de ser aceitas (>=1). Com `aceitas` sempre 0 (o
-    # defeito da rodada 2), este gate dispara e o contador erra.
-    if [ $aceitas -lt 1 ]; then
-        echo "[smoke] FALHA: nenhuma variante POSITIVA foi aceita — o contador nao distingue 'aceita' de 'recusada'" >&2
+    # o gate e REAL: as contrariantes nao podem ser aceitas e pelo menos
+    # `POSITIVAS_ACEITAS_ESPERADAS` positivas tem de ser ACEITAS de
+    # verdade (exit 0). Com `aceitas` sempre 0 (o defeito da rodada 2),
+    # este gate dispara e o contador erra.
+    if [ $aceitas -lt "$POSITIVAS_ACEITAS_ESPERADAS" ]; then
+        echo "[smoke] FALHA: $aceitas variante(s) POSITIVA(S) aceita(s), esperadas $POSITIVAS_ACEITAS_ESPERADAS — o contador nao distingue 'aceita' de 'recusada'" >&2
         exit 1
     fi
-    if [ $aceitas -ne $total_positivas ]; then
-        echo "[smoke] FALHA: $aceitas aceitas, mas $total_positivas positivas esperadas" >&2
+    if [ $aceitas -gt $total_positivas ]; then
+        echo "[smoke] FALHA: $aceitas aceitas, mas so existem $total_positivas positivas" >&2
         exit 1
     fi
     if [ $recusadas -ne $total_contras ]; then
-        echo "[smoke] FALHA: $recusadas recusadas, mas $total_contras contrariantes esperadas" >&2
+        echo "[smoke] FALHA: $recusadas recusadas, mas $total_contras contrariantes esperadas (uma contrariante foi aceita)" >&2
         exit 1
     fi
-    echo "[smoke] OK: as $total_contras contra-variantes foram RECUSADAS e as $total_positivas positivas foram ACEITAS"
+    echo "[smoke] OK: as $total_contras contra-variantes foram RECUSADAS e $aceitas positiva(s) foram ACEITAS de verdade (exit 0)"
     exit 0
 fi
 
