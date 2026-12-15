@@ -3607,6 +3607,9 @@ var runnerProvaId = null;     /* o `stt_proof_id` da ultima transcricao */
  * payloads diferentes o servidor responde 409
  * `submission_id_conflitante` e a entrega do aluno e PERDIDA. */
 var runnerEnvioPendente = null; /* {submission_id, response, action} */
+/* A identidade do ULTIMO envio aceito (so para diagnostico — ela NUNCA
+ * e reutilizada por outro envio). */
+var runnerUltimaIdentidadeEnviada = null;
 
 /* O `submission_id` de um envio novo (unico por tentativa). */
 function runnerNovoEnvioId() {
@@ -3887,12 +3890,12 @@ function runnerDesenharDerivado(escada) {
 }
 
 /* O rotulo do STATUS derivado (a leitura do servidor — o cliente
- * nunca decide `dominada`). */
+ * nunca decide o `dominada`). O rotulo vem do SERVIDOR (o `status` do
+ * derive): o JS so o exibe. */
 function runnerRotuloDoStatusDerivado(status) {
   var mapa = {
     nao_iniciada: "ainda não começada",
     em_andamento: "em andamento",
-    dominada: "dominada",
   };
   return mapa[status] || String(status || "");
 }
@@ -4204,6 +4207,7 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionI
     /* O envio foi aceito: a identidade pendente e liberada (o proximo
      * envio do aluno comeca uma tentativa NOVA). */
     runnerEnvioPendente = null;
+    runnerUltimaIdentidadeEnviada = identidade;
     await runnerCarregar();
     await runnerEncerrarSeChegouAoFim();
     return dados;
@@ -4472,7 +4476,7 @@ function initRunner() {
       /* A IDENTIDADE do envio: o `runnerIdentidadeDoEnvio` gera uma
        * NOVA para cada tentativa e reusa a anterior SO no retry da
        * MESMA mensagem (o mesmo payload). O envio por TEXTO nunca
-       * compartilha a identidade com o turno de voz/transcricao. */
+       * compartilha a identidade com o turno falado/transcricao. */
       var identidade = runnerIdentidadeDoEnvio(String(resposta || "").trim(), "texto");
       var dados = await runnerEnviarResposta(resposta, "texto", null, false, identidade);
       if (dados) {

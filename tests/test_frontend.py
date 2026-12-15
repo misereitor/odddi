@@ -2807,6 +2807,8 @@ function novoContexto(opcoes) {
     "runner-feedback", "runner-acoes", "btn-tentar-de-novo",
     "btn-seguir-sem-corrigir", "btn-encerrar-sessao", "runner-sessao-status",
     "runner-aviso-unidade", "btn-trocar-unidade", "runner-unidade-select",
+    "runner-derivado", "runner-derivado-status", "runner-derivado-motivo",
+    "runner-derivado-passos",
     "resumo-sessao", "resumo-conteudo", "resumo-feedback", "chat-messages",
     "chat-erro", "lista-sessoes", "pre-chat-erro", "transcript-box",
     "confidence-badge", "transcript-aviso-confirmacao",
@@ -2839,6 +2841,7 @@ function novoContexto(opcoes) {
   els["runner-srs"]._classes.add("oculto");
   els["runner-acoes"]._classes.add("oculto");
   els["runner-aviso-unidade"]._classes.add("oculto");
+  els["runner-derivado"]._classes.add("oculto");
   els["btn-trocar-unidade"]._classes.add("oculto");
   els["runner-resposta"].value = "";
 
@@ -2926,6 +2929,7 @@ function novoContexto(opcoes) {
         });
       }
       if (url.indexOf("/api/learning/plan/current") >= 0) return respostaOk(planoAtual);
+      if (url.indexOf("/api/learning/plan/current?") >= 0) return respostaOk(planoAtual);
       if (url.indexOf("/api/learning/units/") >= 0 && url.indexOf("/steps") < 0) {
         return respostaOk(escadaResposta);
       }
@@ -2937,6 +2941,23 @@ function novoContexto(opcoes) {
       }
       if (url.indexOf("/api/learning/attempts/v2") >= 0) {
         if (cfg.erroAttempts) return respostaErro(cfg.erroAttempts.status || 409, cfg.erroAttempts.detalhe || { reason: "reparo_pendente", message: "pendente" });
+        /* A IDENTIDADE (como o servidor): a mesma `submission_id` com
+         * payload DIFERENTE -> 409 `submission_id_conflitante`; com o
+         * MESMO payload -> 200 idempotente (uma evidencia so). */
+        const digest = JSON.stringify([
+          corpo.session_id, corpo.occurrence_id, corpo.item_id,
+          corpo.response, corpo.action, corpo.stt_proof_id || null,
+          corpo.repair === true,
+        ]);
+        const vista = cfg.submissoes || (cfg.submissoes = {});
+        if (vista[corpo.submission_id] !== undefined
+            && vista[corpo.submission_id] !== digest) {
+          return respostaErro(409, {
+            reason: "submission_id_conflitante",
+            message: "esta submission_id ja foi usada com outro payload",
+          });
+        }
+        vista[corpo.submission_id] = digest;
         return respostaOk({
           evidence_state: "verificada", score: 1.0, unit_id: "A1-U1",
           step_id: "A1-U1-s1", unit_status: "em_andamento",
@@ -3021,7 +3042,11 @@ function textoDoRunner(els) {
   await c.ctx.runnerCarregar();
   assert.ok(!c.els["runner-passo"].classList.contains("oculto"),
     "o runner tem que aparecer com uma sessao de plano ativa");
-  assert.strictEqual(c.els["runner-can-do"].textContent, ITEM_S1.can_do);
+  /* (D1) O item FECHADO (`s1`) mostra o texto NEUTRO: o `can_do` da
+   * UNIDADE carrega a traducao curada da resposta — o runner nao pode
+   * usa-lo (regra 19). */
+  assert.strictEqual(c.els["runner-can-do"].textContent,
+    "Identifique a palavra correspondente.");
   assert.strictEqual(c.els["runner-enunciado"].textContent, ITEM_S1.prompt_pt);
   assert.strictEqual(c.els["runner-unidade"].textContent, "Unidade: A1-U1");
   assert.ok(c.els["runner-resposta"], "o input de resposta tem que existir");
@@ -3125,6 +3150,8 @@ function textoDoRunner(els) {
   assert.ok(domS4.indexOf("friend") < 0, "a traducao das palavras-alvo vazou no `s4`: " + domS4);
   /* No `s4` o runner mostra o enunciado + o `can_do`. */
   assert.strictEqual(cS4.els["runner-enunciado"].textContent, ITEM_S4.prompt_pt);
+  /* O `s4` (PRODUCAO) mostra o `can_do` PROPRIO do item (o servidor o
+   * vetorizou — a producao livre nao tem gabarito). */
   assert.strictEqual(cS4.els["runner-can-do"].textContent, ITEM_S4.can_do);
   /* E NENHUMA das duas acoes do plateau se manifesta no `s4`. */
   assert.ok(cS4.els["runner-acoes"].classList.contains("oculto"),
@@ -3216,6 +3243,143 @@ function textoDoRunner(els) {
   assert.ok(textoResumo.indexOf("A1-U1") >= 0,
     "o resumo tem que mostrar a unidade REAL: " + textoResumo);
   assert.ok(textoResumo.indexOf("Unidade da sessão") >= 0, textoResumo);
+
+  /* ---------- (D2) a identidade e UNICA por tentativa de envio ---------- */
+  /* O turno de VOZ grava a evidencia com a identidade do TURNO; o
+   * envio de TEXTO em seguida tem de usar uma identidade NOVA (senao
+   * o servidor responde 409 `submission_id_conflitante` e a entrega
+   * por texto e PERDIDA). */
+  const cId = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cId.ctx.runnerCarregar();
+  /* O turno de voz (o `client_turn_id` do STT). */
+  const turnoVoz = "turno-VOZ-1";
+  await cId.ctx.runnerEnviarResposta(
+    "hello there", "transcricao", "prova-1", false, turnoVoz
+  );
+  /* O envio de TEXTO (o botao "Enviar resposta"). */
+  cId.els["runner-resposta"].value = "minha resposta escrita diferente";
+  await cId.ctx.runnerEnviarResposta(
+    "minha resposta escrita diferente", "texto", null, false,
+    cId.ctx.runnerIdentidadeDoEnvio("minha resposta escrita diferente", "texto")
+  );
+  const postsId = postsDe(cId, "/api/learning/attempts/v2", "POST");
+  assert.strictEqual(postsId.length, 2, JSON.stringify(postsId));
+  const idVoz = postsId[0].body.submission_id;
+  const idTexto = postsId[1].body.submission_id;
+  assert.strictEqual(idVoz, turnoVoz, JSON.stringify(postsId));
+  assert.ok(idTexto !== idVoz,
+    "o envio de TEXTO reusou a identidade do turno de voz: " + JSON.stringify(postsId));
+  /* E o envio nao foi recusado com 409 (o erro ficaria visivel no
+   * `runner-erro`). */
+  assert.ok(cId.els["runner-erro"].textContent.indexOf("já foi enviada") < 0,
+    "o envio de texto foi recusado: " + cId.els["runner-erro"].textContent);
+
+  /* O RETRY da MESMA mensagem reusa a identidade (o reenvio com o
+   * mesmo payload e idempotente — uma evidencia so). */
+  const cRetry = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cRetry.ctx.runnerCarregar();
+  const idRetry = cRetry.ctx.runnerIdentidadeDoEnvio("a mesma resposta", "texto");
+  const idRetry2 = cRetry.ctx.runnerIdentidadeDoEnvio("a mesma resposta", "texto");
+  assert.strictEqual(idRetry, idRetry2, "o retry da mesma mensagem tem que reusar a identidade");
+  const idOutro = cRetry.ctx.runnerIdentidadeDoEnvio("outra resposta", "texto");
+  assert.ok(idOutro !== idRetry, "uma mensagem DIFERENTE tem que ter uma identidade nova");
+
+  /* ---------- (D3) a conclusao derivada e RENDERIZADA ---------- */
+  const cDer = novoContexto({
+    plano: planoDe(null, ITEM_S1),
+    escada: {
+      unit_id: "A1-U1",
+      can_do: "Cumprimentar pessoas e me apresentar em inglês",
+      status: "em_andamento",
+      motivo: "faltam 2 itens verificados e 1 pratica livre",
+      faltam: ["A1-U1-s1-i2", "A1-U1-s1-i3"],
+      steps: [
+        { step_id: "A1-U1-s1", kind: "verificada", tipo: "reconhecer",
+          prompt_pt: "Reconhecer o significado das palavras da unidade.",
+          can_do: "Cumprimentar pessoas e me apresentar em inglês", estado: "pendente" },
+        { step_id: "A1-U1-s2", kind: "verificada", tipo: "construir",
+          prompt_pt: "Construir frases em inglês com as palavras da unidade.",
+          can_do: "Cumprimentar pessoas e me apresentar em inglês", estado: "em_andamento" },
+        { step_id: "A1-U1-s3", kind: "praticada", tipo: "produzir_apoiado",
+          prompt_pt: "Produzir com apoio: completar a frase modelo.",
+          can_do: "", estado: "nao_verificavel" },
+        { step_id: "A1-U1-s4", kind: "praticada", tipo: "produzir_livre",
+          prompt_pt: "Produzir sem apoio: tarefa livre da unidade.",
+          can_do: "Cumprimentar pessoas e me apresentar em inglês", estado: "nao_verificavel" },
+      ],
+    },
+  });
+  await cDer.ctx.runnerCarregar();
+  assert.ok(!cDer.els["runner-derivado"].classList.contains("oculto"),
+    "o bloco do 'o que falta' tem que aparecer");
+  assert.ok(cDer.els["runner-derivado-status"].textContent.indexOf("em andamento") >= 0,
+    "o status derivado tem que aparecer: " + cDer.els["runner-derivado-status"].textContent);
+  assert.ok(cDer.els["runner-derivado-motivo"].textContent.indexOf(
+    "faltam 2 itens verificados e 1 pratica livre") >= 0,
+    "o motivo do derive tem que aparecer: " + cDer.els["runner-derivado-motivo"].textContent);
+  assert.ok(cDer.els["runner-derivado-passos"].textContent.indexOf("A1-U1-s1") >= 0,
+    "o estado por passo tem que aparecer: " + cDer.els["runner-derivado-passos"].textContent);
+
+  /* ---------- (D4a) o `repair_state` e do SERVIDOR ---------- */
+  /* Um item de PRODUCAO (o `s4`) com `repair_state='pendente'` (o
+   * servidor nao daria isso, mas o CLIENTE nao pode inventar as duas
+   * acoes em item de producao): as duas saidas NAO podem aparecer. */
+  const itemS4Erro = Object.assign({}, ITEM_S4, { repair_state: "pendente" });
+  const cProd = novoContexto({ plano: planoDe(null, itemS4Erro) });
+  await cProd.ctx.runnerCarregar();
+  assert.ok(cProd.els["runner-acoes"].classList.contains("oculto"),
+    "as duas acoes do plateau nao podem aparecer em item de PRODUCAO (o `s4`)");
+  /* E um item FECHADO com `repair_state='nenhum'` NAO tem as acoes. */
+  const cSemErro = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cSemErro.ctx.runnerCarregar();
+  assert.ok(cSemErro.els["runner-acoes"].classList.contains("oculto"),
+    "sem erro pendente nao ha as duas saidas");
+  /* Um item FECHADO com `repair_state='pendente'` TEM as duas saidas. */
+  const cComErro = novoContexto({ plano: planoDe(null, itemErro) });
+  await cComErro.ctx.runnerCarregar();
+  assert.ok(!cComErro.els["runner-acoes"].classList.contains("oculto"),
+    "com o erro pendente as duas saidas tem que aparecer");
+
+  /* ---------- (D4b) o reparo usa uma `submission_id` NOVA ---------- */
+  const cRep = novoContexto({ plano: planoDe(null, itemErro) });
+  await cRep.ctx.runnerCarregar();
+  /* A tentativa COMUM (a que errou). */
+  await cRep.ctx.runnerEnviarResposta(
+    "resposta errada", "texto", null, false, cRep.ctx.runnerIdentidadeDoEnvio(
+      "resposta errada", "texto")
+  );
+  /* O REPARO: a identidade tem que ser NOVA (o `repair` entra no
+   * digest do servidor — reusar a identidade daria 409). */
+  cRep.els["runner-resposta"].value = "resposta certa";
+  await cRep.ctx.runnerTentarDeNovo();
+  const postsRep = postsDe(cRep, "/api/learning/attempts/v2", "POST");
+  assert.strictEqual(postsRep.length, 2, JSON.stringify(postsRep));
+  const idComum = postsRep[0].body.submission_id;
+  const idReparo = postsRep[1].body.submission_id;
+  assert.strictEqual(postsRep[1].body.repair, true, JSON.stringify(postsRep[1].body));
+  assert.ok(idReparo !== idComum,
+    "o reparo tem que usar uma submission_id NOVA: " + JSON.stringify(postsRep));
+
+  /* ---------- (D5) SEM sessao de plano o runner nao se anuncia ---------- */
+  const semSessao = {
+    session_id: null, step_id: null, sessao: null, itens: [], cursor: null,
+    item_ativo: null,
+  };
+  const cSem = novoContexto({ plano: semSessao });
+  await cSem.ctx.runnerCarregar();
+  assert.ok(cSem.els["runner-passo"].classList.contains("oculto"),
+    "sem sessao de plano o runner tem que ficar oculto");
+  const textoSem = cSem.els["runner-enunciado"].textContent;
+  assert.ok(textoSem.indexOf("percorreu todos os itens") < 0,
+    "sem sessao o runner nao pode anunciar 'percorreu todos os itens': " + textoSem);
+  /* Com a sessao ABERTA e o cursor no fim: o runner anuncia o fim. */
+  const cFim = novoContexto({ plano: planoDe(null, null) });
+  await cFim.ctx.runnerCarregar();
+  assert.ok(!cFim.els["runner-passo"].classList.contains("oculto"),
+    "com a sessao aberta o runner tem que aparecer");
+  assert.ok(cFim.els["runner-enunciado"].textContent.indexOf(
+    "percorreu todos os itens") >= 0,
+    "com o cursor no fim o runner anuncia: " + cFim.els["runner-enunciado"].textContent);
 
   console.log("NODE_TODO15_OK");
 })().catch(function (e) {
