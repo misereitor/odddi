@@ -735,3 +735,64 @@ O ESTADO FINAL do branch:
              (o commit final: a evidencia, a nota e o `.omo/issues.md`)
 
 Nenhum outro commit foi reescrito.
+
+
+8) A LISTA FINAL DE COMMITS (os hashes mudaram com os `--amend`)
+---------------------------------------------------------------
+
+O commit final do reparo e o `162906d` (o `31c8c1a` foi reescrito
+pelo `--amend` que corrigiu o revert acidental do `app/learning.py` —
+o `git add` tinha pegado uma versao STALE do indice). A lista FINAL
+do branch:
+
+  7fa3ef5 — feat(api): attempts v2, derive de unidade e vínculo de sessão
+  73e05ce — feat(api): attempts v2, derive de unidade e vínculo de sessão
+  08f08cf — feat(api): attempts v2, derive de unidade e vínculo de sessão
+  162906d — feat(api): attempts v2, derive de unidade e vínculo de sessão
+             (o commit final: o codigo corrigido + a evidencia, a nota
+             e o `.omo/issues.md`)
+
+O DIFF DO REPARO (`5b91be8` -> `162906d`):
+
+$ git diff --stat 5b91be8 162906d
+ .../plano-estudo-real/task-8-plano-estudo-real.txt | 345 ++++++++++++++++
+ .omo/issues.md                                     |  32 ++
+ .omo/notepads/task8.md                             | 167 ++++++++++++
+ app/errors.py                                      | 118 ++++--
+ app/learning.py                                    | 360 +++++++++++-----
+ app/scoring.py                                     |   7 +
+ tests/test_attempts_v2.py                          | 458 ++++++++++++++++++++-
+ 7 files changed, 1342 insertions(+), 145 deletions(-)
+
+E o diff do todo 8 INTEIRO (`da2e7a8` -> `162906d`):
+
+$ git diff --stat da2e7a8 162906d
+ .../plano-estudo-real/task-8-plano-estudo-real.txt | 670 ++++++++++++
+ .omo/issues.md                                     |  53 ++
+ .omo/notepads/task8.md                             | 372 ++++++++++++
+ app/db.py                                          | 195 +-
+ app/errors.py                                      | 118 +-
+ app/learning.py                                    | 1447 ++++++++
+ app/scoring.py                                     | 108 +-
+ app/stt.py                                         |  92 +-
+ app/tutor.py                                       | 135 +-
+ tests/test_attempts_v2.py                          | 2881 +++++++++++++++++++
+ tests/test_stt_api.py                              |    9 +-
+ 11 files changed, 5040 insertions(+), 75 deletions(-)
+
+`app/level.py`: 0 linhas (INTOCADO — exigido pelo verificador).
+`tests/test_redesign3.py` e `tests/test_learning.py`: 0 linhas
+(INALTERADOS).
+
+VERIFICACAO FINAL (no commit final):
+
+$ python3 -m pytest -q
+870 passed in 203.27s (0:03:23)
+
+$ python3 -m pytest -q tests/test_attempts_v2.py
+67 passed
+
+$ git diff da2e7a8 HEAD -- app/level.py | wc -l
+0
+$ git diff da2e7a8 HEAD -- tests/test_redesign3.py tests/test_learning.py | wc -l
+0
