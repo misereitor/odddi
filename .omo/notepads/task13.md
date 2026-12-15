@@ -153,3 +153,156 @@ ANTES de fechar:
 - O run root do agente (`/tmp/opencode/task13-*`) é removido no fim da
   sessão.
 - Nenhum dado real de aluno em log/fixture/evidência.
+
+
+================================================================================
+POLIMENTO POS-VERIFICACAO (D1..D5)
+================================================================================
+
+O verificador independente (commit 3f2e594) CONFIRMOU o todo 13 com nota
+0.86 e apontou 4 defeitos obrigatorios + 1 recomendado. O polimento
+corrige D1, D2, D3, D4 e D5 sem mexer em mais nada.
+
+commits:
+  f8be80d  app/static/app.js, tests/test_frontend.py
+  5202e8b  .omo/evidence/plano-estudo-real/qa_task13.py
+
+
+## D1 — o `detail` LISTA do FastAPI (422) apagava o motivo do erro
+
+`textoDoDetalhe` so tratava `string` e `object` NAO-array. O 422 do
+FastAPI devolve `detail` como LISTA de `{loc, msg, type}` -> o motivo
+virava "" e 42 mensagens da UI ficavam sem motivo ("Não foi possível
+enviar: "). Era uma REGRESSAO da propria implementacao do todo 13.
+
+Correcao (app/static/app.js):
+  - :583 `textoSeguroDoErro` (NOVO) — remove HTML bruto, recusa stack
+    trace, normaliza espacos, limita a 300 caracteres.
+  - :596 `rotuloDoCampo` (NOVO) — o campo do `loc` (["body","grade"] ->
+    "grade").
+  - :614 `textoDoDetalhe` — trata string, `{reason, message}`, `{loc,
+    msg}`, LISTA de `{loc, msg}` (junta os `msg`s com o prefixo do
+    campo) e LISTA de strings. NUNCA "" nem "[object Object]".
+  - :643 `textoDoErroHttp` (NOVO) — ponto unico do motivo; cai em
+    "HTTP <status>" se nao houver nada legivel.
+  - :651 `apiFetch` — usa `textoDoErroHttp` (`erro.status` e `erro.dados`
+    preservados: os outros consumidores nao mudam).
+  - :986 e :1557 (os dois `fetch` crues: TTS e STT) — mesma correcao.
+
+Medido: `erro.message` = "grade: Input should be less than or equal to 5"
+(antes: ""). Testes: test_home_cta_detalhe_lista_vira_motivo_legivel,
+test_home_cta_todas_as_mensagens_da_ui_tem_motivo.
+
+
+## D2 — o estado "sem plano" prometia "Tentar de novo" e entregava 409 cru
+
+O clique no estado "sem plano" chamava `plan/start` com o plano VAZIO ->
+409 `plano_desatualizado` cru na tela.
+
+DECISAO: opcao (b) do briefing — o clique RECARREGA
+`GET /api/learning/plan/today` e NAO chama `plan/start` quando o plano
+esta vazio. O rotulo "Tentar de novo" passa a ser literal (recarregar o
+plano); o "Ver o plano completo" (/plano#plano-hoje) segue como a outra
+acao possivel do estado.
+
+PORQUE (b) e nao (a) "Ver as unidades": o aceite (6) do briefing exige
+que o CTA UNICO "inicie a sessao (POST plan/start) e leve para
+/conversa" — um CTA que so navega quebraria o contrato do fluxo (e o do
+verificador: "1 CTA unico" alimentado pelo `plan/today"). Com (b) o CTA
+continua sendo o CTA (mesmo id, mesmo slot) e o rotulo vira VERDADE:
+"Tentar de novo" = tentar de novo BAIXAR o plano.
+
+Correcao: :3721 `temItensDoPlano` (NOVO); :3917 o clique, no estado
+"sem plano", recarrega o `plan/today` e RETORNA (nenhum `plan/start`,
+nenhum erro cru, nenhuma navegacao).
+
+Medido (node): starts=0, today>=2, erro="", url sem /conversa.
+Teste: test_home_cta_estado_sem_plano_nao_chama_plan_start.
+QA: +4 verificacoes na secao (4).
+
+
+## D3 — o rotulo assentado nunca era o do estado
+
+`atualizarRotuloDoCta` sobrescrevia "Tentar de novo" com "Começar a
+sessão de hoje" (num dia SEM itens) e sobrescrevia o rotulo de erro pelo
+padrao.
+
+Correcao — o rotulo virou funcao do ESTADO (fonte unica):
+  - :3732 `var estadoDoCta` (NOVO): "carregando" | "erro" |
+    "erro-inicio" | "sem-plano" | "plano".
+  - :3736 `rotuloDoCta(estado, sessao)` (NOVO): o rotulo de cada estado.
+  - :3798 `atualizarRotuloDoCta` — so APLICA `rotuloDoCta()`.
+  - `renderPlanoNaHome` (:3769/:3780), `carregarPlanoNaHome`
+    (:3815/:3822) e o catch do clique (:3931) assentam o estado.
+  - O `atualizarRotuloDoCta` final fica DEPOIS do `plan/current` (a
+    sessao aberta muda o rotulo para "Continuar").
+
+Medido: "sem-plano" -> "Tentar de novo"; "plano" -> "Começar a sessão
+de hoje"; "erro" -> "Plano indisponível".
+Testes: test_home_cta_rotulo_coerente_com_o_estado,
+test_home_cta_o_rotulo_assentado_e_o_do_estado.
+QA: +1 verificacao na secao (4).
+
+
+## D4 — a evidencia afirmava 2 coisas que NAO reproduziam
+
+O historico da evidencia e append-only e NAO foi editado. A correcao
+esta na secao apendada da evidencia, com os numeros VERIFICADOS:
+
+  (a) rotulo do CTA no estado "sem plano" = 'Tentar de novo'
+      (o historico afirmava 'Tentar de novo' mas o run real dava
+      'Começar a sessão de hoje' — o bug do D3; agora o run real
+      reproduz o que a evidencia afirma)
+  (b) sessoes_plano = 2 (o historico afirmava 1; o QA roda DOIS alunos
+      — ana.qa@ e ana.qa2@ — e o segundo cria a sessao dele; o "1" do
+      primeiro aluno continua no cenario proprio dele)
+
+REGISTRO: os numeros do historico estavam ERRADOS (transcritos de outra
+execucao).
+
+
+## D5 — faltava cobertura do "unidade_conflitante NAO retenta"
+
+O codigo estava certo, mas nao POR COBERTURA: a mutacao que faz o CTA
+retentar em QUALQUER 409 passava nos 33 checks do QA e nos 10 testes.
+
+Correcao (tests/test_frontend.py) — 3 testes que DISCRIMINAM o `reason`:
+  - test_home_cta_409_plano_desatualizado_retenta_uma_vez
+      409 plano_desatualizado -> 2 `plan/start` + today recarregado
+                                 (today=2) + 1 sessao (session_id=91)
+  - test_home_cta_409_unidade_conflitante_nao_retenta
+      409 unidade_conflitante  -> 1 `plan/start` + today NAO recarregado
+                                 (today=1) + erro 409 com o motivo
+  - test_home_cta_retentativa_so_no_motivo_certa
+      409 outro_motivo         -> 1 `plan/start` + today NAO recarregado
+
+Correcao (o QA) — 2 cenarios novos em qa_task13.py:
+  - (6c-d) 409 unidade_conflitante -> 4 verificacoes (1 start, today NAO
+    recarregado, o motivo no erro, sem navegacao).
+  - (4) SEM PLANO -> +5 verificacoes (D2/D3).
+
+CONTROLES NEGATIVOS (as mutacoes agora MORDEM):
+  retenta em QUALQUER 409              | 2 testes FAILED | 2 falhas no QA
+  `detail` lista sem Array.isArray     | 2 testes FAILED | -
+  clique chama plan/start c/ plano vazio| 1 teste FAILED  | 2 falhas no QA
+  `atualizarRotuloDoCta` escreve o padrao| 1 teste FAILED | -
+  (antes do polimento: 0 falhas em TODAS)
+
+
+## Pendencias NAO implementadas (D6, D7, D8 — dos todos 14/19)
+
+  D6 — a contagem de "palavras vencidas" da home usa uma FONTE diferente
+       do plano (`/api/progress` -> `vocab_due` vs as
+       `review_opportunities` curadas do plano): podem divergir na mesma
+       tela. Proposta: derivar do proprio `plan/today` ou rotular como
+       "na fila de revisao".
+  D7 — o titulo do CTA anuncia a meta do ALVO (`meta_dia_min` = 15) e nao
+       a meta EFETIVA (`total_min` = 5 no caso medido). Proposta: preferir
+       `meta_efetiva`/`total_min`. NAO IMPLEMENTADO (o briefing diz
+       "Sessão de hoje · ~15 min"; a correcao de 1 linha fica para o
+       dono do todo 14/19 decidir).
+  D8 — `erro.dados` carrega o corpo inteiro em TODO erro (higiene, nao
+       defeito funcional).
+
+Verificacao final: `node --check` exit=0; `pytest -q tests/test_frontend.py`
+43 passed; `pytest -q` 820 passed; QA 42/42 (exit 0).
