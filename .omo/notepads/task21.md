@@ -2,7 +2,7 @@
 
 ## Desfecho
 
-HASH UNICO DO DESFECHO: 1a7a8c2230c68922d5568a1828771b0097f1d540
+HASH UNICO DO DESFECHO: a5f414878e8677cea475cc0364a2a0015c70419d
 
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
 `1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)`**

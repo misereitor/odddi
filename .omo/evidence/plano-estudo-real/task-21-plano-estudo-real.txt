@@ -693,7 +693,7 @@ continua valida e completa.
 14. RODADA DE REPARO (D1..D6) — APPEND
 ================================================================================
 
-HASH UNICO DO DESFECHO: 1a7a8c2230c68922d5568a1828771b0097f1d540
+HASH UNICO DO DESFECHO: a5f414878e8677cea475cc0364a2a0015c70419d
 
 O verificador (`ses_d84be287cffeYyawqn1VYGl9ge`) CONFIRMOU que o desfecho
 SKIPPED e honesto e correto. O que faltava eran as lacunas de cobertura do
@@ -701,15 +701,28 @@ SCRIPT (D1..D5) e a completude do roteiro (D6). O desfecho CONTINUA
 SKIPPED, com o MESMO motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)
+  `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
 
 FUNDO DA D1 (tres hashes para o mesmo desfecho): o hash do motivo e agora
-calculado em TEMPO DE EXECUCAO pelo proprio script
-(`git rev-parse HEAD` no momento do run — a unica fonte), e o script tem um
-modo `--check-consistency` que VERIFICA, de forma executavel, que o hash
-autoritativo da evidencia e da nota e o mesmo em todos os motivos de
-SKIPPED. Os hashes das rodadas anteriores (5d734e2, d51ce95, 7a18117,
-5859006, ba6e557, 98dadc3) aparecem marcados como SUPERSEDED.
+calculado em TEMPO DE EXECUCAO pelo proprio script — a UNICA fonte. O
+script resolve o COMMIT DO CODIGO (o commit que contem `compose.smoke.yaml`
++ `scripts/smoke_e2e.sh`) com
+`git log -1 --format=%H -- compose.smoke.yaml scripts/smoke_e2e.sh`.
+Esse hash e ESTAVEL: commits posteriores que so tocam `.omo/` (a evidencia,
+a nota) NAO o mudam — e isso elimina o regresso infinito "a evidencia cita
+o hash, mas o commit da evidencia muda o hash".
+
+O modo `--check-consistency` VERIFICA, de forma executavel, que:
+  - o hash autoritativo da evidencia e da nota (linha
+    `HASH UNICO DO DESFECHO: <sha>`) e IGUAL ao commit do codigo do smoke
+    no run;
+  - todo motivo de SKIPPED vigente cita esse hash (os hashes das rodadas
+    anteriores — 5d734e2, d51ce95, 7a18117, 5859006, ba6e557, 98dadc3,
+    1a7a8c2, 8ba8b12 — aparecem marcados como SUPERSEDED).
+
+O `git rev-parse HEAD` tambem e impresso no preflight, para o registro
+completo (e ele muda a cada commit de evidencia — por isso o motivo usa o
+commit do CODIGO).
 
 --------------------------------------------------------------------------------
 D1 — hash unico do desfecho (FECHADO)
@@ -955,7 +968,7 @@ CONTROLE c15-volume-voz-nome-efetivo: MORDE (exit=1, esperado 1)
 CONTROLE c16-positivo-sem-mutacao: MORDE (exit=10, esperado 10)
     | arvore versionada (HEAD) vs disco: <identicos>
     | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
-    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `b72c520ad0ae30d037201781f130c6b0973fa83b`; esta onda não tem gate de build)   [SUPERSEDED — capturado antes deste commit; ver secao 15]
+    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
 ===== FIM DOS CONTROLES =====
 CONTROLES QUE MORDERAM = 16
 CONTROLES QUE NAO MORDERAM = 0
@@ -965,9 +978,9 @@ SAIDA DO PREFLIGHT (rodada de reparo)
 --------------------------------------------------------------------------------
 
 === PREFLIGHT [compose.smoke.yaml] ===
-df -B1 --output=avail / = 42804727808 bytes
+df -B1 --output=avail / = 43010994176 bytes
 gate: bytes_livres >= 25 * 1024**3 = 26843545600
-OK gate de disco: 42804727808 >= 26843545600
+OK gate de disco: 43010994176 >= 26843545600
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 arvore versionada (HEAD) vs disco: <identicos>
 OK arvore versionada limpa (conteudo commitado == conteudo em disco)
@@ -1088,7 +1101,8 @@ OK todos os asserts do config resolvido passaram
 ollama: sha256:f20f6fefe882b1a162f5a0fb1db92d0709b21fa7ba82efbf86405dcb7d6d1c1b 2026-08-28T20:08:42.541436857Z
 [smoke] inspecionando a imagem da app: ingles-ia-local-app:latest
 app: sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
-git rev-parse HEAD = b72c520ad0ae30d037201781f130c6b0973fa83b
+git rev-parse HEAD = a5f414878e8677cea475cc0364a2a0015c70419d
+commit do CODIGO do smoke (compose.smoke.yaml + scripts/smoke_e2e.sh) = a5f414878e8677cea475cc0364a2a0015c70419d
 git diff --stat HEAD -- compose.smoke.yaml scripts/smoke_e2e.sh = '<vazio: checkout limpo>'
 app: Created/Id/Size = sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
 source efetivo do mount do 'llm' = /usr/share/ollama/.ollama/models
@@ -1102,7 +1116,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `b72c520ad0ae30d037201781f130c6b0973fa83b`; esta onda não tem gate de build)   [SUPERSEDED — capturado antes deste commit; ver secao 15]
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
 EXIT=10
 
 --------------------------------------------------------------------------------
@@ -1114,59 +1128,80 @@ DIVERGENCIA: nenhuma rede internal: true no config do smoke (bridge comum tem EG
 DIVERGENCIA: servico 'app' em rede NAO-interna 'smoke' (egress)
 DIVERGENCIA: servico 'llm' em rede NAO-interna 'smoke' (egress)
 DIVERGENCIA: app e llm nao compartilham uma rede internal: true ({'smoke'} / {'smoke'})
-CONTRA-TESTE 'bridge' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'bridge' foi RECUSADA
+CONTRA-VARIANTE 'bridge' exit=1
 RESULTADO 'bridge': RECUSADA (exit=1)
 ### CONTRA-VARIANTE llm-externo
 DIVERGENCIA: env LLM_BASE_URL = 'https://api.openai.com' (esperado 'http://llm:11434')
-CONTRA-TESTE 'llm-externo' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'llm-externo' foi RECUSADA
+CONTRA-VARIANTE 'llm-externo' exit=1
 RESULTADO 'llm-externo': RECUSADA (exit=1)
 ### CONTRA-VARIANTE tts-ligado
 DIVERGENCIA: env TTS_ENABLED = '1' (esperado '0')
-CONTRA-TESTE 'tts-ligado' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'tts-ligado' foi RECUSADA
+CONTRA-VARIANTE 'tts-ligado' exit=1
 RESULTADO 'tts-ligado': RECUSADA (exit=1)
 ### CONTRA-VARIANTE porta-proibida
 DIVERGENCIA: porta publicada = 3000 (porta PROIBIDA)
-CONTRA-TESTE 'porta-proibida' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'porta-proibida' foi RECUSADA
+CONTRA-VARIANTE 'porta-proibida' exit=1
 RESULTADO 'porta-proibida': RECUSADA (exit=1)
 ### CONTRA-VARIANTE imagem-ausente
-CONTRA-TESTE 'imagem-ausente' exit=10
+[smoke] OK: a variante quebrada 'imagem-ausente' foi RECUSADA
+CONTRA-VARIANTE 'imagem-ausente' exit=10
 RESULTADO 'imagem-ausente': RECUSADA (exit=10)
 ### CONTRA-VARIANTE arvore-suja
-CONTRA-TESTE 'arvore-suja' exit=10
+[smoke] OK: a variante quebrada 'arvore-suja' foi RECUSADA
+CONTRA-VARIANTE 'arvore-suja' exit=10
 RESULTADO 'arvore-suja': RECUSADA (exit=10)
 ### CONTRA-VARIANTE imagem-llm-flutuante
 DIVERGENCIA: services.llm.image = 'ollama/ollama:latest' (esperado a pinada 'ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2' - sem tag flutuante)
 DIVERGENCIA: services.llm.image usa tag flutuante ':latest' (exige digest pinado)
 DIVERGENCIA: services.llm.image nao e pinada por digest: 'ollama/ollama:latest'
-CONTRA-TESTE 'imagem-llm-flutuante' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'imagem-llm-flutuante' foi RECUSADA
+CONTRA-VARIANTE 'imagem-llm-flutuante' exit=1
 RESULTADO 'imagem-llm-flutuante': RECUSADA (exit=1)
 ### CONTRA-VARIANTE voz-no-app
 DIVERGENCIA: volume do projeto padrao presente no config (top-level): modelos_voz (name=smoke-estudo-20261215t200000_modelos_voz)
 DIVERGENCIA: servico 'app' monta o volume PADRAO 'modelos_voz' (target=/models/voice) - o smoke nao pode tocar o dado do projeto padrao
 DIVERGENCIA: servico 'app' tem mount de VOZ (modelos_voz:/models/voice) - o smoke e de TEXTO
 DIVERGENCIA: servico 'app' tem mount inesperado em /models/voice
-CONTRA-TESTE 'voz-no-app' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'voz-no-app' foi RECUSADA
+CONTRA-VARIANTE 'voz-no-app' exit=1
 RESULTADO 'voz-no-app': RECUSADA (exit=1)
 ### CONTRA-VARIANTE volume-padrao
 DIVERGENCIA: volume do projeto padrao presente no config (top-level): dados_db (name=smoke-estudo-20261215t200000_dados_db)
 DIVERGENCIA: volume do banco do smoke ausente (dados_db_smoke)
 DIVERGENCIA: servico 'app' monta o volume PADRAO 'dados_db' (target=/data/db) - o smoke nao pode tocar o dado do projeto padrao
-CONTRA-TESTE 'volume-padrao' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'volume-padrao' foi RECUSADA
+CONTRA-VARIANTE 'volume-padrao' exit=1
 RESULTADO 'volume-padrao': RECUSADA (exit=1)
 ### CONTRA-VARIANTE pull-always
 DIVERGENCIA: pull_policy do servico 'app' = 'always' (esperado 'never')
 DIVERGENCIA: pull_policy do servico 'llm' = 'always' (esperado 'never')
-CONTRA-TESTE 'pull-always' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'pull-always' foi RECUSADA
+CONTRA-VARIANTE 'pull-always' exit=1
 RESULTADO 'pull-always': RECUSADA (exit=1)
 ### CONTRA-VARIANTE db-padrao
 DIVERGENCIA: DB_PATH contem 'app.db': '/data/db/app.db'
-CONTRA-TESTE 'db-padrao' exit=1
+[smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+[smoke] OK: a variante quebrada 'db-padrao' foi RECUSADA
+CONTRA-VARIANTE 'db-padrao' exit=1
 RESULTADO 'db-padrao': RECUSADA (exit=1)
 CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
   total     = 11
   recusadas = 11
   aceitas   = 0  (tem de ser 0)
 [smoke] OK: todas as 11 contra-variantes foram RECUSADAS
+EXIT=0
 
 --------------------------------------------------------------------------------
 GATE DE DISCO
@@ -1232,7 +1267,7 @@ ollama/ollama	0.33.2	sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e6
 15. VERDICTO DA RODADA DE REPARO (D1..D6)
 ================================================================================
 
-HASH UNICO DO DESFECHO: 1a7a8c2230c68922d5568a1828771b0097f1d540
+HASH UNICO DO DESFECHO: a5f414878e8677cea475cc0364a2a0015c70419d
 
 | Defeito | Situacao | Prova |
 |---|---|---|
@@ -1250,7 +1285,7 @@ CONTROLES NEGATIVOS PROPRIOS: **16 controles, 16 mordem, 0 nao mordem**
 O DESFECHO **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)
+  `a5f414878e8677cea475cc0364a2a0015c70419d`; esta onda não tem gate de build)
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`.
