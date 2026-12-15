@@ -776,6 +776,11 @@ async function initLogin() {
 
 var currentSessionId = null;
 var transcriptState = { transcript: "", confidence: null, needs_confirmation: false, confirmed: false };
+/* (todo 15 (7c)) A IDENTIDADE do turno de transcricao: o
+ * `client_turn_id` (que vira `submission_id`) e o `stt_proof_id` que o
+ * `/api/stt` devolveu. A prova NUNCA e persistida no rascunho (um
+ * rascunho antigo com prova seria 422 na submissao). */
+var transcricaoTurnoId = null;
 var mediaRecorder = null;
 var mediaStream = null;
 var recordedChunks = [];
@@ -1415,7 +1420,11 @@ function renderTranscriptState() {
     } else {
       selo.classList.remove("oculto");
       selo.classList.toggle("baixa", precisa);
-      selo.textContent = "Confiança: " + pct + "%";
+      /* (todo 15 (7)) A transcricao de BAIXA confianca e marcada como
+       * "não verificada": a evidencia resultante e `desconhecida`
+       * (regra 16 (P6) — nunca 422, nunca um 422 no cliente). */
+      selo.textContent = "Confiança: " + pct + "%"
+        + (precisa ? " — não verificada" : "");
     }
   }
   var aviso = $("transcript-aviso-confirmacao");
@@ -1430,6 +1439,8 @@ function renderTranscriptState() {
 
 function limparTranscricao() {
   transcriptState = { transcript: "", confidence: null, needs_confirmation: false, confirmed: false };
+  transcricaoTurnoId = null;
+  runnerProvaId = null;
   salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_TRANSCRICAO_CHAVE, "");
   var caixa = $("transcript-box");
   if (caixa) caixa.value = "";
@@ -1518,8 +1529,8 @@ function mensagemSemMicrofone() {
     + "127.0.0.1:3100 ou escreva no campo de texto.";
 }
 
-async function transcreverGravacao(blob) {
-  return transcreverBlob(blob, recordingMime);
+async function transcreverGravacao(blob, extras) {
+  return transcreverBlob(blob, recordingMime, null, extras);
 }
 
 /* (todo 15 (7c)) O `POST /api/stt` carrega o `client_turn_id` e o
@@ -1584,8 +1595,16 @@ async function aoPararGravacao() {
   }, 500);
   try {
     var blob = new Blob(partes, { type: mime || "audio/webm" });
-    var dados = await transcreverGravacao(blob);
+    /* (todo 15 (7c)) A IDENTIDADE do turno: o `client_turn_id` (que
+     * vira `submission_id`) e o `session_id` da sessao de PLANO vaem
+     * no `/api/stt` — sem eles a prova nasceria sem dono e a submissao
+     * seria 422 (a voz quebraria em vez de degradar). */
+    var turnoId = novoClientTurnId();
+    var sessaoPlano = runnerSessaoId;
+    var dados = await transcreverGravacao(blob, { client_turn_id: turnoId, session_id: sessaoPlano });
     clearInterval(procTimer);
+    transcricaoTurnoId = turnoId;
+    runnerProvaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;
     transcriptState = {
       transcript: dados.transcript || "",
       confidence: dados.confidence !== undefined ? dados.confidence : null,
@@ -1717,6 +1736,8 @@ var voz = {
   turnLock: false, processandoChat: false, controller: null,
   thinkingTimer: null, naoOuviTimer: null,
   pendingRetry: null, ultimoTurnId: null, renderizados: {},
+  /* (todo 15 (7c)) A prova do STT do turno de voz. */
+  provaId: null,
 };
 
 function vozContinuaAtiva() { return voz.active === true; }
@@ -1983,7 +2004,15 @@ async function processarFalaVoz(blob, mime, turnIdExistente) {
   definirEstadoVoz("vozEntendendo", "Entendendo sua fala…");
   var dados = null;
   try {
-    dados = await transcreverBlob(blob, mime, "auto");
+    /* (todo 15 (7c)) A IDENTIDADE do turno no `/api/stt`: o
+     * `client_turn_id` (que vira `submission_id`) e o `session_id` da
+     * sessao de PLANO — sem eles a prova nasceria sem dono e a
+     * submissao seria 422 (a voz quebraria em vez de degradar para
+     * `desconhecida`). */
+    dados = await transcreverBlob(blob, mime, "auto", {
+      client_turn_id: turnId,
+      session_id: runnerSessaoId,
+    });
   } catch (e) {
     voz.turnLock = false;
     if (voz.active && !voz.paused) {
@@ -2006,6 +2035,8 @@ async function processarFalaVoz(blob, mime, turnIdExistente) {
   mostrarTranscricaoAtual(transcricao);
   adicionarCompactoVoz("Você", transcricao);
   voz.pendingRetry = { kind: "chat", transcript: transcricao, turnId: turnId };
+  /* A PROVA do STT deste turno (a mesma que vai na submissao). */
+  voz.provaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;
   await enviarFalaAoChat(transcricao, turnId);
 }
 
@@ -2017,6 +2048,32 @@ async function enviarFalaAoChat(transcricao, turnId) {
   voz.suspended = true;
   mostrarErroVoz("");
   definirEstadoVoz("vozPensando", "Mia está pensando…");
+  /* (todo 15 (7c)) Com uma sessao de PLANO ABERTA, a fala e a
+   * RESPOSTA DO PASSO: o `attempts/v2` leva o `submission_id` (= o
+   * `client_turn_id` do turno), o `session_id` e o `stt_proof_id` no
+   * MESMO request, com `action='transcricao'`. */
+  if (runnerSessaoId && runnerEstado && runnerEstado.item_ativo) {
+    try {
+      var dadosPasso = await runnerEnviarResposta(
+        transcricao, "transcricao", voz.provaId || null, false, turnId
+      );
+      voz.pendingRetry = null;
+      if (dadosPasso) {
+        adicionarCompactoVoz("Mia", runnerFeedbackDoPasso());
+      }
+    } catch (e) {
+      /* O erro ja foi mostrado em pt-BR pelo runner. */
+    } finally {
+      voz.processandoChat = false;
+      voz.turnLock = false;
+      voz.suspended = false;
+      if (voz.active && !voz.paused) {
+        definirEstadoVoz("vozPodeFalar", "Pode falar.");
+      }
+      sincronizarBotoesVoz();
+    }
+    return;
+  }
   var inicio = Date.now();
   if (voz.thinkingTimer) clearInterval(voz.thinkingTimer);
   voz.thinkingTimer = setInterval(function () {
@@ -2597,6 +2654,28 @@ function renderizarResumo(dados) {
       ? "Vocabulário da conversa: " + vocab.join(", ")
       : "Nenhuma palavra nova registrada."
   ));
+  /* (todo 15 (f)) A UNIDADE REAL do resumo: o `session_summary` do
+   * backend devolve `unit_id: None` (a sessao de CHAT nao guarda
+   * unidade) — o cliente usa a unidade REAL do plano (o
+   * `plan/current` -> `sessao.unit_id` / o `unit_id` do item ativo) e
+   * NUNCA inventa uma. */
+  var unidadeResumo = dados.unit_id || runnerUnidadeId || contextoUnidadeId;
+  conteudo.appendChild(elemento(
+    "p", null,
+    unidadeResumo
+      ? ("Unidade da sessão: " + unidadeResumo)
+      : "Unidade da sessão: esta conversa não está vinculada a uma unidade."
+  ));
+  /* O que falta (o derive do servidor): o status da unidade e o
+   * motivo do estado (o `motivo` vem do servidor, nunca recalculado). */
+  if (runnerEstado && runnerEstado.sessao) {
+    var sessaoResumo = runnerEstado.sessao;
+    conteudo.appendChild(elemento(
+      "p", null,
+      "Sessão de plano: " + (sessaoResumo.status || "—")
+        + (sessaoResumo.step_id ? (" · passo " + sessaoResumo.step_id) : "")
+    ));
+  }
 }
 
 async function encerrarConversa() {
@@ -2624,6 +2703,8 @@ function resetarTelaNovaConversa() {
   if (lista) lista.textContent = "";
   limparTranscricao();
   mostrarOculto("resumo-sessao", true);
+  /* (todo 15) O runner do plano NAO e uma conversa livre: a sessao de
+   * PLANO continua a mesma (o `plan/current` e a fonte da verdade). */
   var fb = $("resumo-feedback");
   if (fb) fb.textContent = "";
   expandirPreChat();
@@ -2700,6 +2781,13 @@ async function initChat() {
   if (btnEncerrar) btnEncerrar.addEventListener("click", encerrarConversa);
   var btnNovaResumo = $("btn-nova-conversa-resumo");
   if (btnNovaResumo) btnNovaResumo.addEventListener("click", resetarTelaNovaConversa);
+
+  /* (todo 15) O RUNNER DE PASSO: o passo ativo do plano e o ciclo de
+   * vida da sessao (o `plan/current`, o `plan/skip` e o `plan/finish`).
+   * O runner so aparece quando ha uma sessao de PLANO aberta. */
+  initRunner();
+  await runnerPopularUnidades();
+  await runnerCarregar();
 
   /* Autoplay: um estado so, lido do que o aluno escolheu (R1 #8). */
   atualizarTextoAutoplay(lerAutoplayEm(armazenamentoLocal()));
@@ -2841,6 +2929,22 @@ async function initChat() {
   if (btnEnviarTranscricao) {
     btnEnviarTranscricao.addEventListener("click", async function () {
       if (!canSendTranscript(transcriptState)) return;
+      /* (todo 15 (7c)) Com uma sessao de PLANO ABERTA, a transcricao
+       * editavel e a RESPOSTA DO PASSO: ela leva a MESMA identidade do
+       * turno (`submission_id` = `client_turn_id`), o `session_id` e o
+       * `stt_proof_id` — no MESMO request (regra 16). */
+      if (runnerSessaoId && runnerEstado && runnerEstado.item_ativo) {
+        var identidade = transcricaoTurnoId || runnerNovoTurnoId();
+        var dados = await runnerEnviarResposta(
+          textoDoEstado(transcriptState), "transcricao", runnerProvaId, false, identidade
+        );
+        if (dados) {
+          limparTranscricao();
+          var campo = $("runner-resposta");
+          if (campo) campo.value = "";
+        }
+        return;
+      }
       await tentarEnviarMensagem(textoDoEstado(transcriptState), "voice", "voice");
     });
   }
@@ -3592,7 +3696,7 @@ function runnerLimpar() {
     "runner-modelo-banco", "runner-modelo-dica", "runner-srs-palavra",
     "runner-srs-aviso", "runner-erro", "runner-feedback",
     "runner-aviso-unidade", "runner-unidade", "runner-tipo",
-    "runner-estado", "runner-sessao-status",
+    "runner-estado", "runner-sessao-status", "runner-degrau",
   ];
   for (var i = 0; i < ids.length; i++) {
     var el = $(ids[i]);
@@ -3703,6 +3807,13 @@ function runnerDesenharItem(item, escada) {
   } else {
     var estado2 = $("runner-estado");
     if (estado2) estado2.textContent = "Passo ativo";
+  }
+  /* O DEGRAU exibido e o do SERVIDOR (`rung` do `plan/current`) —
+   * nunca o `correction.rung_achieved` do LLM (o ladder e do todo 16). */
+  var degrau = $("runner-degrau");
+  if (degrau) {
+    var rung = item.rung !== undefined && item.rung !== null ? Number(item.rung) : 0;
+    degrau.textContent = "Degrau do reparo: " + (Number.isFinite(rung) ? rung : 0);
   }
   var btnEnviar = $("btn-enviar-passo");
   if (btnEnviar) btnEnviar.disabled = false;
@@ -3816,8 +3927,14 @@ function runnerPayloadDeSrs(resposta) {
   };
 }
 
-/* Envia a resposta do passo ATUAL. */
-async function runnerEnviarResposta(resposta, acao, provaId, repair) {
+/* Envia a resposta do passo ATUAL.
+ *
+ * `submissionId`: a identidade do turno. O REENVIO com a MESMA
+ * identidade e o MESMO payload e idempotente (o servidor devolve a
+ * tentativa existente — uma evidencia so); com payload DIFERENTE e
+ * 409 `submission_id_conflitante`. Sem `submissionId` o runner gera
+ * um novo (`client_turn_id`). */
+async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionId) {
   var limpo = String(resposta || "").trim();
   if (!limpo) {
     mostrarErro("runner-erro", "Escreva a sua resposta antes de enviar.");
@@ -3833,8 +3950,8 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair) {
   mostrarErro("runner-erro", "");
   var feedback = $("runner-feedback");
   if (feedback) feedback.textContent = "";
-  var submissionId = runnerNovoTurnoId();
-  runnerUltimoTurnoId = submissionId;
+  var identidade = submissionId || runnerNovoTurnoId();
+  runnerUltimoTurnoId = identidade;
   try {
     if (runnerPassoDoItem(item) === "srs") {
       /* O BRANCH PROPRIO DO SRS: `vocab/{id}/review` (o
@@ -3853,7 +3970,7 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair) {
       await runnerEncerrarSeChegouAoFim();
       return dadosSrs;
     }
-    var corpo = runnerPayloadDeItem(limpo, submissionId, acao || "texto", provaId, repair);
+    var corpo = runnerPayloadDeItem(limpo, identidade, acao || "texto", provaId, repair);
     var dados = await apiJson("/api/learning/attempts/v2", "POST", corpo);
     runnerMostrarResultado(dados);
     await runnerCarregar();
@@ -3867,6 +3984,11 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair) {
       mostrarErro(
         "runner-erro",
         "Esta resposta ainda está com o reparo pendente: use “Tentar de novo” ou “Seguir sem corrigir”."
+      );
+    } else if (motivo === "submission_id_conflitante") {
+      mostrarErro(
+        "runner-erro",
+        "Esta resposta já foi enviada com outro conteúdo: responda de novo para gravar uma nova tentativa."
       );
     } else if (status === 409) {
       mostrarErro("runner-erro", "Não foi possível enviar: " + e.message);
@@ -3904,14 +4026,30 @@ function runnerMostrarResultado(dados) {
   feedback.textContent = partes.join(" ");
 }
 
+/* O feedback do runner (o texto que o painel mostra) — usado pela
+ * voz continua para o resumo compacto. */
+function runnerFeedbackDoPasso() {
+  var el = $("runner-feedback");
+  if (el && el.textContent) return el.textContent;
+  return "Resposta enviada.";
+}
+
+/* (todo 15 (7c)) O `stt_proof_id` do turno de voz (a prova que o
+ * `/api/stt` devolveu e que vai na submissao). */
+function runnerGuardarProva(provaId) {
+  runnerProvaId = provaId ? String(provaId) : null;
+  return runnerProvaId;
+}
+
 /* "Tentar de novo": o reparo (repair: true) com uma `submission_id`
- * NOVA (a identidade do reparo e diferente da tentativa comum). */
+ * NOVA (a identidade do reparo e diferente da tentativa comum — o
+ * `repair` faz parte do digest do servidor). */
 async function runnerTentarDeNovo() {
   var item = (runnerEstado && runnerEstado.item_ativo) || null;
   if (!item) return;
   var campo = $("runner-resposta");
   var resposta = campo ? campo.value : "";
-  await runnerEnviarResposta(resposta, "texto", null, true);
+  await runnerEnviarResposta(resposta, "texto", null, true, runnerNovoTurnoId());
 }
 
 /* "Seguir sem corrigir" / "Continuar": o `plan/skip` avanca o cursor
@@ -4087,6 +4225,75 @@ async function runnerEncerrarETrocar() {
     return ok;
   } finally {
     if (btn) btn.disabled = false;
+  }
+}
+
+/* Liga os controles do runner (o botao de envio, as duas saidas do
+ * erro, o "Encerrar sessao" e a troca de unidade). */
+function initRunner() {
+  if (!$("runner-passo")) return;
+  var btnEnviar = $("btn-enviar-passo");
+  if (btnEnviar) {
+    btnEnviar.addEventListener("click", async function () {
+      var campo = $("runner-resposta");
+      var resposta = campo ? campo.value : "";
+      /* O `client_turn_id` do turno: o MESMO texto reenviado com a
+       * MESMA identidade e idempotente (uma evidencia so). */
+      var identidade = runnerUltimoTurnoId || runnerNovoTurnoId();
+      var dados = await runnerEnviarResposta(resposta, "texto", null, false, identidade);
+      if (dados) {
+        runnerUltimoTurnoId = null;
+        var campo2 = $("runner-resposta");
+        if (campo2) campo2.value = "";
+      }
+    });
+  }
+  var btnTentar = $("btn-tentar-de-novo");
+  if (btnTentar) btnTentar.addEventListener("click", runnerTentarDeNovo);
+  var btnSeguir = $("btn-seguir-sem-corrigir");
+  if (btnSeguir) btnSeguir.addEventListener("click", runnerSeguirSemCorrigir);
+  var btnEncerrar = $("btn-encerrar-sessao");
+  if (btnEncerrar) btnEncerrar.addEventListener("click", runnerEncerrarSessao);
+  var btnTrocar = $("btn-trocar-unidade");
+  if (btnTrocar) btnTrocar.addEventListener("click", runnerEncerrarETrocar);
+  var seletor = $("runner-unidade-select");
+  if (seletor) {
+    seletor.addEventListener("change", async function () {
+      await runnerTrocarUnidade(seletor.value);
+    });
+  }
+  var entrada = $("runner-resposta");
+  if (entrada) {
+    entrada.addEventListener("keydown", async function (ev) {
+      if (ev.key === "Enter" && !ev.shiftKey) {
+        ev.preventDefault();
+        var btn = $("btn-enviar-passo");
+        if (btn) btn.click();
+      }
+    });
+  }
+}
+
+/* O seletor de unidades do runner (as 34 unidades do servidor). */
+async function runnerPopularUnidades() {
+  var seletor = $("runner-unidade-select");
+  if (!seletor) return;
+  try {
+    var dados = await apiFetch("/api/learning/units");
+    var unidades = (dados && dados.units) || [];
+    seletor.textContent = "";
+    var vazia = document.createElement("option");
+    vazia.value = "";
+    vazia.textContent = "Escolha uma unidade";
+    seletor.appendChild(vazia);
+    unidades.forEach(function (u) {
+      var opt = document.createElement("option");
+      opt.value = String(u.id || "");
+      opt.textContent = String(u.id || "") + " — " + String(u.can_do || "");
+      seletor.appendChild(opt);
+    });
+  } catch (e) {
+    /* Sem a lista de unidades: o runner segue com o passo ativo. */
   }
 }
 
