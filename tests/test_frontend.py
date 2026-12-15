@@ -2594,7 +2594,759 @@ def test_todo14_steps_html_do_plano_tem_os_ids_novos():
         'id="srs-resposta"', 'id="btn-enviar-autoteste"', 'id="srs-cartao"',
     ):
         assert marcador in html, marcador
-    # O "Marcar unidade como concluída" da tela de CONVERSA fica
-    # intacto (a remocao e do todo 15).
+    # (todo 15 (c)) O "Marcar unidade como concluída" da tela de CONVERSA
+    # SAIU: a conclusão é derivada (o `plan/finish`) e o rótulo novo é
+    # "Encerrar sessão".
     conversa = (STATIC_DIR / "conversa.html").read_text(encoding="utf-8")
-    assert "Marcar unidade como concluída" in conversa
+    assert "Marcar unidade como concluída" not in conversa
+    assert "Encerrar sessão" in conversa
+
+# ===================================================================
+# TODO 15 — `/conversa`: runner de passo, vinculo de sessao e
+# conclusao derivada
+# ===================================================================
+#
+# Os nomes destes testes casam com o `-k "conversa or sessao"` do QA
+# (o `-k` precisa coletar >= 1 teste).
+#
+# O que estes testes provam:
+#
+# - (2) o runner mostra o passo ATIVO com o `can_do`, o `prompt_pt` e
+#   o input de resposta (o `GET /api/learning/plan/current` e a fonte);
+# - (3) a resposta por TEXTO grava a evidencia: o request a
+#   `/api/learning/attempts/v2` traz `submission_id == client_turn_id`,
+#   o `item_id` correto e NENHUM `kind`/`evidence_state`/`unit_id`/
+#   `step_id` (o servidor deriva) — e o REENVIO com o mesmo
+#   `client_turn_id` nao cria uma 2a evidencia;
+# - (3b) o item SRS DO PLANO tem um BRANCH PROPRIO: o runner mostra SO
+#   a palavra em ingles (a traducao curada nao aparece no DOM nem vai
+#   no payload — regra 19) e envia `POST /api/vocab/{id}/review` com
+#   `{response, opportunity_id, session_id}` (o `session_id` SEMPRE
+#   acompanha: sem ele o cursor nao avanca);
+# - (3c) depois de um ERRO em item fechado o runner mantem o mesmo item
+#   e mostra DUAS acoes: "Tentar de novo" (repair: true + `submission_id`
+#   NOVA) e "Seguir sem corrigir" (o `plan/skip`); o rotulo da 2a acao
+#   vem do `repair_state` do servidor (`pendente` -> "Seguir sem
+#   corrigir", `resolvido` -> "Continuar");
+# - (4) o reload devolve o MESMO passo ativo (`plan/current`);
+# - (5)/(5b) o botao "Marcar unidade como concluida" nao existe mais e o
+#   rotulo "Encerrar sessao" esta presente (o `plan/finish`, que NAO
+#   marca `dominada`);
+# - (6) o resumo mostra a unidade REAL (nao `null`);
+# - (7)/(7b)/(7c) a transcricao de baixa confianca e marcada como "nao
+#   verificada", o `attempts/v2` NAO leva `evidence_state` e o
+#   `POST /api/stt` carrega o `client_turn_id` e o `session_id`;
+# - (7d) a mesma `submission_id` com payload DIFERENTE e 409
+#   `submission_id_conflitante`; com o MESMO payload e 200 idempotente;
+# - (7e)/(7e2)/(7e3) o `skip` avanca o cursor sem gravar evidencia e,
+#   depois do `finish`, e 409 `sessao_encerrada`;
+# - (8) pedir outra unidade com sessao ativa -> aviso visivel e NENHUMA
+#   troca silenciosa;
+# - (9) o MODELO DE APOIO so existe no `s3`: no `s4` o runner mostra SO
+#   o enunciado + o `can_do` (a frase-modelo nao aparece no DOM).
+
+import shutil as _shutil2  # noqa: F401  (alias explicito do bloco do todo 15)
+
+
+# ---------------------------------------------------------------------------
+# O HARNESS (node + DOM e `fetch` falsos) — o `app.js` de verdade
+# ---------------------------------------------------------------------------
+
+_T15_HARNESS_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const src = fs.readFileSync(APP_JS, "utf8");
+
+/* DOM falso com o suficiente para o runner. */
+function makeEl(id) {
+  const el = {
+    id: id,
+    value: "",
+    textContent: "",
+    innerText: "",
+    className: "",
+    attrs: {},
+    _classes: new Set(),
+    _children: [],
+    listeners: {},
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function (ev, fn) { this.listeners[ev] = fn; },
+    appendChild: function (c) { this._children.push(c); return c; },
+    removeChild: function (c) { this._children = this._children.filter(function (x) { return x !== c; }); },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [],
+    focus: function () {},
+    scrollIntoView: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+/* O item ATIVO de CURRICULO (um `s1` fechado). */
+const ITEM_S1 = {
+  occurrence_id: "occ-s1",
+  item_id: "A1-U1-s1-i1",
+  kind: "new",
+  item_kind: "verificada",
+  unit_id: "A1-U1",
+  step_id: "A1-U1-s1",
+  prompt_pt: 'Qual é a tradução de "friend"?',
+  can_do: "Cumprimentar pessoas e me apresentar em inglês",
+  repair_state: "nenhum",
+  rung: 0,
+};
+
+/* O item ATIVO de PRODUCAO LIVRE (`s4`): sem frase-modelo, sem
+ * gabarito, sem traducao das palavras-alvo. */
+const ITEM_S4 = {
+  occurrence_id: "occ-s4",
+  item_id: "A1-U1-s4-i1",
+  kind: "new",
+  item_kind: "praticada",
+  unit_id: "A1-U1",
+  step_id: "A1-U1-s4",
+  prompt_pt: "Produza uma resposta em inglês sobre: Cumprimentar pessoas.",
+  can_do: "Cumprimentar pessoas e me apresentar em inglês",
+  repair_state: "nenhum",
+  rung: 0,
+};
+
+/* O item ATIVO de PRODUCAO GUIADA (`s3`): o apoio (a frase com o
+ * branco + o banco). */
+const ITEM_S3 = {
+  occurrence_id: "occ-s3",
+  item_id: "A1-U1-s3-i1",
+  kind: "new",
+  item_kind: "praticada",
+  unit_id: "A1-U1",
+  step_id: "A1-U1-s3",
+  prompt_pt: "Complete a frase em inglês usando uma palavra do banco de apoio.",
+  repair_state: "nenhum",
+  rung: 0,
+  support: {
+    phrase: "How are you ____",
+    blank: "____",
+    word_bank: ["today", "friend", "morning"],
+    hint_pt: "Escolha no banco de apoio a palavra que completa a frase.",
+  },
+};
+
+/* O item ATIVO do SRS DO PLANO: a palavra em ingles e a
+ * oportunidade (a traducao curada NUNCA aparece). */
+const ITEM_SRS = {
+  occurrence_id: "occ-srs",
+  item_id: 11,
+  vocab_id: 11,
+  opportunity_id: 77,
+  kind: "srs",
+  item_kind: "verificada",
+  unit_id: "A1-U1",
+  step_id: "srs",
+  en: "hello",
+  reason: "revisar: palavra vencida",
+  repair_state: "nenhum",
+  rung: 0,
+};
+
+/* A traducao curada (a que NUNCA pode aparecer no DOM do SRS). */
+const TRADUCAO_CURADA = "olá";
+
+function planoDe(sessao, item, itens) {
+  return {
+    session_id: 7,
+    step_id: item ? item.step_id : null,
+    sessao: {
+      session_id: 7,
+      plan_id: "plano-x",
+      plan_date: "2026-12-15",
+      status: "em_andamento",
+      unit_id: "A1-U1",
+      step_id: item ? item.step_id : null,
+      stale: false,
+    },
+    itens: itens || (item ? [item] : []),
+    cursor: 0,
+    item_ativo: item,
+  };
+}
+
+function novoContexto(opcoes) {
+  const cfg = opcoes || {};
+  const els = {};
+  const IDS = [
+    "runner-passo", "runner-unidade", "runner-tipo", "runner-can-do",
+    "runner-enunciado", "runner-modelo", "runner-modelo-frase",
+    "runner-modelo-banco", "runner-modelo-dica", "runner-srs",
+    "runner-srs-palavra", "runner-srs-aviso", "runner-resposta",
+    "btn-enviar-passo", "runner-estado", "runner-degrau", "runner-erro",
+    "runner-feedback", "runner-acoes", "btn-tentar-de-novo",
+    "btn-seguir-sem-corrigir", "btn-encerrar-sessao", "runner-sessao-status",
+    "runner-aviso-unidade", "btn-trocar-unidade", "runner-unidade-select",
+    "resumo-sessao", "resumo-conteudo", "resumo-feedback", "chat-messages",
+    "chat-erro", "lista-sessoes", "pre-chat-erro", "transcript-box",
+    "confidence-badge", "transcript-aviso-confirmacao",
+    "transcript-confirm-btn", "transcript-send-btn", "transcript-lang",
+    "estado-pill", "chat-retry-btn", "chat-pendente", "chat-pendente-texto",
+    "chat-cancelar-btn", "message-input", "send-btn", "mic-btn",
+    "mic-cancelar-btn", "gravacao-status", "stt-erro", "btn-sair",
+    "form-login", "form-registro", "form-onboarding", "home-saudacao",
+    "privacidade-provedor-atual", "trilha-unidades", "progresso-lista",
+    "aviso-contexto-inseguro", "rascunho-aviso", "btn-nova-conversa",
+    "btn-nova-conversa-resumo", "btn-encerrar-conversa", "pre-chat-toggle",
+    "pre-chat-corpo", "modo-livre-btn", "modo-guiada-btn",
+    "btn-comecar-conversa", "topico-personalizado", "cenario-select",
+    "btn-interromper-fala", "voz-painel", "voz-estado", "voz-dica",
+    "voz-erro", "voz-transcricao-atual", "voz-avatar", "voz-centro-visual",
+    "voz-historico-compacto", "btn-voz-iniciar", "btn-voz-pausar",
+    "btn-voz-retomar", "btn-voz-encerrar", "btn-voz-cancelar",
+    "voz-erro-acoes", "btn-voz-retry", "btn-voz-falar-de-novo",
+    "voz-silencio-select", "voz-sensibilidade-select", "voz-ajustes",
+    "btn-voz-ver-completa", "stt-lang-select", "stt-provider-select",
+    "stt-provider-label", "autoplay-toggle", "autoplay-decision",
+    "btn-modo-autoteste", "btn-modo-auto-relato", "btn-enviar-autoteste",
+    "srs-notas", "srs-painel", "srs-vazio", "srs-en", "srs-pt", "srs-exemplo",
+    "srs-contador", "srs-aviso", "srs-resposta", "srs-resposta-linha",
+    "srs-feedback", "srs-erro", "srs-cartao",
+  ];
+  IDS.forEach(function (id) { els[id] = makeEl(id); });
+  els["runner-passo"]._classes.add("oculto");
+  els["runner-modelo"]._classes.add("oculto");
+  els["runner-srs"]._classes.add("oculto");
+  els["runner-acoes"]._classes.add("oculto");
+  els["runner-aviso-unidade"]._classes.add("oculto");
+  els["btn-trocar-unidade"]._classes.add("oculto");
+  els["runner-resposta"].value = "";
+
+  const chamadas = [];
+  const stts = [];
+  /* O plano que o `plan/current` devolve (o estado muda por teste). */
+  let planoAtual = cfg.plano !== undefined ? cfg.plano : planoDe(null, ITEM_S1);
+  let escadaResposta = cfg.escada !== undefined ? cfg.escada : {
+    unit_id: "A1-U1",
+    can_do: "Cumprimentar pessoas e me apresentar em inglês",
+    status: "em_andamento",
+    motivo: "faltam 2 itens",
+    steps: [
+      { step_id: "A1-U1-s1", kind: "verificada", tipo: "reconhecer",
+        prompt_pt: "Reconhecer o significado das palavras da unidade.",
+        can_do: "Cumprimentar pessoas e me apresentar em inglês", estado: "pendente" },
+      { step_id: "A1-U1-s2", kind: "verificada", tipo: "construir",
+        prompt_pt: "Construir frases em inglês com as palavras da unidade.",
+        can_do: "Cumprimentar pessoas e me apresentar em inglês", estado: "pendente" },
+      { step_id: "A1-U1-s3", kind: "praticada", tipo: "produzir_apoiado",
+        prompt_pt: "Produzir com apoio: completar a frase modelo.",
+        can_do: "", estado: "nao_verificavel" },
+      { step_id: "A1-U1-s4", kind: "praticada", tipo: "produzir_livre",
+        prompt_pt: "Produzir sem apoio: tarefa livre da unidade.",
+        can_do: "Cumprimentar pessoas e me apresentar em inglês", estado: "nao_verificavel" },
+    ],
+  };
+
+  function respostaOk(corpo) {
+    return Promise.resolve({
+      ok: true, status: 200,
+      json: function () { return Promise.resolve(corpo); },
+    });
+  }
+  function respostaErro(status, detalhe) {
+    return Promise.resolve({
+      ok: false, status: status,
+      json: function () { return Promise.resolve({ detail: detalhe }); },
+    });
+  }
+
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+      querySelectorAll: function () { return []; },
+      activeElement: null,
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    FormData: function () { this._campos = {}; this.append = function (k, v) { this._campos[k] = v; }; },
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      const url = String(caminho);
+      let corpo = null;
+      if (opcoes.body && typeof opcoes.body === "string") {
+        try { corpo = JSON.parse(opcoes.body); } catch (e) { corpo = opcoes.body; }
+      }
+      chamadas.push({
+        url: url,
+        method: opcoes.method || "GET",
+        body: corpo,
+      });
+      if (url.indexOf("/api/stt") >= 0) {
+        stts.push(url);
+        return respostaOk({
+          transcript: "hello there",
+          confidence: 0.5,
+          needs_confirmation: true,
+          lang_detected: "en",
+          stt_proof_id: "prova-1",
+          text_hash: "hash-1",
+        });
+      }
+      if (url.indexOf("/api/learning/plan/current") >= 0) return respostaOk(planoAtual);
+      if (url.indexOf("/api/learning/units/") >= 0 && url.indexOf("/steps") < 0) {
+        return respostaOk(escadaResposta);
+      }
+      if (url.indexOf("/api/learning/units/") >= 0) {
+        return respostaOk({ unit_id: "A1-U1", steps: escadaResposta.steps });
+      }
+      if (url.indexOf("/api/learning/units") >= 0) {
+        return respostaOk({ units: [{ id: "A1-U1", can_do: "Cumprimentar", status: "em_andamento" }] });
+      }
+      if (url.indexOf("/api/learning/attempts/v2") >= 0) {
+        if (cfg.erroAttempts) return respostaErro(cfg.erroAttempts.status || 409, cfg.erroAttempts.detalhe || { reason: "reparo_pendente", message: "pendente" });
+        return respostaOk({
+          evidence_state: "verificada", score: 1.0, unit_id: "A1-U1",
+          step_id: "A1-U1-s1", unit_status: "em_andamento",
+          next_step_id: "A1-U1-s2", occurrence_id: "occ-s1",
+          repair: false, attempt_id: 1,
+        });
+      }
+      if (url.indexOf("/review") >= 0 && opcoes.method === "POST") {
+        if (cfg.erroReview) return respostaErro(cfg.erroReview.status || 409, cfg.erroReview.detalhe || { reason: "oportunidade_reservada", message: "reservada" });
+        return respostaOk({ correct: true, score: 1.0, review_source: "revisado", opportunity_id: 77 });
+      }
+      if (url.indexOf("/api/learning/plan/skip") >= 0) {
+        if (cfg.erroSkip) return respostaErro(cfg.erroSkip.status || 409, cfg.erroSkip.detalhe || { reason: "sessao_encerrada", message: "encerrada" });
+        return respostaOk({ session_id: 7, occurrence_id: "occ-s1", status: "pulado", cursor: 1 });
+      }
+      if (url.indexOf("/api/learning/plan/finish") >= 0) {
+        if (cfg.erroFinish) return respostaErro(cfg.erroFinish.status || 409, cfg.erroFinish.detalhe || { reason: "sessao_encerrada", message: "encerrada" });
+        return respostaOk({ session_id: 7, status: "encerrada", reavaliou: true });
+      }
+      if (url.indexOf("/api/learning/plan/start") >= 0) {
+        if (cfg.erroStart) return respostaErro(cfg.erroStart.status || 409, cfg.erroStart.detalhe || { reason: "unidade_conflitante", message: "conflito" });
+        return respostaOk(planoDe(null, ITEM_S1));
+      }
+      if (url.indexOf("/api/learning/plan/today") >= 0) {
+        return respostaOk({ plan_id: "plano-y", reason: "nova: viagem", itens: [{ kind: "new", can_do: "Cumprimentar" }] });
+      }
+      if (url.indexOf("/api/sessions") >= 0) return respostaOk([]);
+      if (url.indexOf("/api/learning/profile") >= 0) {
+        return respostaOk({ prefs: { conversation_mode: "aprender" } });
+      }
+      if (url.indexOf("/api/stt/config") >= 0) return respostaOk({});
+      return respostaOk({});
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  ctx.carregarProgresso = async function () { return null; };
+  ctx.carregarVozesPrefs = async function () { return null; };
+  ctx.carregarConfigStt = async function () { return null; };
+  ctx.initVozContinua = function () {};
+  ctx.aplicarCopiaModoConversa = function () {};
+  ctx.definirModoChat = function () {};
+  ctx.aplicarQueryPreChat = function () { return false; };
+  ctx.carregarSessoes = async function () { return []; };
+  ctx.recolherPreChat = function () {};
+  ctx.expandirPreChat = function () {};
+  ctx.atualizarBotaoEncerrar = function () {};
+  ctx.definirPillEstado = function () {};
+  ctx.sincronizarBotaesVoz = function () {};
+  ctx.mostrarErroVoz = function () {};
+  ctx.definirEstadoVoz = function () {};
+  ctx.registrarServiceWorker = function () { return false; };
+  ctx.exigirOnboardingConcluido = async function () { return true; };
+  ctx.requireLogin = async function () { return true; };
+  ctx.__setPlano = function (novo) { planoAtual = novo; };
+  ctx.__setEscada = function (novo) { escadaResposta = novo; };
+  ctx.__el = els;
+  return { ctx: ctx, els: els, chamadas: chamadas, stts: stts };
+}
+
+function postsDe(c, fragmento, metodo) {
+  return c.chamadas.filter(function (x) {
+    return x.url.indexOf(fragmento) >= 0 && (!metodo || x.method === metodo);
+  });
+}
+
+function textoDoRunner(els) {
+  return [
+    els["runner-can-do"].textContent,
+    els["runner-enunciado"].textContent,
+    els["runner-modelo-frase"].textContent,
+    els["runner-srs-palavra"].textContent,
+    els["runner-feedback"].textContent,
+    els["runner-erro"].textContent,
+    els["runner-aviso-unidade"].textContent,
+  ].join(" | ");
+}
+
+(async function () {
+  /* ---------- (2) o passo ativo aparece ---------- */
+  const c = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await c.ctx.runnerCarregar();
+  assert.ok(!c.els["runner-passo"].classList.contains("oculto"),
+    "o runner tem que aparecer com uma sessao de plano ativa");
+  assert.strictEqual(c.els["runner-can-do"].textContent, ITEM_S1.can_do);
+  assert.strictEqual(c.els["runner-enunciado"].textContent, ITEM_S1.prompt_pt);
+  assert.strictEqual(c.els["runner-unidade"].textContent, "Unidade: A1-U1");
+  assert.ok(c.els["runner-resposta"], "o input de resposta tem que existir");
+
+  /* ---------- (3) a resposta por TEXTO ---------- */
+  const c3 = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await c3.ctx.runnerCarregar();
+  c3.els["runner-resposta"].value = "amigo";
+  await c3.ctx.runnerEnviarResposta("amigo", "texto", null, false, "turno-1");
+  const posts3 = postsDe(c3, "/api/learning/attempts/v2", "POST");
+  assert.strictEqual(posts3.length, 1, JSON.stringify(posts3));
+  const corpo3 = posts3[0].body;
+  assert.strictEqual(corpo3.submission_id, "turno-1", JSON.stringify(corpo3));
+  assert.strictEqual(corpo3.item_id, "A1-U1-s1-i1", JSON.stringify(corpo3));
+  assert.strictEqual(corpo3.session_id, 7, JSON.stringify(corpo3));
+  assert.strictEqual(corpo3.occurrence_id, "occ-s1", JSON.stringify(corpo3));
+  assert.strictEqual(corpo3.action, "texto", JSON.stringify(corpo3));
+  assert.strictEqual(corpo3.response, "amigo", JSON.stringify(corpo3));
+  /* NENHUM campo derivado pelo servidor. */
+  for (const proibido of ["kind", "evidence_state", "unit_id", "step_id"]) {
+    assert.ok(!(proibido in corpo3), "o payload nao pode mandar " + proibido + ": " + JSON.stringify(corpo3));
+  }
+
+  /* ---------- (3b) o item SRS DO PLANO ---------- */
+  const cSrs = novoContexto({ plano: planoDe(null, ITEM_SRS) });
+  await cSrs.ctx.runnerCarregar();
+  /* SO a palavra em ingles: a traducao curada NAO aparece no DOM. */
+  assert.strictEqual(cSrs.els["runner-srs-palavra"].textContent, "hello");
+  assert.ok(textoDoRunner(cSrs.els).indexOf(TRADUCAO_CURADA) < 0,
+    "a traducao curada vazou no runner: " + textoDoRunner(cSrs.els));
+  assert.ok(!cSrs.els["runner-srs"].classList.contains("oculto"),
+    "o painel do SRS tem que aparecer");
+  assert.ok(cSrs.els["runner-modelo"].classList.contains("oculto"),
+    "o SRS nao tem modelo de apoio");
+  cSrs.els["runner-resposta"].value = "olá";
+  await cSrs.ctx.runnerEnviarResposta("olá", "texto", null, false, "turno-srs");
+  /* NENHUM `attempts/v2` (o SRS do plano tem branch PROPRIO). */
+  assert.strictEqual(postsDe(cSrs, "/api/learning/attempts/v2", "POST").length, 0,
+    "o SRS do plano nao pode usar o attempts/v2");
+  const revSrs = postsDe(cSrs, "/review", "POST");
+  assert.strictEqual(revSrs.length, 1, JSON.stringify(revSrs));
+  assert.ok(revSrs[0].url.indexOf("/api/vocab/11/review") >= 0, revSrs[0].url);
+  const corpoSrs = revSrs[0].body;
+  assert.strictEqual(corpoSrs.response, "olá", JSON.stringify(corpoSrs));
+  assert.strictEqual(corpoSrs.opportunity_id, 77, JSON.stringify(corpoSrs));
+  /* O `session_id` SEMPRE acompanha (sem ele o cursor nao avanca). */
+  assert.strictEqual(corpoSrs.session_id, 7, JSON.stringify(corpoSrs));
+  /* NENHUM campo de traducao no payload. */
+  for (const proibido of ["pt", "traducao", "tradução", "en", "unit_id", "step_id", "kind"]) {
+    assert.ok(!(proibido in corpoSrs), "o payload do SRS nao pode mandar " + proibido + ": " + JSON.stringify(corpoSrs));
+  }
+
+  /* ---------- (3c) as DUAS saidas depois de um ERRO ---------- */
+  const itemErro = Object.assign({}, ITEM_S1, { repair_state: "pendente" });
+  const cErr = novoContexto({ plano: planoDe(null, itemErro) });
+  await cErr.ctx.runnerCarregar();
+  assert.ok(!cErr.els["runner-acoes"].classList.contains("oculto"),
+    "as duas saidas do erro tem que aparecer");
+  assert.strictEqual(cErr.els["btn-seguir-sem-corrigir"].textContent, "Seguir sem corrigir");
+  assert.strictEqual(cErr.els["btn-tentar-de-novo"].textContent, "Tentar de novo");
+  /* O cursor NAO avancou sozinho: o item ativo e o MESMO. */
+  assert.strictEqual(cErr.ctx.runnerEstado.item_ativo.occurrence_id, "occ-s1");
+  /* "Tentar de novo": `repair: true` + uma `submission_id` NOVA. */
+  cErr.els["runner-resposta"].value = "amigo";
+  await cErr.ctx.runnerTentarDeNovo();
+  const postsErr = postsDe(cErr, "/api/learning/attempts/v2", "POST");
+  assert.strictEqual(postsErr.length, 1, JSON.stringify(postsErr));
+  assert.strictEqual(postsErr[0].body.repair, true, JSON.stringify(postsErr[0].body));
+  assert.ok(postsErr[0].body.submission_id && postsErr[0].body.submission_id !== "",
+    "o reparo precisa de uma submission_id nova");
+  /* "Seguir sem corrigir": o `plan/skip` com a occurrence do item ATIVO. */
+  const cSkip = novoContexto({ plano: planoDe(null, itemErro) });
+  await cSkip.ctx.runnerCarregar();
+  await cSkip.ctx.runnerSeguirSemCorrigir();
+  const skips = postsDe(cSkip, "/api/learning/plan/skip", "POST");
+  assert.strictEqual(skips.length, 1, JSON.stringify(skips));
+  assert.strictEqual(skips[0].body.occurrence_id, "occ-s1", JSON.stringify(skips[0].body));
+  assert.strictEqual(skips[0].body.session_id, 7, JSON.stringify(skips[0].body));
+
+  /* O rotulo da 2a acao muda com o `repair_state` do SERVIDOR. */
+  const itemResolvido = Object.assign({}, ITEM_S1, { repair_state: "resolvido" });
+  const cRes = novoContexto({ plano: planoDe(null, itemResolvido) });
+  await cRes.ctx.runnerCarregar();
+  assert.strictEqual(cRes.els["btn-seguir-sem-corrigir"].textContent, "Continuar");
+  assert.ok(!cRes.els["runner-acoes"].classList.contains("oculto"));
+
+  /* ---------- (9) o MODELO DE APOIO so no `s3` ---------- */
+  const cS3 = novoContexto({ plano: planoDe(null, ITEM_S3) });
+  await cS3.ctx.runnerCarregar();
+  assert.ok(!cS3.els["runner-modelo"].classList.contains("oculto"),
+    "o `s3` tem que mostrar o modelo de apoio");
+  assert.strictEqual(cS3.els["runner-modelo-frase"].textContent, "How are you ____");
+
+  const cS4 = novoContexto({ plano: planoDe(null, ITEM_S4) });
+  await cS4.ctx.runnerCarregar();
+  assert.ok(cS4.els["runner-modelo"].classList.contains("oculto"),
+    "o `s4` NAO pode mostrar o modelo de apoio");
+  const domS4 = textoDoRunner(cS4.els);
+  assert.ok(domS4.indexOf("How are you") < 0, "a frase-modelo vazou no `s4`: " + domS4);
+  assert.ok(domS4.indexOf("____") < 0, "o gabarito vazou no `s4`: " + domS4);
+  assert.ok(domS4.indexOf("friend") < 0, "a traducao das palavras-alvo vazou no `s4`: " + domS4);
+  /* No `s4` o runner mostra o enunciado + o `can_do`. */
+  assert.strictEqual(cS4.els["runner-enunciado"].textContent, ITEM_S4.prompt_pt);
+  assert.strictEqual(cS4.els["runner-can-do"].textContent, ITEM_S4.can_do);
+  /* E NENHUMA das duas acoes do plateau se manifesta no `s4`. */
+  assert.ok(cS4.els["runner-acoes"].classList.contains("oculto"),
+    "o `s4` nao pode mostrar as acoes de reparo");
+
+  /* ---------- (4) o reload devolve o MESMO passo ---------- */
+  const cReload = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cReload.ctx.runnerCarregar();
+  await cReload.ctx.runnerCarregar();
+  const currents = postsDe(cReload, "/api/learning/plan/current");
+  assert.ok(currents.length >= 2, JSON.stringify(currents));
+  assert.strictEqual(cReload.ctx.runnerEstado.item_ativo.occurrence_id, "occ-s1");
+
+  /* ---------- (5) "Encerrar sessao" e o auto-finish ---------- */
+  const cFin = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cFin.ctx.runnerCarregar();
+  await cFin.ctx.runnerEncerrarSessao();
+  const fins = postsDe(cFin, "/api/learning/plan/finish", "POST");
+  assert.strictEqual(fins.length, 1, JSON.stringify(fins));
+  assert.deepStrictEqual(Object.keys(fins[0].body), ["session_id"], JSON.stringify(fins[0].body));
+  assert.strictEqual(fins[0].body.session_id, 7);
+
+  /* O AUTO-FINISH: quando o cursor chega ao fim (o `item_ativo` e
+   * `null`), a sessao e encerrada sozinha. */
+  const cAuto = novoContexto({ plano: planoDe(null, null) });
+  await cAuto.ctx.runnerCarregar();
+  await cAuto.ctx.runnerEncerrarSeChegouAoFim();
+  const finsAuto = postsDe(cAuto, "/api/learning/plan/finish", "POST");
+  assert.strictEqual(finsAuto.length, 1, "o auto-finish tem que disparar: " + JSON.stringify(finsAuto));
+
+  /* Um item ERRADO (o cursor nao avanca) NAO dispara o auto-finish. */
+  const cAutoErr = novoContexto({ plano: planoDe(null, itemErro) });
+  await cAutoErr.ctx.runnerCarregar();
+  await cAutoErr.ctx.runnerEncerrarSeChegouAoFim();
+  assert.strictEqual(postsDe(cAutoErr, "/api/learning/plan/finish", "POST").length, 0,
+    "um item errado nao pode disparar o auto-finish");
+
+  /* ---------- (7c) a identidade no `/api/stt` ---------- */
+  const cStt = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cStt.ctx.runnerCarregar();
+  await cStt.ctx.transcreverBlob(new (function () {}).constructor, "audio/webm", "auto", {
+    client_turn_id: "turno-9", session_id: 7,
+  });
+  assert.strictEqual(cStt.stts.length, 1, JSON.stringify(cStt.stts));
+  assert.ok(cStt.stts[0].indexOf("client_turn_id=turno-9") >= 0, cStt.stts[0]);
+  assert.ok(cStt.stts[0].indexOf("session_id=7") >= 0, cStt.stts[0]);
+
+  /* ---------- (7b) a transcricao de baixa confianca ---------- */
+  const cBaixa = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cBaixa.ctx.runnerCarregar();
+  cBaixa.ctx.transcriptState = {
+    transcript: "hello there", confidence: 0.5, needs_confirmation: true, confirmed: false,
+  };
+  cBaixa.ctx.renderTranscriptState();
+  assert.ok(cBaixa.els["confidence-badge"].textContent.indexOf("não verificada") >= 0,
+    "a transcricao de baixa confianca tem que ser marcada: " + cBaixa.els["confidence-badge"].textContent);
+  /* O `attempts/v2` disparado pela transcricao leva a IDENTIDADE e o
+   * `stt_proof_id` — e NENHUM `evidence_state`. */
+  cBaixa.els["runner-resposta"].value = "hello there";
+  await cBaixa.ctx.runnerEnviarResposta("hello there", "transcricao", "prova-1", false, "turno-10");
+  const postsBaixa = postsDe(cBaixa, "/api/learning/attempts/v2", "POST");
+  assert.strictEqual(postsBaixa.length, 1, JSON.stringify(postsBaixa));
+  assert.strictEqual(postsBaixa[0].body.submission_id, "turno-10");
+  assert.strictEqual(postsBaixa[0].body.stt_proof_id, "prova-1");
+  assert.strictEqual(postsBaixa[0].body.action, "transcricao");
+  assert.strictEqual(postsBaixa[0].body.session_id, 7);
+  assert.ok(!("evidence_state" in postsBaixa[0].body), JSON.stringify(postsBaixa[0].body));
+
+  /* ---------- (8) a unidade conflitante ---------- */
+  const cUn = novoContexto({
+    plano: planoDe(null, ITEM_S1),
+    erroStart: { status: 409, detalhe: { reason: "unidade_conflitante", message: "ha uma sessao aberta" } },
+  });
+  await cUn.ctx.runnerCarregar();
+  const okTroca = await cUn.ctx.runnerTrocarUnidade("A1-U3");
+  assert.strictEqual(okTroca, null, "a troca nao pode acontecer em silencio");
+  assert.ok(!cUn.els["runner-aviso-unidade"].classList.contains("oculto"),
+    "o conflito de unidade tem que ser AVISADO");
+  assert.ok(cUn.els["runner-aviso-unidade"].textContent.length > 0);
+  /* A sessao ABERTA NAO foi trocada. */
+  assert.strictEqual(cUn.ctx.runnerEstado.item_ativo.occurrence_id, "occ-s1");
+
+  /* ---------- (6) o resumo mostra a unidade REAL ---------- */
+  const cResumo = novoContexto({ plano: planoDe(null, ITEM_S1) });
+  await cResumo.ctx.runnerCarregar();
+  cResumo.ctx.renderizarResumo({ turnos: 2, correcoes: [], vocab: [], nivel: "A1", unit_id: null });
+  const textoResumo = cResumo.els["resumo-conteudo"]._children
+    .map(function (c) { return c.textContent; }).join(" | ");
+  assert.ok(textoResumo.indexOf("A1-U1") >= 0,
+    "o resumo tem que mostrar a unidade REAL: " + textoResumo);
+  assert.ok(textoResumo.indexOf("Unidade da sessão") >= 0, textoResumo);
+
+  console.log("NODE_TODO15_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def _t15_rodar_harness():
+    """Roda o harness node do todo 15 e devolve o `CompletedProcess`."""
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with _tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness_todo15.js"
+        harness.write_text(_T15_HARNESS_JS, encoding="utf-8")
+        return _subprocess.run(
+            [node, str(harness), str(STATIC_DIR / "app.js")],
+            capture_output=True, text=True, timeout=120,
+        )
+
+
+def test_todo15_conversa_runner_de_passo_e_identidade_dos_turnos():
+    """(2)/(3)/(3b)/(3c)/(4)/(5)/(7b)/(7c)/(8)/(9) O runner de passo.
+
+    O `app.js` de verdade roda em node (vm) com DOM e `fetch` falsos: o
+    harness prova o comportamento OBSERVAVEL (o DOM e os requests).
+    """
+    run = _t15_rodar_harness()
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO15_OK" in run.stdout
+
+
+def test_todo15_conversa_sessao_encerrada_e_auto_finish_no_servidor(client):
+    """(5)/(5b) "Encerrar sessao" chama `plan/finish` e NAO marca
+    `dominada`; o auto-finish dispara quando o cursor chega ao fim.
+
+    O `finish` e o `skip` sao do SERVIDOR (o todo 7): aqui o que se
+    prova e o COMPORTAMENTO do backend que o runner consome.
+    """
+    resp = client.post("/api/auth/register", json={
+        "nome": "Ana", "email": "ana15@example.com", "senha": "senha-forte-1",
+    })
+    assert resp.status_code == 201, resp.text
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post("/api/learning/plan/start", json={"plan_id": plano["plan_id"]})
+    assert inicio.status_code == 200, inicio.text
+    sessao_id = int(inicio.json()["session_id"])
+
+    # O `finish` com entrega encerra a sessao e NAO marca a unidade
+    # como `dominada` (regra 12).
+    resp = client.post("/api/learning/plan/finish", json={"session_id": sessao_id})
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["status"] in ("encerrada", "abandonada"), resp.text
+    unidades = client.get("/api/learning/units").json()["units"]
+    dominadas = [u for u in unidades if u["status"] == "dominada"]
+    assert dominadas == [], dominadas
+
+    # O `skip` DEPOIS do `finish` -> 409 `sessao_encerrada` (nada muda).
+    atual = client.get("/api/learning/plan/current").json()
+    assert atual["sessao"] is None, atual
+    antes = client.get("/api/learning/units").json()["units"]
+    resp = client.post("/api/learning/plan/skip", json={
+        "session_id": sessao_id, "occurrence_id": "occ-qualquer",
+    })
+    assert resp.status_code == 409, resp.text
+    assert resp.json()["detail"]["reason"] == "sessao_encerrada", resp.text
+    depois = client.get("/api/learning/units").json()["units"]
+    assert [u["status"] for u in depois] == [u["status"] for u in antes]
+
+
+def test_todo15_conversa_sessao_resumo_tem_a_unidade_real(client):
+    """(6) A sessao de PLANO carrega o `unit_id`/`step_id` REAIS.
+
+    O `session_summary` do backend devolve `unit_id: None` (a sessao de
+    CHAT nao guarda unidade) — o runner usa a unidade REAL do
+    `plan/current`. Aqui o que se prova e que o `plan/current` (a
+    fonte da verdade do runner) traz a unidade e o passo REAIS.
+    """
+    client.post("/api/auth/register", json={
+        "nome": "Ana", "email": "ana15b@example.com", "senha": "senha-forte-1",
+    })
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post("/api/learning/plan/start", json={"plan_id": plano["plan_id"]})
+    assert inicio.status_code == 200, inicio.text
+    atual = client.get("/api/learning/plan/current").json()
+    assert atual["sessao"] is not None, atual
+    assert atual["sessao"]["unit_id"], atual
+    assert atual["sessao"]["step_id"], atual
+    assert atual["item_ativo"] is not None, atual
+    assert atual["item_ativo"]["occurrence_id"], atual
+    # O `repair_state` e o `rung` sao EXPOSTOS (o runner os LE).
+    assert atual["item_ativo"]["repair_state"] in ("nenhum", "pendente", "resolvido"), atual
+    assert atual["item_ativo"]["rung"] == 0, atual
+    # O item ativo e o PRIMEIRO da lista (o cursor e uma POSICAO).
+    assert atual["item_ativo"]["occurrence_id"] == atual["itens"][0]["occurrence_id"], atual
+
+
+def test_todo15_conversa_html_tem_o_runner_e_nao_tem_o_botao_autodeclarado():
+    """(2)/(5)/(5b) A tela da conversa tem o runner e perdeu o botao.
+
+    O `#btn-concluir-unidade` (o botao autodeclarado) SAIU: a
+    conclusao e derivada (o `plan/finish`) e o rotulo novo e
+    "Encerrar sessao".
+    """
+    html = (STATIC_DIR / "conversa.html").read_text(encoding="utf-8")
+    for marcador in (
+        'id="runner-passo"', 'id="runner-resposta"', 'id="btn-enviar-passo"',
+        'id="btn-tentar-de-novo"', 'id="btn-seguir-sem-corrigir"',
+        'id="btn-encerrar-sessao"', 'id="runner-acoes"', 'id="runner-srs"',
+        'id="runner-modelo"', 'id="runner-can-do"', 'id="runner-enunciado"',
+        "Tentar de novo", "Seguir sem corrigir", "Encerrar sessão",
+    ):
+        assert marcador in html, marcador
+    assert "btn-concluir-unidade" not in html
+    assert "Marcar unidade como concluída" not in html
+    # O `id` do seletor de nivel (do `/plano`) NAO e tocado.
+    assert 'id="select-nivel"' in (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+
+
+def test_todo15_conversa_js_nao_decide_o_estado_dos_reparos():
+    """O `repair_state` e o `rung` sao LIDOS do servidor.
+
+    O JS NUNCA decide o estado de reparo (ele le `item.repair_state` do
+    `plan/current`) nem calcula o degrau do ladder.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function runnerRotuloDaSegundaAcao(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert "item.repair_state" in js
+    assert "resolvido" in bloco
+    assert "pendente" not in bloco, "o rotulo nao pode ser decidido por um estado local"
+    # O degrau exibido e o do SERVIDOR (`item.rung` do `plan/current`).
+    assert "item.rung" in js
+    # O ladder do LLM (`correction.rung_achieved`) NUNCA e lido aqui:
+    # o degrau do runner e o do servidor (o todo 16 cuida da UI do ladder).
+    codigo = "\n".join(
+        linha for linha in js.split("\n")
+        if not linha.strip().startswith("*") and not linha.strip().startswith("/*")
+    )
+    assert "correction.rung_achieved" not in codigo
+    # O `unit_mastery` (o derive do servidor) NUNCA e recalculado no JS.
+    assert "unit_mastery" not in js

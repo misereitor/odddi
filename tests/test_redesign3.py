@@ -442,9 +442,14 @@ def test_r3_conversa_static_contracts():
         "topico-personalizado", "Começar a conversar",
         'id="estado-pill"', "Pronta para ouvir", "Interromper",
         "Encerrar conversa", 'id="resumo-sessao"', "Revisar frases corrigidas",
-        "Marcar unidade como concluída",
+        # (todo 15 (c)) O botao autodeclarado ("Marcar unidade como
+        # concluida") SAIU: a conclusao e derivada (o `plan/finish`) e o
+        # rotulo novo e "Encerrar sessao".
+        "Encerrar sessão",
     ):
         assert marcador in html, marcador
+    # (todo 15 (c)/(5)) O rotulo antigo NAO existe mais na pagina.
+    assert "Marcar unidade como concluída" not in html
     for valor in ('value="entrevista"', 'value="restaurante"', 'value="viagem"',
                   'value="apresentacao"', 'value="compras"', 'value="hotel"'):
         assert valor in html, valor

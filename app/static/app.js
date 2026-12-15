@@ -3598,14 +3598,21 @@ function runnerRotuloDoItem(item) {
   return "Item do plano";
 }
 
+/* O rotulo do PASSO (`s1`..`s4`) a partir do `step_id` completo. */
+function runnerRotuloDoPasso(stepId) {
+  var texto = String(stepId || "");
+  if (!texto) return "";
+  var corte = texto.lastIndexOf("-");
+  return corte >= 0 ? texto.slice(corte + 1) : texto;
+}
+
 /* O PASSO do item ativo: o `step_id` completo vem do item; o `s3`/
  * `s4` sao reconhecidos pelo rotulo (o `kind` do item sozinho nao
  * distingue producao guiada de producao livre). */
 function runnerPassoDoItem(item) {
   if (!item) return null;
   if (String(item.kind || "") === "srs") return "srs";
-  var stepId = String(item.step_id || "");
-  var rotulo = stepId ? stepId.rsplit("-", 1)[-1] : "";
+  var rotulo = runnerRotuloDoPasso(item.step_id);
   if (rotulo === "s1" || rotulo === "s2" || rotulo === "s3" || rotulo === "s4") {
     return rotulo;
   }
@@ -3632,9 +3639,9 @@ function runnerPromptDoItem(item, escada) {
   var passo = runnerPassoDoItem(item);
   var steps = (escada && escada.steps) || [];
   for (var i = 0; i < steps.length; i++) {
-    var stepId = String(steps[i].step_id || "");
-    var rotulo = stepId ? stepId.rsplit("-", 1)[-1] : "";
-    if (rotulo === passo) return String(steps[i].prompt_pt || "").trim();
+    if (runnerRotuloDoPasso(steps[i].step_id) === passo) {
+      return String(steps[i].prompt_pt || "").trim();
+    }
   }
   return "";
 }
@@ -3794,8 +3801,12 @@ function runnerDesenharItem(item, escada) {
   if (runnerTemErroPendente(item) && runnerItemFechado(item)) {
     var acoes = $("runner-acoes");
     if (acoes) acoes.classList.remove("oculto");
+    var btnTentar = $("btn-tentar-de-novo");
+    if (btnTentar) btnTentar.textContent = "Tentar de novo";
     var btnContinuar = $("btn-seguir-sem-corrigir");
     if (btnContinuar) {
+      /* O ROTULO da 2a acao e do SERVIDOR: `pendente` -> "Seguir sem
+       * corrigir"; `resolvido` -> "Continuar". */
       btnContinuar.textContent = runnerRotuloDaSegundaAcao(item.repair_state);
     }
     var estado = $("runner-estado");
