@@ -59,20 +59,20 @@ tests/test_stt_api.py:439:        assert conn.execute("PRAGMA user_version").fet
 5) (7) suite completa: python3 -m pytest -q
 ================================================================================
 $ python3 -m pytest -q
-........................................................................ [ 79%]
-........................................................................ [ 88%]
-........................................................................ [ 97%]
-......................                                                   [100%]
-814 passed in 182.94s (0:03:02)
+.......................                                                  [100%]
+815 passed in 154.36s (0:02:34)
 
-(baseline antes do todo 18: 803 passed / 0 failed — total final 814 >= 215)
+(baseline antes do todo 18: 803 passed / 0 failed — total final 815 >= 215 exigido)
+$ python3 -m pytest -q tests/test_redesign4.py
+..............                                                           [100%]
+14 passed in 1.58s
 
 ================================================================================
 6) QA Playwright (manual-QA na superficie real)
 ================================================================================
 $ python3 .omo/evidence/plano-estudo-real/qa_task18.py
-mock LLM em http://127.0.0.1:41115
-backend em http://127.0.0.1:36443
+mock LLM em http://127.0.0.1:36613
+backend em http://127.0.0.1:53315
 PASS :: QA registro do aluno :: HTTP 201
 PASS :: QA onboarding concluido :: HTTP 200
 PASS :: QA (1) API devolve 8 tarefas de placement :: HTTP 200, 8 itens
@@ -86,7 +86,7 @@ PASS :: QA (3) clique explicito de ouvir DISPARA a chamada de TTS :: 0 -> 1
 PASS :: QA (4) autoplay ON: a voz continua chama o TTS :: 1 requisicoes de TTS
 PASS :: QA (5) /plano#revisao abre o painel SRS
 PASS :: QA (5) /plano#pratica abre a pratica
-PASS :: QA (6) CacheStorage NAO tem resposta de /api/ :: entradas=['http://127.0.0.1:36443/static/manifest.webmanifest', 'http://127.0.0.1:36443/static/icons/icon-192.png', 'http://127.0.0.1:36443/static/icons/icon-512.png', 'http://127.0.0.1:36443/static/icons/icon-maskable-512.png', 'http://127.0.0.1:36443/static/icons/apple-touch-icon.png', 'http://127.0.0.1:36443/offline.html', 'http://127.0.0.1:36443/static/style.css', 'http://127.0.0.1:36443/static/app.js'] api=[]
+PASS :: QA (6) CacheStorage NAO tem resposta de /api/ :: entradas=['http://127.0.0.1:53315/static/manifest.webmanifest', 'http://127.0.0.1:53315/static/icons/icon-192.png', 'http://127.0.0.1:53315/static/icons/icon-512.png', 'http://127.0.0.1:53315/static/icons/icon-maskable-512.png', 'http://127.0.0.1:53315/static/icons/apple-touch-icon.png', 'http://127.0.0.1:53315/offline.html', 'http://127.0.0.1:53315/static/style.css', 'http://127.0.0.1:53315/static/app.js'] api=[]
 PASS :: QA (6) service worker registrado :: {'ok': True, 'n': 1}
 
 === QA todo 18: 15/15 ok ===
@@ -110,14 +110,21 @@ PROVA DE QUE O QA PEGA A REGRESSAO (app.js revertido para da2e7a8):
 7) git diff --stat (todos os commits do todo 18)
 ================================================================================
 $ git diff --stat da2e7a8..HEAD
- app/db.py               |   5 --
- app/static/app.js       | 132 +++++++++++++++++++++++++++--------
- app/static/sw.js        |   2 +-
- app/tutor.py            |   3 +-
- tests/test_frontend.py  | 181 ++++++++++++++++++++++++++++++++++++++++++++++++
- tests/test_redesign4.py |   7 +-
- 6 files changed, 293 insertions(+), 37 deletions(-)
+ .omo/evidence/plano-estudo-real/qa_task18.py       | 319 +++++++++++++++++++++
+ .../task-18-plano-estudo-real.txt                  | 123 ++++++++
+ .omo/issues.md                                     |  23 ++
+ .omo/notepads/task18.md                            | 118 ++++++++
+ app/db.py                                          |   5 -
+ app/static/app.js                                  | 164 ++++++++---
+ app/static/sw.js                                   |   2 +-
+ app/tutor.py                                       |   3 +-
+ tests/test_frontend.py                             | 197 +++++++++++++
+ tests/test_redesign4.py                            |   7 +-
+ 10 files changed, 915 insertions(+), 46 deletions(-)
 
 $ git log --oneline da2e7a8..HEAD
+965ffa0 refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+fd6e36e refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+731d4fe refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
 06d0bd4 refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
 dda5d8b refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
