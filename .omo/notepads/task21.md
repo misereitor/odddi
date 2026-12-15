@@ -132,13 +132,19 @@ mount de voz. Sem `!override` o preflight reprovaria sempre.
   gate do registro de build aborta antes do `up`. Estão documentados no
   `scripts/smoke_e2e.sh` (caminho `--run`).
 
-## Arquivos (2 commits)
+## Arquivos (commits)
+
+Mensagem em TODOS: `chore(smoke): verificação end-to-end com o Ollama local`
 
 - `9d708aa` — `compose.smoke.yaml` + `scripts/smoke_e2e.sh`
-- `d51ce95` — ajuste do motivo EXATO do SKIPPED (`commit → image ID`) e da
-  sanitização do segredo
+- `d51ce95` — motivo EXATO do SKIPPED (`commit → image ID`) e sanitização do segredo
+- `7a18117` — evidência + nota de execução
+- `5d734e2` — defaults seguros no override (`config` standalone funciona)
+- `5859006`, `ba6e557` — evidência final (commit do código citado corretamente)
 
-Mensagem: `chore(smoke): verificação end-to-end com o Ollama local`
+**Commit do código testado** (o que a evidência cita): `5d734e2` — é o commit
+que contém `compose.smoke.yaml` + `scripts/smoke_e2e.sh` (verificado com
+`git diff 5d734e2 -- compose.smoke.yaml scripts/smoke_e2e.sh` → vazio).
 
 ## Pendência para o PASS (quando houver gate de build)
 
