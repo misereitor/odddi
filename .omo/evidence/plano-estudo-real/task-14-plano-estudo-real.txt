@@ -899,3 +899,44 @@ LIMPEZA / SEGURANCA
 * As mutacoes do controle negativo ficaram em `/tmp/opencode/t14c/mutwork`
   (copia temporaria) e foram removidas; o branch NUNCA teve codigo mutado.
 * Plano, checkbox e `.omo/ulw-execute/` NAO foram tocados.
+
+--------------------------------------------------------------------------------
+MERGE REAL (verificacao extra — o root faz o merge oficial)
+--------------------------------------------------------------------------------
+(a) Com a INTEGRACAO do root em `cf78928` (o merge do reparo anterior):
+    $ git worktree add --detach /tmp/... cf78928
+    $ git merge --no-commit --no-ff 673f020
+    Auto-merging app/static/app.js
+    Auto-merging tests/test_frontend.py
+    Automatic merge went well; stopped before committing as requested
+    => **0 CONFLITOS**
+    $ grep -c "srsFeedback" app/static/app.js  -> 7
+    $ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+    39 passed, 59 deselected in 8.60s
+    $ python3 -m pytest -q
+    952 passed in 197.00s (3:17)      EXIT=0
+
+(b) Com a INTEGRACAO mais RECENTE (`08be32a`, com o todo 16 mergeado):
+    $ git merge --no-commit --no-ff 08be32a
+    Auto-merging app/static/app.js
+    Auto-merging tests/test_frontend.py
+    Automatic merge went well; stopped before committing as requested
+    => **0 CONFLITOS**
+    $ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+    39 passed, 76 deselected in 11.03s
+    $ python3 -m pytest -q tests/test_frontend.py -k "srs"
+    9 passed, 106 deselected in 2.96s
+    $ python3 -m pytest -q
+    969 passed in 209.29s (3:29)      EXIT=0
+
+=> O reparo do D5 e' INTEGRAVEL e a suite fica VERDE no merge real, tanto
+   sobre `cf78928` quanto sobre `08be32a`.
+
+OBSERVACAO (nao e' defeito do todo 14): quando o merge foi tentado sobre o
+worktree `feature/w3-integration` do root, o `git merge` recusou com
+"Merging is not possible because you have unmerged files" — o branch de
+integracao do root ja tinha um CONFLITO EM ABERTO em `tests/test_frontend.py`
+(o merge do todo 16, `UU tests/test_frontend.py`, com 4 marcadores de
+conflito no arquivo). Isso e' do merge do todo 16, NAO deste reparo: o
+merge deste reparo foi verificado em worktrees SEPARADOS (a) e (b), onde o
+resultado e 0 conflitos.
