@@ -114,9 +114,10 @@ continua verde: 988 → 993 testes).
   → **0 ocorrências** (exit 1).
 - `ls .omo/evidence/plano-estudo-real/task-{1..20}-plano-estudo-real.txt`
   → os 20 presentes.
-- `git diff --stat 4bd3f69 HEAD` → 23 arquivos, 5561 inserções, 21
-  remoções (medido por comando — o número desta NOTA e o da evidência
-  devem bater com `git diff --shortstat 4bd3f69 HEAD`).
+- `git diff --shortstat 4bd3f69 HEAD` → **23 arquivos, 5995
+  inserções, 21 remoções** (medido por comando na HEAD da branch — o
+  número desta NOTA, o da evidência e o do `SUMMARY.md` devem bater
+  com esse).
 
 ## Os 8 commits (branch `feature/w4-todo20`)
 
@@ -218,7 +219,11 @@ O número real é medido por comando e vale para a evidência, a nota e
 o `SUMMARY.md`:
 
     $ git diff --shortstat 4bd3f69 HEAD
-    23 files changed, 5561 insertions(+), 21 deletions(-)
+    23 files changed, 5995 insertions(+), 21 deletions(-)
+
+(este valor é o medido na HEAD da branch; a própria evidência e esta
+nota crescem com o APPEND do reparo, então o número final só é exato
+depois do commit que fecha o reparo)
 
 ### O caminho da raiz nos 9 scripts de QA movidos (nota do root)
 

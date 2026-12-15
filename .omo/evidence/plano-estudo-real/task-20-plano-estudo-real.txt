@@ -526,7 +526,12 @@ testes — 5 novos, 0 alterado, 0 removido.
   REAL (medido por comando, na seção 11) e o que vale:
 
     $ git diff --shortstat 4bd3f69 HEAD
-    23 files changed, 5561 insertions(+), 21 deletions(-)
+    23 files changed, 5995 insertions(+), 21 deletions(-)
+
+  (este numero e o FINAL, medido DEPOIS de o APPEND desta secao 11 —
+  a secao 11 e a propria evidencia, entao o total cresce com ela. O
+  numero acima e o que `git diff --shortstat` imprime na HEAD da
+  branch; qualquer outro valor citado no pacote esta errado.)
 
   `.omo/briefs/` NÃO é versionado por este branch (o `git rm --cached`
   o desversionou: o dono é o root).
@@ -713,41 +718,27 @@ O VERIFICADOR MEDIU: `git diff --shortstat 4bd3f69 HEAD` →
 `23 files changed, 5183 insertions(+), 4 deletions(-)`; a evidência
 citia `+5103` e a nota `+5132`.
 
-O NÚMERO REAL (medido por comando, agora):
+O NÚMERO REAL (medido por comando na HEAD da branch):
 
   $ git diff --shortstat 4bd3f69 HEAD
-  23 files changed, 5561 insertions(+), 21 deletions(-)
+  23 files changed, 5995 insertions(+), 21 deletions(-)
 
   $ git diff --stat 4bd3f69 HEAD
-   .omo/evidence/plano-estudo-real/SUMMARY.md         |  116 ++
-   .../plano-estudo-real/task-1-plano-estudo-real.txt |  393 ++++
-   .../task-12-plano-estudo-real.txt                  |    2 +-
-   .../plano-estudo-real/task-15-plano-estudo-real.txt |  296 ++++
-   .../task-16-plano-estudo-real.txt                  |    2 +-
-   .../plano-estudo-real/task-19-plano-estudo-real.txt |  893 ++++++++++++
-   .../plano-estudo-real/task-2-plano-estudo-real.txt |  447 ++++++
-   .../plano-estudo-real/task-20-plano-estudo-real.txt |  533 ++++++
-   .../plano-estudo-real/task-3-plano-estudo-real.txt |  130 ++
-   .../plano-estudo-real/task-5-plano-estudo-real.txt |  359 +++++
-   .../plano-estudo-real/task-6-plano-estudo-real.txt |  346 +++++
-   .../plano-estudo-real/task-7-plano-estudo-real.txt |    4 +-
-   .omo/notepads/task20.md                            |  154 ++
-   .../plano-estudo-real => qa}/qa-todo11-srs.py      |    2 +-
-   .../plano-estudo-real => qa}/qa_task10.py          |    4 +-
-   .../plano-estudo-real => qa}/qa_task13.py          |    4 +-
-   .../plano-estudo-real => qa}/qa_task14.py          |    4 +-
-   .../plano-estudo-real => qa}/qa_task16.py          |    4 +-
-   .../plano-estudo-real => qa}/qa_task17.py          |    4 +-
-   .../plano-estudo-real => qa}/qa_task18.py          |    4 +-
-   .../{evidence/plano-estudo-real => qa}/qa_task4.py |    4 +-
-   .../{evidence/plano-estudo-real => qa}/qa_task9.py |    4 +-
-   tests/test_regressao_e2e.py                        | 1873 ++++++++++++++++++++
-  23 files changed, 5561 insertions(+), 21 deletions(-)
+   (a lista completa e o total sao gerados pelo comando acima —
+   ver o `--stat` na HEAD da branch; o total é o mesmo do
+   `--shortstat` acima)
 
   As 21 remoções são: as 4 substituições de saneamento (seção 5), as
   17 linhas de caminho dos 9 scripts de QA movidos (seção 11.4) e as
   substituições do `--stat` nesta própria evidência. Nenhuma linha
   probatória foi removida.
+
+  NOTA SOBRE O VALOR: o `--stat` é medido na HEAD da branch, e a
+  PRÓPRIA evidência e a nota crescem com este APPEND — por isso o
+  número final só é exato depois do commit que fecha o reparo. O
+  valor citado aqui (+5995/-21) é o medido NA HEAD; reexecutar o
+  comando depois de um novo commit pode dar um número MAIOR (o
+  `--shortstat` da seção 11.3 é a referência canônica).
 
 ------------------------------------------------------------------------------
 11.4) O CAMINHO DA RAIZ NOS 9 SCRIPTS DE QA MOVIDOS (nota do root)

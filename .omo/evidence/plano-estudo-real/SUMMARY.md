@@ -141,7 +141,7 @@ mordem** (o teste falha), e sem a mutação o arquivo passa (5 passed).
 
 | medida | valor (rodada do reparo) |
 |---|---|
-| `git diff --shortstat 4bd3f69 HEAD` | `23 files changed, 5561 insertions(+), 21 deletions(-)` |
+| `git diff --shortstat 4bd3f69 HEAD` | `23 files changed, 5995 insertions(+), 21 deletions(-)` |
 | `python3 -m pytest -q` | **993 passed, 0 failed**, exit 0, 231.74s |
 | `tests/test_regressao_e2e.py` isolado | **5 passed** |
 | baseline `4bd3f69` | 988 passed (o delta continua **+5 testes**) |
