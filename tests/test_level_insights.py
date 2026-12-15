@@ -545,6 +545,30 @@ def test_insights_llm_suggestion_never_changes_the_band(client, ana):
     assert _perfil_leitura(ana["id"])["nivel"] == "A1"
 
 
+def test_insights_manual_source_prefixes_the_pause_over_a_stale_reason(
+    client, ana
+):
+    """(1d) com `level_reason` gravado de uma decisão ANTERIOR (que não
+    fala de pausa), a rota PREPÕE o motivo da pausa manual — a
+    precedência é da rota, não um efeito colateral do motor."""
+    _perfil(ana["id"], nivel="A1", level_source="manual")
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE user_learning SET level_reason = ? WHERE user_id = ?",
+                ("faixa mantida em A1: motivo de uma decisão ANTERIOR", int(ana["id"])),
+            )
+    finally:
+        conn.close()
+
+    corpo = _insights(client)
+
+    assert corpo["source"] == "manual"
+    assert corpo["reason"].startswith(level.MOTIVO_PAUSA_MANUAL)
+    assert "motivo de uma decisão ANTERIOR" in corpo["reason"]
+
+
 # ===========================================================================
 # (2) A rota é LEITURA PURA: NADA é gravado
 # ===========================================================================
@@ -746,6 +770,34 @@ def test_insights_reason_says_the_band_was_not_re_evaluated(client, ana):
 
     corpo = _insights(client)
 
+    assert "ainda não reavaliada" in corpo["reason"]
+
+
+def test_insights_shows_the_persisted_band_not_the_speculative_estimate(
+    client, ana
+):
+    """A faixa mostrada é a PERSISTIDA (`user_learning.nivel`), NUNCA a
+    estimativa especulativa do motor: com tudo pronto para promover mas
+    SEM `evaluate_session` (o gatilho é o `plan/finish`), o motor estima
+    A2 e a rota mostra A1 (o que está gravado) + a nota de "ainda não
+    reavaliada"."""
+    _perfil(ana["id"], nivel="A1", level_source="placement")
+    _retencao_alta(ana["id"], prefixo="v")
+    sessao_antiga = _sessao(ana["id"], T0)
+    _bateria(ana["id"], sessao_antiga, "A1-U1", T0)
+    sessao_nova = _sessao(ana["id"], T0 + DIA)
+    _bateria(ana["id"], sessao_nova, "A1-U1", T0 + DIA)
+    _sondagem(ana["id"], sessao_nova, "A2-U1", score=1.0, quando=T0 + DIA)
+
+    # O motor ESTIMARIA a promoção (mas a gravação é do `plan/finish`).
+    estimativa = level.estimate_band(ana["id"])
+    assert estimativa["nivel"] == "A2"
+
+    corpo = _insights(client)
+
+    # A rota mostra o PERSISTIDO (A1), não a estimativa (A2).
+    assert corpo["nivel"] == "A1"
+    assert _perfil_leitura(ana["id"])["nivel"] == "A1"
     assert "ainda não reavaliada" in corpo["reason"]
 
 
