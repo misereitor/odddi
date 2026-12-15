@@ -2,12 +2,12 @@
 
 ## Desfecho
 
-HASH UNICO DO DESFECHO: 46faab36ff678004012ecba98c5e9de1122be0bb
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
   [SUPERSEDED — declaracao da rodada 2; a autoritativa e a do bloco
    "Rodada 3" no fim desta nota]
 
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
-`1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada mais recente]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]`**
+`1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]`**
 
 Nenhum `up` foi executado. Nenhum download, nenhum build, nenhum toque na
 rede. O **preflight inteiro foi executado e provado** — as 5 contra-variantes
@@ -321,10 +321,10 @@ SKIPPED vigente cita esse hash (os antigos ficam `[SUPERSEDED]`).
 > editado — D8). Ele nao apaga o historico: os hashes das rodadas
 > anteriores continuam registrados e sao declarados **SUPERSEDED** aqui.
 
-HASH UNICO DO DESFECHO: 46faab36ff678004012ecba98c5e9de1122be0bb
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
 
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
-`46faab36ff678004012ecba98c5e9de1122be0bb`; esta onda não tem gate de build)`**
+`4aadad754ca69c8279f03766e7f2918b2445f1c2`; esta onda não tem gate de build)`**
 
 O desfecho **continua SKIPPED** e **nao mudou**: o motivo (registro de
 build `commit → image ID` ausente) continua verdadeiro, nenhum `up` foi

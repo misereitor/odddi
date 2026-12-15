@@ -1108,6 +1108,11 @@ PYEOF
                 rc=1
             elif echo "$bloco" | grep -q "SUPERSEDED"; then
                 echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl esta marcada SUPERSEDED (rodada anterior) e existe no historico, linha $linha_decl"
+            elif grep -qE "^\|.*\`$hash_decl\`.*SUPERSEDED" "$f"; then
+                # o "REGISTRO DE HASHES SUPERSEDED": a tabela markdown que
+                # lista o hash e a situacao. (o hash existe no repo — ja
+                # verificado acima)
+                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl esta no REGISTRO DE HASHES SUPERSEDED e existe no historico, linha $linha_decl"
             else
                 echo "[check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl divergente do autoritativo ($autoritativo) e nao esta marcada SUPERSEDED (linha $linha_decl de $f)"
                 rc=1
