@@ -28,6 +28,15 @@
   <section class="cartao" aria-labelledby="titulo-guardado">
     <h2 id="titulo-guardado">O que fica guardado</h2>
     <p>Neste servidor ficam guardados: sua conta (nome e e-mail), as mensagens que você troca com a Mia e as correções dela, seu vocabulário e suas revisões, suas preferências (objetivo, apoio em português, voz) e as transcrições do que você falou. É isso que permite continuar suas conversas e mostrar seu progresso.</p>
+    <h3>O que é derivado</h3>
+    <p>Além disso, o servidor guarda alguns registros que são <strong>derivados</strong> do que você fez — eles não são conteúdo novo, são um resumo calculado a partir do seu histórico:</p>
+    <ul>
+      <li><strong>Evidência de aprendizagem</strong>: para cada item do plano, o estado da evidência (<code>verificada</code>, <code>praticada</code> ou <code>desconhecida</code>), o resultado da avaliação e as referências necessárias (unidade, passo, item, sessão e, quando houver, o comprovante da transcrição).</li>
+      <li><strong>Ladder de reparo</strong>: a família de erro ativa na sessão e o degrau do apoio que a Mia aplicou, por ocorrência (não por item), com a referência da sessão e da ocorrência.</li>
+      <li><strong>Histórico de nível</strong>: as mudanças da faixa de trabalho, com a data, o motivo e a evidência que as justificou. Ele é acrescentado, nunca sobrescrito.</li>
+    </ul>
+    <p><strong>Esses registros guardam a versão da regra que os produziu</strong> — no sentido de que cada registro carrega <strong>a referência da regra aplicada e as referências necessárias para reconstituí-la</strong>: a evidência guarda o estado, o resultado, o tipo do item e a <code>curriculum_version</code> do passo que a produziu; o ladder guarda a família de erro, o degrau e as chaves da ocorrência; o histórico de nível guarda o par (de → para), a data, o motivo e a evidência consultada (número de sessões elegíveis, accuracy da bateria, retenção, sondagem e as condições que faltaram). Assim é sempre possível saber por que um número aparece e qual regra o produziu — e, se a regra mudar no futuro, os registros antigos continuam identificando a regra que os produziu, porque nada é reescrito em silêncio.</p>
+    <p>Nenhum desses registros é uma medição feita por um modelo de linguagem: a <strong>avaliação é sempre calculada por regra no servidor</strong>, e o conteúdo guardado é o mínimo necessário para a conta, a evidência e o histórico.</p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-processamento">
@@ -42,6 +51,7 @@
     <p>A gravação da sua fala é enviada só para ser transcrita e é <strong>apagada logo após a transcrição</strong>. O que fica guardado é o texto transcrito, não o áudio. No modo manual você confere o texto antes de enviar; na <strong>conversa por voz contínua</strong> a fala transcrita é enviada automaticamente para a conversa continuar (o texto aparece na tela), porque é esse o modo que você escolheu ao tocar em iniciar.</p>
     <p><strong>Conversa por voz contínua:</strong> o microfone só fica ligado enquanto o indicador de escuta estiver ativo na página da conversa (estados como “Pode falar” ou “Ouvindo você”). Pausar, encerrar ou trocar de aba desliga o microfone na hora. Enquanto a Mia fala, a escuta fica suspensa para a voz dela não ser gravada como se fosse sua.</p>
     <p>O cache de áudio que existe no servidor é só da voz da tutora (as respostas dela já sintetizadas). Áudio seu não é guardado.</p>
+    <p><strong>Nenhum áudio é duplicado.</strong> A gravação da sua fala é apagada logo após a transcrição e não é copiada para nenhum outro lugar: o registro de <strong>evidência</strong> de aprendizagem guarda apenas o <strong>texto</strong> transcrito (e o seu hash, calculado no servidor), e o histórico de erro e o degrau do reparo também <strong>não guardam áudio nem transcrição duplicados</strong> — guardam apenas referências (sessão, ocorrência, família de erro, degrau). Se você ouvir que o áudio não é duplicado, é porque a única cópia que existiu foi removida depois da transcrição.</p>
     <p><strong>Fala misturando português e inglês:</strong> a transcrição automática escolhe o idioma dominante de cada gravação. Se você falar uma frase em português e outra em inglês seguidas, o texto transcrito pode sair todo num idioma só — confira o texto antes de enviar (você pode corrigir na caixa de transcrição) ou escolha o idioma manualmente no seletor "Idioma da transcrição" da conversa.</p>
   </section>
 

@@ -155,3 +155,101 @@ Achados do QA ao vivo (corrigidos na mesma rodada):
   real do aparelho desliga a página de outros jeitos).
 - **Android físico** com conexão segura (ver `docs/android.md`):
   nada aqui foi executado em aparelho.
+
+## R8 — 12 verificações novas (todo 19, documentação do gate e do currículo)
+
+Rodada de **documentação + verificação por máquina** do todo 19. Nenhuma
+operação de Compose, nenhum container de produção tocado, nenhum volume
+real lido ou escrito; o QA de banco usou **DB temporário**
+(`/tmp/qa-task19-plan-*/qa.db`) e a leitura do repo.
+
+Convenção desta rodada (mesma da rodada R4):
+
+- **FEITO** — executado de verdade aqui, método indicado.
+- **NAO VERIFICADO (aparelho real)** — **só** um Android físico com
+  microfone físico prova; nada aqui afirma o contrário. **A plataforma
+  NÃO foi validada em hardware.**
+
+| # | Verificação | Estado | Método e evidência |
+|---|---|---|---|
+| 1 | Conteúdo curado (336/84/84) e fonte única do currículo | **FEITO** | `app/curriculum.py` (`load_curriculum`): 34 unidades, **336** palavras, **84** frases-modelo, **84** tópicos de conversa. Nenhum outro módulo lê o JSON cru — o loader é a porta única (plano, prompt, seeding do SRS e placement passam por ele). Evidência executável: `.omo/evidence/plano-estudo-real/qa_task19_checks.py` (check 1). |
+| 2 | Escada de 4 passos por unidade (volume fixo + tipo de evidência) | **FEITO** | `curriculum.unit_steps("A1-U1")`: `s1` reconhecer/`verificada` ×3, `s2` construir/`verificada` ×2, `s3` produzir_apoiado/`praticada` ×1, `s4` produzir_livre/`praticada` ×1; a tarefa `new` carrega `s1`+`s2`+`s3` = **6** itens e o `s4` fica para dia posterior. `step_id` gravado é sempre o completo (`A1-U1-s4`). |
+| 3 | Regra 19: gabarito fora do payload público | **FEITO** | `curriculum.public_steps()` de A1-U1: **0** ocorrências de `answer_key`/`keywords`/`expected_word` nos 7 itens; o `s3` também não carrega `can_do` (contexto que entregaria a tradução da palavra em branco). Cobertura: `tests/test_attempts_v2.py::test_details_json_nunca_carrega_o_gabarito`. |
+| 4 | Contrato de evidência de 3 estados (o LLM nunca dá nota) | **FEITO** | `app/scoring.classify_evidence`: `verificada` (confiança 1.0), `praticada` (item de produção), `desconhecida` (confiança 0.10 < `STT_MIN_CONFIDENCE`=0.75). `score_closed_item` em item `praticada` **levanta erro** — produção aberta nunca recebe nota. |
+| 5 | Plano do dia determinístico; `meta_dia_min` e `goal` moldam o plano | **FEITO** | `app/plan.build_today_plan(uid)` duas vezes com o mesmo relógio → `plan_id` **idêntico**. `meta_dia_min`=15 é **alvo, não teto**; `minimo_do_dia`=5 = `fixos`(5) + `sondagem`(0) (a fórmula, nunca o literal 9). `goal` vazio cai em `sem_afinidade` — o `plan_id` não varia por onboarding pulado. |
+| 6 | Regra 4: o auto-relato (`autoavaliado`) não gera `verificada` | **FEITO** | `app/learning.py` → `scoring.record_self_report`: grava `review_source='auto'`, **não** grava evidência `verificada`, **não** resolve oportunidade e **não** conta para `vocab_dominio` (só reagenda a palavra pelo SM-2 legado). **Executado**: após `record_self_report(grade=3)`, a contagem de `attempts` com `evidence_state='verificada'` do usuário = **0**. |
+| 7 | Regra 10: retenção 7d com coorte fechada e denominador explícito | **FEITO** | `app/scoring.retention_7d`: a coorte é a janela **fechada** `[now-7d, now]` das oportunidades `source='curated'`; o **denominador é toda** a coorte (as `expirada` continuam contando) e `source='llm'` nunca entra; com `n < 3` (`RETENTION_COHORT_MIN_ITEMS`) o valor é `null`. Cobertura: `tests/test_scoring.py::test_retention_le_a_oportunidade_e_nao_o_vocab_due_at`. |
+| 8 | Regras 15 e 16: bateria fechada e prova do STT | **FEITO** | `BAND_MIN_VERIFIED_ITEMS`=3 (fonte única, reexportada por `app/plan.py` e `app/level.py`): o canal SRS **não** entra na bateria e a sondagem é avaliada à parte. `STT_MIN_CONFIDENCE`=0.75: texto **editado** (hash ≠ do reconhecido) → `desconhecida`; `confidence < 0.75` → `desconhecida` (nunca 422). O `text_hash` é calculado no servidor. |
+| 9 | Migração v10 + gate de deploy (ordem fixa) e recusa sem gate válido | **FEITO** | `app/db.py`: `SCHEMA_USER_VERSION = 10`, migração versionada, idempotente, em transação explícita. `app/main.py` chama `db.init_db()` no boot → **QUALQUER `compose up` do projeto padrão É uma migração**. `scripts/backup-db.sh` tem os modos `--mark-quiesced` / `--check-offline` / `--verify-gate` / `--restore-real` e **aborta** sem `--allow-default-project` no projeto padrão; `scripts/audit_prod.sh` tem `--read-only` como **único** modo de auditoria (sem operação de Compose). A **ordem fixa** (disco ≥ 25 GiB → quiesce → snapshot offline → `--verify-gate --allow-migration` → migração autorizada → sobe) está em `docs/runbook.md` § 8. |
+| 10 | Voz contínua no Android com microfone físico | **NÃO VERIFICADO (aparelho real)** | `docs/android.md` Opções A (USB/`adb reverse tcp:3100`) e B (Tailscale+HTTPS) descrevem o caminho, mas **neste ambiente não existe Android físico**: o que só se prova aqui é o **mic FAKE** do Chromium (R7), que **não** é microfone real. Limiares de RMS, silêncio para fim de fala (900/1400/2000 ms) e sensibilidade com voz humana, distância e ruído de ambiente: **não verificado**. |
+| 11 | STT com fala humana real + TTS real (qualidade de áudio) | **NÃO VERIFICADO (aparelho real)** | O STT foi exercitado com fixtures de **voz sintetizada** (`tests/fixtures/stt_cases.json`) e o TTS com WAV gerado no host. A confiança do whisper **não é calibrada** (`app/stt.py`) e a confiança declarada pelo navegador **não é confiável** (a prova é o `text_hash` do servidor). Qualidade com fala humana e o áudio no alto-falante do aparelho: **não verificado**. |
+| 12 | PWA instalável + modo offline no aparelho | **NÃO VERIFICADO (aparelho real)** | O service worker e o manifest existem no repo (`app/static/sw.js`, `app/static/manifest.webmanifest`) e o modo offline foi verificado no navegador do **host**; a **instalação pela tela inicial** do Chrome Android e o modo `standalone` de verdade não são prováveis sem o aparelho. **Não verificado**. |
+
+**Onde o Playwright roda (aceite 3 do todo 19).** Os QA de navegador de
+todos os todos 13, 14, 15, 16 e F3 rodam com o **playwright instalado
+no HOST do executor**, apontando para o servidor local. O
+`requirements.txt` **não** ganhou `playwright` e o `Dockerfile` **não**
+mudou por causa disso — nenhuma dependência nova entrou na imagem
+(nenhum download de browser dentro do container).
+
+**Resumo desta rodada**: **9** verificações **FEITO** (por máquina) e
+**3** marcadas **NÃO VERIFICADO (aparelho real)**. A plataforma **não**
+foi validada em hardware nesta rodada.
+
+### Pendências herdadas registradas nesta rodada
+
+- **Acentos nas mensagens de erro do backend — CORRIGIDO no follow-up
+  do todo 19.** As 3 mensagens de `app/tutor.py` que iam cruas ao aluno
+  (sem acento) foram corrigidas — **só o texto da mensagem** mudou
+  (nenhuma lógica, assinatura, rota, status code ou teste):
+  - `app/tutor.py:1606` — `"unit_id nao existe no curriculum"` →
+    `"unit_id não existe no currículo"`
+  - `app/tutor.py:1695` — `"Nao encontrado"` → `"Não encontrado"`
+  - `app/tutor.py:2025` — `"lesson_unit_id nao existe no curriculum"` →
+    `"lesson_unit_id não existe no currículo"`
+  - O commit é o **follow-up do todo 19** (branch `feature/w4-todo19`).
+    A pendência **não fica mais aberta** e **não depende** do todo 17 (que
+    é de UI e nunca tocou `app/tutor.py`).
+  - **Nota**: as mensagens equivalentes de `app/learning.py:241` e
+    `app/learning.py:1161` (`"Nao encontrado"`) continuam sem acento —
+    o root autorizou o executor do 19 a mexer **apenas** em
+    `app/tutor.py`; as de `app/learning.py` ficam como pendência para
+    quem for dono do backend (arquivo:linha registrados aqui).
+- **D6** — a contagem de "palavras vencidas" da home (`vocab_due`) usa a
+  tabela `vocab`, enquanto o plano usa `review_opportunities` — as duas
+  **divergem por construção**. Rastreável em:
+  - `app/db.py:2339` — `"vocab_due"`: conta `vocab` com `due_at <= now`
+    (o SM-2 legado reescreve `due_at` a cada revisão);
+  - `app/static/app.js:265` — a home consome esse campo;
+  - `app/plan.py:1361` — a fila do plano lê `review_opportunities`
+    (chave palavra × unidade × vencimento).
+  - Documentado em `docs/curriculum.md` § 6. **Nenhum** dos checks 1–9
+    afirma que as duas contagens coincidem.
+- **D7** — o título da home anuncia o `meta_dia_min` (o **alvo**), e
+  não a meta **efetiva** do dia (`max(meta_dia_min, fixos + sondagem)`).
+  Rastreável em:
+  - `app/plan.py:247-248` — o payload do plano devolve os **dois**
+    números (`meta_dia_min` = alvo, `meta_efetiva` = o que dimensiona os
+    itens);
+  - `app/plan.py:327` — `meta_efetiva = max(meta_dia_min,
+    fixos + sondagem_min)`;
+  - o título da home que escolhe o `meta_dia_min` está na branch
+    `feature/w3-todo13` (`app/static/app.js:3646`, `metaDoPlano`) e
+    **ainda não está mergeado** nesta branch — por isso a divergência é
+    **latente** aqui, não visível nesta árvore.
+  - Documentado em `docs/curriculum.md` § 6.
+- **D8** — `erro.dados` carrega o corpo inteiro do erro em todo erro
+  (verboso, mas é o que a UI tem para mostrar). Rastreável em
+  `feature/w3-todo13` (`app/static/app.js:661` — `erro.dados = dados` —
+  e `app/static/app.js:3711-3712`, que lê `erro.dados.detail`):
+  **também ainda não mergeado** nesta branch. Documentado em
+  `docs/curriculum.md` § 6.
+- **Débito O1** (todo 7) — `_gravar_assignment` faz `UPDATE` da
+  sessão **aberta** com `plan_id` novo → `occurrence_id` novas →
+  evidência órfã. Rastreável em `app/learning.py:1381-1430`
+  (função `_gravar_assignment`) e, em especial, no `UPDATE` de
+  `app/learning.py:1415-1429`, que sobrescreve `assignment_json`,
+  `plan_id`, `unit_id` e `step_id` da sessão **já aberta** — as
+  `occurrence_id` antigas ficam órfãs. **Não** é do escopo do todo 19 e
+  **não** está coberto por nenhuma das verificações acima: os checks 1–9
+  **não** afirmam nada sobre esse caso.
