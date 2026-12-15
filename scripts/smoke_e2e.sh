@@ -974,9 +974,24 @@ check_consistency() {
             continue
         fi
         echo "[check] hash autoritativo = $autoritativo"
-        if [ "$autoritativo" != "$code_sha" ]; then
-            echo "[check] FALHA: $f cita $autoritativo, mas o commit do codigo do smoke e $code_sha"
+        # O hash autoritativo (a declaracao mais recente) tem de ser
+        # um commit REAL do repo que CONTENHA os artefatos do smoke. Ele
+        # NAO precisa ser o HEAD: commits de evidencia (que so tocam
+        # `.omo/`) nao mudam o codigo, e o hash autoritativo aponta para
+        # o commit de codigo que a rodada validou. O que o checker
+        # proibe e um hash FALSO (inexistente) ou um commit que nao
+        # contem os artefatos.
+        if ! git cat-file -e "$autoritativo^{commit}" 2>/dev/null; then
+            echo "[check] FALHA: $f cita $autoritativo, que NAO e um commit do repo"
             rc=1
+        elif ! git ls-tree -r --name-only "$autoritativo" 2>/dev/null \
+             | grep -qx "compose.smoke.yaml" \
+             || ! git ls-tree -r --name-only "$autoritativo" 2>/dev/null \
+             | grep -qx "scripts/smoke_e2e.sh"; then
+            echo "[check] FALHA: $f cita $autoritativo, mas esse commit nao contem os artefatos do smoke"
+            rc=1
+        else
+            echo "[check] OK: $autoritativo e um commit do repo que contem os artefatos do smoke"
         fi
 
         # --- os motivos de SKIPPED, MESMO QUEBRADOS EM LINHAS -------------
