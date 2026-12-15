@@ -1,0 +1,247 @@
+todo 13 — Home: CTA primário do plano de hoje
+==============================================
+branch: feature/w3-todo13   (worktree /opt/odddi-wt/w3-todo13)
+base:   da2e7a8 (feat(api): currículo, passos e plano de hoje)
+commits: 2b7d84f + aaf71ac  — "feat(ui): CTA do plano de hoje na home"
+
+
+1. O QUE FOI IMPLEMENTADO
+-------------------------
+app/static/index.html  (o bloco "O que faço agora" — o CONTEUDO abaixo do
+titulo `<h2 id="titulo-recomendado">O que faço agora</h2>`, que ficou
+INTACTO):
+  - #home-recomendado-texto  → o TITULO do plano de hoje ("Sessão de hoje ·
+    ~15 min"), com a meta vinda da API
+  - #home-plano-motivo       → a razao do dia (`reason` do servidor)
+  - #home-plano-can-do       → o can-do ALVO da tarefa (`can_do`)
+  - #home-plano-razoes       → a RAZAO de cada item (`reason` de cada item)
+  - #home-palavras-vencidas  → a contagem de vencidas com o rotulo CORRETO
+    ("palavras", nunca "frases" — o dado e `vocab_due`)
+  - #home-plano-erro         → o estado de ERRO (role="alert")
+  - #home-plano-retry-btn    → o botao de RETRY (re-chama a API)
+  - #home-plano-completo     → o link para o plano completo COM o hash de
+    retorno (/plano#plano-hoje)
+  - #home-recomendado-link   → o CTA UNICO (era `<a>`, virou `<button>`:
+    ele INICIA a sessao no servidor antes de navegar — um `<a>` nao pode
+    fazer o POST e so depois navegar)
+
+app/static/app.js:
+  - `apiFetch` passou a expor o corpo da resposta no erro (`erro.dados`) e
+    traduz `detail` em texto legivel (`textoDoDetalhe` — nunca
+    "[object Object]"; o 409 do plano devolve `detail` como OBJETO
+    `{reason, message}`).
+  - helpers PUROS (testaveis com node): `metaDoPlano`, `tituloDoPlano`,
+    `canDoDoPlano`, `razoesDoPlano`, `rotuloPalavrasVencidas`,
+    `sessaoAtivaDoPlano`, `motivoDoConflito`, `textoDoDetalhe`.
+  - `renderPlanoNaHome` (estados: carregando / plano / sem plano / erro),
+    `carregarPlanoNaHome` (GET plan/today + GET plan/current),
+    `iniciarPlanoDoDia` (POST plan/start + UMA retentativa no 409
+    `plano_desatualizado`), `iniciarSessaoDoPlano` (o clique) e
+    `irParaConversaDoPlano` (navega para /conversa com session_id/unit_id/
+    step_id na URL + `inglesia.pendingUnit` no storage).
+  - Os DOIS ramos antigos ("Você tem N frases para revisar hoje" ->
+    /plano | "Que tal uma conversa curta" -> /conversa) foram REMOVIDOS.
+
+tests/test_frontend.py:
+  - `test_r2_home_onboarding_placement_static_contracts` ATUALIZADO (o
+    aceite 6b): os dois rotulos antigos foram trocados pela exigencia do
+    CTA do plano (#home-recomendado-link + "Sessão de hoje" + "Objetivo de
+    hoje") e ganhou a assert de AUSENCIA dos rotulos antigos. Todos os
+    demais asserts do teste foram preservados.
+  - 8 testes NOVOS (todos casam `-k "home or cta"`).
+
+
+2. VERIFICAÇÃO — COMANDOS E SAÍDAS
+-----------------------------------
+$ node --check app/static/app.js
+exit=0 (OK)   [sem saída = sem erro de sintaxe]
+
+$ python3 -m pytest -q tests/test_frontend.py -k "home or cta"
+.........                                                                [100%]
+9 passed, 25 deselected in 1.33s
+
+  (contagem conferida no output: 9 testes COLETADOS — >= 1. Nenhum `-k`
+  vazio.)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "home or cta" --collect-only
+tests/test_frontend.py::test_r2_home_onboarding_placement_static_contracts
+tests/test_frontend.py::test_home_cta_expoe_o_id_do_cta_e_os_marcadores_do_plano
+tests/test_frontend.py::test_home_cta_um_unico_cta_e_sem_os_dois_ramos_antigos
+tests/test_frontend.py::test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova
+tests/test_frontend.py::test_home_cta_texto_do_servidor_nao_inventado
+tests/test_frontend.py::test_home_cta_node_helpers_do_plano
+tests/test_frontend.py::test_home_cta_rota_do_plano_responde_para_o_aluno
+tests/test_frontend.py::test_home_cta_html_renderizado_nao_diz_frases_para_revisar
+tests/test_frontend.py::test_home_cta_rotulo_da_contagem_de_palavras_vencidas
+
+9/34 tests collected (25 deselected) in 0.26s
+
+$ python3 -m pytest -q tests/test_frontend.py
+..................................                                       [100%]
+34 passed in 9.10s
+
+$ python3 -m pytest -q            (suite completa)
+811 passed in 184.59s (0:03:04)
+
+$ grep -rn "Revisar frases de hoje\|Fazer uma conversa curta\|frases para revisar" app/static/
+grep exit=1   (1 = ZERO ocorrencias — os dois ramos foram REMOVIDOS,
+               nao renomeados)
+
+
+3. MANUAL-QA (Playwright 390x844 + mock LLM + API mockada)
+----------------------------------------------------------
+$ python3 .omo/evidence/plano-estudo-real/qa_task13.py
+exit=0
+
+Artefato do QA: `.omo/evidence/plano-estudo-real/qa_task13.py`
+(DB TEMPORARIO em /tmp/qa-task13-*, mock LLM `tests/mock_llm_server.py`,
+uvicorn em porta efemera de loopback, Playwright chromium a 390x844 —
+NENHUMA porta de producao tocada, NENHUM container tocado).
+
+Saida (30 verificacoes, 0 falhas):
+
+==============================================================================
+(2) HAPPY — plan/today com 3 itens: 1 CTA, meta, can-do e 3 razoes
+==============================================================================
+[PASS] exatamente 1 #home-recomendado-link
+         count=1
+[PASS] o texto traz a meta da API
+         texto='Sessão de hoje · ~15 min'
+[PASS] o titulo do plano esta presente
+         texto='Sessão de hoje · ~15 min'
+[PASS] o can-do alvo da tarefa aparece
+         can_do='Objetivo de hoje: Cumprimentar pessoas e me apresentar em inglês'
+[PASS] as 3 razoes do servidor aparecem
+         razoes=['repetir: Cumprimentar pessoas e me apresentar em inglês', 'nova: viagem', 'revisar: palavra vencida']
+[PASS] a razao do dia vem do servidor
+         motivo='hoje: 3 palavras para revisar; mínimo do dia: 9 min'
+[PASS] (5) o HTML nao diz 'frases para revisar'
+[PASS] (5) o rotulo antigo saiu do HTML
+[PASS] (d) a contagem de vencidas usa PALAVRAS (nunca 'frases')
+         texto='Nenhuma palavra a revisar hoje.'
+[PASS] o link do plano completo mantem o hash de retorno
+         href=/plano#plano-hoje
+
+==============================================================================
+(3) FALHA — plan/today com 500: estado de erro + retry FUNCIONAL
+==============================================================================
+[PASS] a home mostra o estado de erro
+         erro='Não foi possível carregar o plano de hoje: erro interno do plano'
+[PASS] a home nao fica vazia
+[PASS] um novo clique RE-CHAMA a API do plano
+         requests=1
+
+==============================================================================
+(4) SEM PLANO — plan/today com 0 itens: acao possivel, sem texto quebrado
+==============================================================================
+[PASS] estado 'sem plano' sem texto quebrado
+         texto='Hoje não há itens no plano.'
+[PASS] o estado 'sem plano' mantem uma acao possivel
+         href=/plano#plano-hoje
+[PASS] sem plano nao mostra erro nem retry
+
+==============================================================================
+(6) CLIQUE — o CTA cria a sessao (plan/start REAL) e navega p/ /conversa
+==============================================================================
+[PASS] o CTA chamou POST /api/learning/plan/start 1 vez
+         requests=1
+[PASS] a navegacao leva o unit_id
+         url=http://127.0.0.1:52061/conversa?session_id=1&unit_id=A1-U1&step_id=A1-U1-s2
+[PASS] a navegacao leva o step_id
+         url=http://127.0.0.1:52061/conversa?session_id=1&unit_id=A1-U1&step_id=A1-U1-s2
+[PASS] exatamente 1 sessao de plano criada (sem duplicata)
+         sessoes=[{'id': 1, 'status': 'em_andamento', 'plan_id': '6768851ef7...', 'unit_id': 'A1-U1', 'step_id': 'A1-U1-s2'}]
+[PASS] a sessao criada fica 'em_andamento'
+         status=['em_andamento']
+[PASS] o storage leva a unidade pendente
+         storage='{"unit_id":"A1-U1"}'
+
+==============================================================================
+(6c) RETOMADA — sessao ATIVA: o CTA NAO chama plan/start (0 requests)
+==============================================================================
+[PASS] o CTA oferece retomar a sessao aberta
+         rotulo='Continuar a sessão de hoje'
+[PASS] 0 requests a plan/start com a sessao ativa
+         requests=0
+[PASS] navega retomando a MESMA session_id
+         url=http://127.0.0.1:52061/conversa?session_id=77&unit_id=A1-U1&step_id=A1-U1-s3
+
+==============================================================================
+(6c-b) SESSAO STALE — o CTA chama plan/start 1 vez (rollover do servidor)
+==============================================================================
+[PASS] com sessao stale o CTA chama plan/start 1 vez
+         requests=1
+
+==============================================================================
+(6c-c) 409 plano_desatualizado — recarrega 'today' e refaz o start (2x)
+==============================================================================
+[PASS] exatamente 2 requests a plan/start (1 retentativa)
+         requests=2
+[PASS] o CTA recarrega o plan/today antes de refazer o start
+         requests_today=2
+[PASS] navega com a sessao nova
+         url=http://127.0.0.1:52061/conversa?session_id=91&unit_id=A1-U1&step_id=A1-U1-s1
+[PASS] contagem de sessoes de plano no banco (informativo)
+         sessoes_plano=1
+
+==============================================================================
+RESULTADO
+==============================================================================
+total: 30 verificacoes
+falhas: 0
+
+Mapa do aceite -> onde esta provado:
+ (1) node --check ......................... secao 2 (exit=0)
+ (2) 1 CTA + meta + can-do + 3 razoes .... QA (2) + test_home_cta_node_helpers_do_plano
+ (3) 500 -> erro + retry funcional ....... QA (3) + test_home_cta_expoe_o_id_do_cta_e_os_marcadores_do_plano
+ (4) 0 itens -> "sem plano" .............. QA (4)
+ (5) nunca "frases para revisar" ......... QA (5) + test_home_cta_html_renderizado_nao_diz_frases_para_revisar
+ (6) clique cria sessao e navega .......... QA (6) (com plan/start REAL, 1 sessao no banco)
+ (6c) retomada (0 start) / stale (1) /
+      409 (2 starts, 1 sessao) ............ QA (6c), (6c-b), (6c-c)
+ (6b) teste estatico atualizado ........... test_r2_home_onboarding_placement_static_contracts
+ (d)  rotulo "palavras" .................. QA (d) + test_home_cta_rotulo_da_contagem_de_palavras_vencidas
+
+
+4. GIT DIFF --STAT (base da2e7a8 -> HEAD aaf71ac)
+-------------------------------------------------
+ .omo/evidence/plano-estudo-real/qa_task13.py | 528 +++++++++++++++++++++++++++
+ app/static/app.js                            | 323 +++++++++++++++-
+ app/static/index.html                        |  14 +-
+ tests/test_frontend.py                      | 217 ++++++++++-
+ 4 files changed, 1064 insertions(+), 18 deletions(-)
+
+commits:
+ 2b7d84f feat(ui): CTA do plano de hoje na home
+   app/static/app.js | 325 +++++++++++++++++++++++++++++++++++++++++++++++--
+   app/static/index.html |  13 +-
+   tests/test_frontend.py | 189 +++++++++++++++-
+ aaf71ac feat(ui): CTA do plano de hoje na home
+   .omo/evidence/plano-estudo-real/qa_task13.py | 528 +++++++++++++++++++++++++++
+   app/static/app.js                            |  12 +-
+   app/static/index.html                        |   1 +
+   tests/test_frontend.py                      |  28 ++
+
+
+5. FORA DO ESCOPO / DECISÕES DE CONFLITO
+-----------------------------------------
+- O `#home-recomendado-link` virou `<button>` (o id e o slot foram
+  PRESERVADOS): um `<a>` nao consegue POSTar o `plan/start` e so depois
+  navegar; o briefing exige que o CTA INICIE a sessao.
+- O texto da contagem de vencidas foi para `#home-palavras-vencidas` (um
+  `<p>` NOVO): `#home-recomendado-texto` passou a ser o TITULO do plano
+  (exigido pelo aceite 2: "o texto contém 15 min ou a meta vinda da
+  API"). O rotulo antigo ("frases") sumiu; o requisito (d) continua
+  cumprido num lugar proprio.
+- `apiFetch` ganhou `erro.dados` (o corpo da resposta) e o `detail`
+  OBJETO do 409 virou texto legivel: sem isso o CTA nao conseguiria
+  distinguir `plano_desatualizado` (que TEM retentativa) de
+  `unidade_conflitante` (que NAO tem) — e a home mostraria
+  "[object Object]" ao aluno.
+- Nenhuma rota nova no backend; nenhuma dependencia nova; nada tocado
+  em `app/tutor.py`, `app/learning.py`, `app/db.py`, `app/plan.py`,
+  `app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`,
+  `Dockerfile`, `requirements.txt`, `.env`, `app/static/sw.js`,
+  `app/static/manifest.webmanifest` ou `app/static/style.css`.
+- O `streak` continua exibido (nao e o herói: o bloco "Seu progresso"
+  fica DEPOIS do CTA, e o CTA nao mostra pontuacao/XP/medalha).
