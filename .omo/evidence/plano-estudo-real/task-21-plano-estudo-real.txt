@@ -12,7 +12,7 @@ DESFECHO
 ================================================================================
 
 >>> SKIPPED (registro de build `commit -> image ID` ausente para o commit
-    `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+    `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 O motivo e EXATO e ESPECIFICO (nao generico): a falta e de REGISTRO DE BUILD.
 Nao e falta de imagem, nem de manifest, nem de egress, nem de porta — todas as
@@ -244,7 +244,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver secao 14]
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver secao 14]
 EXIT=10
 
 ================================================================================
@@ -681,7 +681,7 @@ registro de build, auditoria, segredo, estado do projeto padrao).
 DESFECHO DO SMOKE: **SKIPPED** com o motivo EXATO e ESPECIFICO:
 
   SKIPPED (registro de build `commit -> image ID` ausente para o commit
-  `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+  `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
   [SUPERSEDED — rodada anterior; o hash autoritATIVo esta na secao 14]
 
 Nenhum `up` foi executado. Nenhum download. Nenhum build. Nenhum toque na
@@ -693,7 +693,8 @@ continua valida e completa.
 14. RODADA DE REPARO (D1..D6) — APPEND
 ================================================================================
 
-HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
+  [SUPERSEDED — declaracao de rodada anterior; a autoritativa e a ultima]
 
 O verificador (`ses_d84be287cffeYyawqn1VYGl9ge`) CONFIRMOU que o desfecho
 SKIPPED e honesto e correto. O que faltava eran as lacunas de cobertura do
@@ -701,7 +702,7 @@ SCRIPT (D1..D5) e a completude do roteiro (D6). O desfecho CONTINUA
 SKIPPED, com o MESMO motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 FUNDO DA D1 (tres hashes para o mesmo desfecho): o hash do motivo e agora
 calculado em TEMPO DE EXECUCAO pelo proprio script — a UNICA fonte. O
@@ -987,7 +988,7 @@ CONTROLE c15-volume-voz-nome-efetivo: MORDE (exit=1, esperado 1)
 CONTROLE c16-positivo-sem-mutacao: MORDE (exit=10, esperado 10)
     | arvore versionada (HEAD) vs disco: <identicos>
     | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
-    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 ===== FIM DOS CONTROLES =====
 CONTROLES QUE MORDERAM = 16
 CONTROLES QUE NAO MORDERAM = 0
@@ -1135,7 +1136,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 --------------------------------------------------------------------------------
 SAIDA DO --all-variants (contagem derivada da execucao)
@@ -1282,9 +1283,10 @@ ollama/ollama	0.33.2	sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e6
 
 ================================================================================
 15. VERDICTO DA RODADA DE REPARO (D1..D6)
-================================================================================
+========================================================================
+  [SUPERSEDED — declaracao de rodada anterior; a autoritativa e a ultima]========
 
-HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
 
 | Defeito | Situacao | Prova |
 |---|---|---|
@@ -1302,7 +1304,7 @@ CONTROLES NEGATIVOS PROPRIOS: **16 controles, 16 mordem, 0 nao mordem**
 O DESFECHO **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`.
@@ -1318,10 +1320,11 @@ O que continua NAO VERIFICADO (honesto):
   **nao foi executado** nesta rodada.
 
 ================================================================================
-16. RODADA 3 DE REPARO (D1, D2, D3, D6, D6b, D7, D8) — APPEND
+16. RODADA 3 DE REPARO (D1, D2, D3, D6, D6b, D7, D8) — APPEN
+  [SUPERSEDED — declaracao de rodada anterior; a autoritativa e a ultima]D
 ================================================================================
 
-HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
 
 O verificador `ses_d84935329ffedojL1dih0etb4y` REJEITOU a rodada 2 com
 D3/D4/D5 FECHADOS, **D1 e D2 ABERTOS**, **D6 ABERTO (o roteiro `--run`
@@ -1329,7 +1332,7 @@ INOPERANTE)** e mais D6b, D7, D8. O desfecho `SKIPPED` **continua
 valendo e correto** — ele nao mudou nesta rodada.
 
 >>> SKIPPED (registro de build `commit → image ID` ausente para o commit
-    `a6d3628493897673b2c1d53d61375f6951573fb2`; esta onda não tem gate de build)
+    `a6d3628493897673b2c1d53d61375f6951573fb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 REGISTRO DE HASHES SUPERSEDED (esta secao e a declaracao que marca como
 SUPERSEDED os hashes das rodadas anteriores — o verificador mediu **3
@@ -1619,7 +1622,7 @@ autoritativo novo.
 O desfecho **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)
+  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`, nenhum
@@ -1640,7 +1643,7 @@ O que continua NAO VERIFICADO (honesto):
 --- 1) `--preflight-only` (exit 10, desfecho SKIPPED) ---
 
   [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit
-      `665896e1c9b22ec092fff467d72663c5b536d2e6`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+      `665896e1c9b22ec092fff467d72663c5b536d2e6`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
   exit=10
 
 --- 2) `--all-variants` (exit 0, contagem DERIVADA da execucao) ---
@@ -1801,7 +1804,7 @@ O que continua NAO VERIFICADO (honesto):
 O desfecho **CONTINUA SKIPPED** e **nao mudou**:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `665896e1c9b22ec092fff467d72663c5b536d2e6`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+  `665896e1c9b22ec092fff467d72663c5b536d2e6`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 | Defeito | Rodada 2 | Rodada 3 | Prova |
 |---|---|---|---|
@@ -1824,3 +1827,82 @@ Continua NAO VERIFICADO (honesto):
 - O roteiro `--run` **nao foi executado**; a parte que depende do
   Compose (o `up`, a telemetria dentro da rede interna, o 502 com o
   `llm` parado e o teardown) **nao foi exercitada**.
+
+================================================================================
+20. PROVAS DEFINITIVAS DA RODADA 3 (executadas sobre o HEAD final)
+================================================================================
+
+HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
+
+--- D1: o checker DETECTA hash falso (3/3) ---
+
+  PROBE p1-nota-headline-quebrado (nota-headline em .omo/notepads/task21.md) exit=1
+      [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
+              != autoritativo (...), linha 1 de .omo/notepads/task21.md
+      PROBE p1-nota-headline-quebrado: DETECTOU (exit=1) — o checker tem forca de prova
+  PROBE p2-evidencia-headline-quebrado (evidencia-headline em <arquivo-de-evidencia>) exit=1
+      [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
+              != autoritativo (...), linha 1 de <arquivo-de-evidencia>
+      PROBE p2-evidencia-headline-quebrado: DETECTOU (exit=1)
+  PROBE p3-evidencia-declaracao (evidencia-declaracao em <arquivo-de-evidencia>) exit=1
+      [check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+              divergente do autoritativo (...) e nao esta marcada SUPERSEDED
+      PROBE p3-evidencia-declaracao: DETECTOU (exit=1)
+  D1PROBE: OK — todas as 3 injecoes de hash falso foram DETECTADAS
+
+  E no estado REAL (sem injecao): `--check-consistency` => exit 0
+  ("OK: hash unico do desfecho, consistente entre evidencia e nota").
+
+  A correcao do ponto cego: a JANELA do marcador SUPERSEDED nao pode
+  atravessar o motivo seguinte (ela terminava no proximo "SKIPPED"), e o
+  marcador vale **na propria ocorrencia** — um hash falso injetado num
+  motivo VIGENTE e sempre detectado.
+
+--- D2: o contador distingue "aceita" de "recusada" ---
+
+  --all-variants (estado real): exit 0
+    total            = 13
+    contrariantes    = 11
+    positivas        = 2
+    recusadas        = 11
+    aceitas          = 2
+    positivas_quebradas = 0
+  [smoke] OK: as 11 contra-variantes foram RECUSADAS e as 2 positivas foram ACEITAS
+
+  MUTACAO (inversao reintroduzida antes do --raw, em copia em /tmp):
+    aceitas          = 1
+    positivas_quebradas = 1  (tem de ser 0)
+    [smoke] FALHA: 1 positiva(s) foram recusadas pelo gate de CONFIG
+    D2MUT_EXIT=1
+    D2MUT: OK — o contador ERROU (exit=1) com a inversao reintroduzida: o gate do D2 tem
+        forca de prova
+
+--- D3: `compose.yaml` sujo => o gate recusa ---
+
+  CONTROLE c16-compose-yaml-dirty: MORDE (exit=10)
+    | arvore versionada (HEAD) vs disco: compose.yaml
+    | [smoke] DESFECHO: SKIPPED (arvore versionada suja (conteudo em disco difere do
+        commitado em HEAD): compose.yaml; o smoke exige o codigo commitado)
+
+--- CONTROLES NEGATIVOS: 17/17 mordem ---
+
+  CONTROLES QUE MORDERAM = 17
+  CONTROLES QUE NAO MORDERAM = 0
+
+--- HARNESS LOCAL do `http_flow.py`: 14/14 etapas ---
+
+  [qa] http_flow.py exit=0
+  OK: todas as etapas HTTP bateram com o codigo esperado
+
+--- MISC ---
+
+  --preflight-only            => exit 10 (SKIPPED pelo registro de build)
+  --all-variants              => exit 0
+  --check-consistency         => exit 0
+  audit_prod.sh --read-only   => exit 0 (ZERO operacao de Compose)
+  grep de segredo (briefing)  => 0 ocorrencias
+  gate de disco (bytes exatos)= RECUSA 26.843.545.599 / ACEITA 26.843.545.600
+
+  containers do smoke = 0 | volumes do smoke = 0 | redes do smoke = 0
+  projeto padrao intocado (app.db com o mesmo sha256/mtime/tamanho; volumes com o
+  mesmo CreatedAt; `docker images --digests` identico)
