@@ -60,7 +60,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
-from app import db
+from app import db, scoring
 from app.auth import get_current_user
 
 logger = logging.getLogger(__name__)
@@ -201,6 +201,90 @@ def build_response(raw: dict) -> dict:
         # fakes de teste antigos que nao devolvem o campo.
         "device": raw.get("device"),
     }
+
+
+def com_prova(resposta: dict, proof_id: str | None, text_hash: str | None) -> dict:
+    """Adiciona as chaves do COMPROVANTE a resposta do `/api/stt`.
+
+    As chaves sao **OMITIDAS (nunca `None`)**: sem comprovante emitido
+    (sem `session_id`, ou `session_id` invalido) o corpo e byte-a-byte o
+    SHAPE LEGADO (`transcript`, `lang_detected`, `confidence`,
+    `needs_confirmation`, `device`) — porque
+    `tests/test_stt_api.py` fixa o conjunto exato de chaves e o plano
+    exige a suite verde em CADA commit.
+    """
+    saida = dict(resposta)
+    if proof_id:
+        saida["stt_proof_id"] = str(proof_id)
+    if text_hash:
+        saida["text_hash"] = str(text_hash)
+    return saida
+
+
+def emitir_prova(
+    user_id: int,
+    transcript: str,
+    confidence: float | None,
+    *,
+    client_turn_id: str | None = None,
+    session_id: int | None = None,
+    now=None,
+) -> tuple[str | None, str | None]:
+    """Emite o COMPROVANTE de STT (todo 8 (g3)) e devolve
+    `(stt_proof_id, text_hash)`.
+
+    O `text_hash` e calculado NO SERVIDOR, no momento do STT, sobre o
+    texto reconhecido normalizado (a MESMA normalizacao do
+    `app.scoring.text_hash` — sem ela, um texto legitimo seria
+    classificado como editado). O cliente NUNCA informa o hash.
+
+    SEM `session_id` (ou com uma sessao que nao pertence ao usuario)
+    NAO ha comprovante: a resposta fica no shape legado.
+    """
+    if session_id is None:
+        return None, None
+    sessao = db.get_session(int(user_id), int(session_id))
+    if sessao is None:
+        # Sessao inexistente OU alheia: sem prova (e sem 404 — o
+        # `session_id` aqui e ADITIVO e opcional).
+        return None, None
+    hash_texto = scoring.text_hash(transcript)
+    proof_id = db.create_stt_proof(
+        user_id,
+        hash_texto,
+        confidence,
+        client_turn_id=client_turn_id,
+        session_id=int(session_id),
+        now=now,
+    )
+    return proof_id, hash_texto
+
+
+def _resposta_com_prova(
+    raw: dict,
+    current_user: dict,
+    client_turn_id: str | None,
+    session_id: int | None,
+) -> dict:
+    """A resposta publica do `/api/stt` COM o comprovante (quando ha).
+
+    Sem `session_id` (ou com sessao invalida) o corpo e o SHAPE LEGADO
+    byte-a-byte — as chaves `stt_proof_id`/`text_hash` sao OMITIDAS
+    (nunca `None`).
+    """
+    resposta = build_response(raw)
+    try:
+        proof_id, hash_texto = emitir_prova(
+            int(current_user["id"]),
+            str(resposta.get("transcript") or ""),
+            resposta.get("confidence"),
+            client_turn_id=client_turn_id,
+            session_id=session_id,
+        )
+    except Exception:
+        logger.exception("STT: falha ao emitir o comprovante (a resposta volta sem prova)")
+        return resposta
+    return com_prova(resposta, proof_id, hash_texto)
 
 
 def _cuda_available() -> bool:
@@ -538,6 +622,8 @@ def stt_endpoint(
     audio: UploadFile | None = File(default=None, description="alias de 'file'"),
     lang: str = Query(default="auto", pattern="^(auto|en|pt)$"),
     provider: str | None = Query(default=None, pattern="^(local|api)$"),
+    client_turn_id: str | None = Query(default=None, max_length=64),
+    session_id: int | None = Query(default=None),
 ):
     upload = file if file is not None else audio
     if upload is None:
@@ -629,7 +715,7 @@ def stt_endpoint(
                     )
             else:
                 _record_api_usage_safely(duration, "ok", 200)
-            return build_response(raw)
+            return _resposta_com_prova(raw, current_user, client_turn_id, session_id)
         try:
             raw = get_engine().transcribe(wav_path, engine_lang)
         except STTEngineError:
@@ -638,7 +724,7 @@ def stt_endpoint(
                 status_code=503,
                 detail="transcricao indisponivel no momento; tente de novo em instantes",
             )
-        return build_response(raw)
+        return _resposta_com_prova(raw, current_user, client_turn_id, session_id)
     finally:
         with contextlib.suppress(OSError):
             os.unlink(src_path)

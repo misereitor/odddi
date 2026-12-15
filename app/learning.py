@@ -28,6 +28,7 @@ anti-enumeracao). Paths usam `sessions` mesmo com a tabela chamando-se
 `learning_sessions` (a tabela `sessions` e a de auth do Todo 3).
 """
 
+import hashlib
 import json
 import sqlite3
 import uuid
@@ -1967,6 +1968,934 @@ def _marcador_do_skip(user_id: int, session_id: int, item: dict) -> str:
             return MARCADOR_CONCLUIDO
         tem_erro = True
     return MARCADOR_PULADO_COM_EVIDENCIA if tem_erro else MARCADOR_PULADO
+
+
+# ---------------------------------------------------------------------------
+# (todo 8) A API DE ATTEMPTS v2 — a evidencia amarrada a sessao e a prova
+# ---------------------------------------------------------------------------
+#
+# Este bloco fixa o contrato do todo 8:
+#
+# - `POST /api/learning/attempts/v2` → grava a evidencia do item do
+#   plano (canal de CURRICULO) e avanca o cursor na MESMA transacao;
+# - `GET /api/learning/units/{unit_id}` → o DETALHE da unidade (status +
+#   escada com o estado de cada passo).
+#
+# As REGRAS que fecham o contrato:
+#
+# - `kind`, `unit_id`, `step_id` e `evidence_state` NUNCA vem do cliente:
+#   o servidor os DERIVA do `item_id` (via `app.curriculum`) e do TIPO
+#   do item. A EXCECAO e a SONDAGEM: quando a OCORRENCIA ATIVA esta
+#   marcada `kind='sondagem'`, o `kind` derivado e `'sondagem'` (pela
+#   OCORRENCIA, nao pelo `item_id`) — o item da sondagem e um item
+#   fechado da FAIXA SEGUINTE e derivar `verificada` faria a tentativa
+#   entrar na bateria da faixa atual (regra 14 (d)/15);
+# - divergencia do cliente -> o servidor IGNORA e registra em
+#   `details_json` (nao e 422 — e o servidor exercendo autoridade);
+# - `action` e OBRIGATORIO (`'texto'`|`'transcricao'`);
+# - `action='texto'` COM `stt_proof_id` -> **422 `proof_not_allowed`**;
+# - `action='transcricao'` SEM prova -> `desconhecida` (P5, nao recusa);
+# - prova STT: valida -> aceita (classifica pelo TIPO do item,
+#   `origin='fala'`); `text_hash` divergente -> `desconhecida` +
+#   `edited=true`; ausente -> `desconhecida`; INFORMADA e INVALIDA ->
+#   **422**; `confidence < 0.75` -> `desconhecida` (NUNCA 422);
+# - `submission_id` OBRIGATORIO (<=64): reenvio da MESMA com o MESMO
+#   payload -> 200 idempotente (1 linha); payload diferente ->
+#   **409 `submission_id_conflitante`**;
+# - o REPLAY vem ANTES das guardas de posicao e de sessao encerrada;
+# - `session_id` alheio -> 404; `item_id` inexistente -> 422;
+# - `item_id` do cliente != `item_id` da OCORRENCIA ATIVA ->
+#   **409 `item_nao_ativo`**;
+# - RESPOSTA ERRADA NAO AVANCA O CURSOR (g0d): grava `verificada`
+#   com `score=0.0`, cursor intacto, e o ERRO CONTA no denominador da
+#   bateria;
+# - sessao `encerrada`/`abandonada` -> **409**, nada gravado;
+# - `repair: true` sobre a ocorrencia ativa que JA tem evidencia
+#   `verificada` errada -> grava com `repair_of` (COLUNA), nao avanca
+#   cursor, nao recontabiliza a bateria, nao altera a retencao SRS e
+#   move o degrau do ladder (so com resultado observavel).
+
+# Motivos de recusa (estaveis — o cliente decide o retry por eles).
+RAZAO_PROOF_NOT_ALLOWED = "proof_not_allowed"
+RAZAO_PROVA_INVALIDA = "prova_invalida"
+RAZAO_SUBMISSION_CONFLITANTE = "submission_id_conflitante"
+RAZAO_REPARO_PENDENTE = "reparo_pendente"
+RAZAO_REPARO_SEM_EVIDENCIA = "repair_sem_evidencia_anterior"
+
+# As duas acoes de submissao (regra 16): o `action` NAO e prova de voz.
+ACAO_TEXTO = "texto"
+ACAO_TRANSCRICAO = "transcricao"
+ACOES_SUBMISSAO = (ACAO_TEXTO, ACAO_TRANSCRICAO)
+
+# Limite do `submission_id` (espelha o do `client_turn_id`).
+SUBMISSION_ID_MAX = 64
+
+
+class AttemptV2Request(BaseModel):
+    """`POST /api/learning/attempts/v2` — a submissao do item do plano.
+
+    O `occurrence_id` e OBRIGATORIO: e a chave do cursor no canal de
+    itens de CURRICULO (o canal SRS usa o `opportunity_id` — dois
+    canais, dois identificadores). O `item_id` e conferido contra o da
+    ocorrencia ATIVA (nunca usado como gabarito).
+
+    `kind`, `unit_id`, `step_id`, `evidence_state`, `acertos` e `total`
+    NAO existem no contrato: se o cliente os mandar, sao lidos (para
+    registrar a divergencia) e IGNORADOS.
+    """
+
+    session_id: int
+    occurrence_id: str
+    item_id: str
+    response: str | None = None
+    submission_id: str
+    action: str
+    stt_proof_id: str | None = None
+    repair: bool = False
+    # Campos que o cliente NAO pode declarar: se vierem, sao lidos
+    # (para registrar a divergencia) e IGNORADOS.
+    kind: str | None = None
+    unit_id: str | None = None
+    step_id: str | None = None
+    evidence_state: str | None = None
+    acertos: int | None = None
+    total: int | None = None
+
+    @field_validator("action")
+    @classmethod
+    def _check_action(cls, v):
+        if str(v) not in ACOES_SUBMISSAO:
+            raise ValueError(
+                "action deve ser 'texto' ou 'transcricao' "
+                "(a acao de submissao e declarada pelo cliente)"
+            )
+        return str(v)
+
+    @field_validator("submission_id")
+    @classmethod
+    def _check_submission_id(cls, v):
+        texto = str(v or "").strip()
+        if not texto:
+            raise ValueError("submission_id e obrigatorio")
+        if len(texto) > SUBMISSION_ID_MAX:
+            raise ValueError(
+                f"submission_id deve ter no maximo {SUBMISSION_ID_MAX} caracteres"
+            )
+        return texto
+
+    @field_validator("occurrence_id", "item_id")
+    @classmethod
+    def _check_identificadores(cls, v):
+        texto = str(v or "").strip()
+        if not texto:
+            raise ValueError("identificador obrigatorio")
+        return texto
+
+
+def _recusa_422(reason: str, mensagem: str):
+    """Recusa 422 com `reason` ESTAVEL no corpo."""
+    raise HTTPException(
+        status_code=422,
+        detail={"reason": reason, "message": mensagem},
+    )
+
+
+def _digest_da_submissao(
+    *,
+    session_id: int,
+    occurrence_id: str,
+    item_id: str,
+    response: str | None,
+    action: str,
+    stt_proof_id: str | None,
+    repair: bool,
+) -> str:
+    """O digest da IDENTIDADE do payload (a chave do replay).
+
+    Mesma semantica do `digest_bruto` do `app/scoring.py` (o `repair`
+    ENTRA: mudar so o `repair` nao e replay). O servidor compara o
+    digest gravado com o recalculado: igual -> replay idempotente
+    (200); diferente -> **409 `submission_id_conflitante`**.
+    """
+    bruto = {
+        "session_id": int(session_id),
+        "occurrence_id": str(occurrence_id),
+        "item_id": str(item_id),
+        "response": response,
+        "action": str(action),
+        "stt_proof_id": stt_proof_id,
+        "repair": bool(repair),
+    }
+    return hashlib.sha256(
+        json.dumps(bruto, ensure_ascii=False, sort_keys=True).encode("utf-8")
+    ).hexdigest()
+
+
+def _tentativa_existente(user_id: int, submission_id: str):
+    """A tentativa ja gravada com a MESMA `submission_id` (ou None)."""
+    with db.get_connection() as conn:
+        return conn.execute(
+            "SELECT * FROM attempts WHERE user_id = ? AND submission_id = ?",
+            (int(user_id), str(submission_id)),
+        ).fetchone()
+
+
+def _evidencias_da_ocorrencia(user_id: int, session_id: int, occurrence_id: str) -> list:
+    """As evidencias da ocorrencia (em ordem de id)."""
+    with db.get_connection() as conn:
+        linhas = conn.execute(
+            "SELECT * FROM attempts"
+            " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?"
+            " ORDER BY id ASC",
+            (int(user_id), int(session_id), str(occurrence_id)),
+        ).fetchall()
+    return [dict(linha) for linha in linhas]
+
+
+def _evidencia_errada(evidencias: list) -> dict | None:
+    """A evidencia `verificada` ERRADA da ocorrencia (a do reparo).
+
+    A evidencia ERRADA e a que NAO e um reparo (`repair_of IS NULL`) e
+    tem `score < 1.0`. E ela que:
+    - trava a submissao COMUM (409 `reparo_pendente`);
+    - habilita o reparo (`repair: true`).
+    """
+    for linha in reversed(evidencias):
+        if str(linha.get("evidence_state") or "") != "verificada":
+            continue
+        if linha.get("repair_of") is not None:
+            continue
+        if _score_da_linha(linha) < 1.0:
+            return linha
+    return None
+
+
+def _reparo_resolvido(evidencias: list) -> bool:
+    """Ha um reparo VALIDO (`verificada` E `score >= 1.0`)?"""
+    for linha in evidencias:
+        if linha.get("repair_of") is None:
+            continue
+        if str(linha.get("evidence_state") or "") != "verificada":
+            continue
+        if _score_da_linha(linha) >= 1.0:
+            return True
+    return False
+
+
+def _derivacao_do_item(occurrence: dict) -> tuple[dict, str, str, str]:
+    """Deriva `(item, kind, unit_id, step_id)` da OCORRENCIA ATIVA.
+
+    A chave curada e a DA OCORRENCIA (o `item_id` do cliente so e
+    conferido, nunca usado): e o que garante que o reparo compare
+    contra a chave certa (checagem (iii-bis)).
+
+    O `kind` derivado:
+    - `'sondagem'` quando a OCORRENCIA esta marcada como sondagem (a
+      sondagem e avaliada A PARTE — regra 14 (d)/15);
+    - `'closed_item'` para um item FECHADO (`s1`/`s2`);
+    - `'guided_production'` (`s3`) ou `'free_production'` (`s4`) para a
+      producao.
+    """
+    unit_id = str(occurrence.get("unit_id") or "")
+    step_id = str(occurrence.get("step_id") or "")
+    item_id = str(occurrence.get("item_id") or "")
+    item = curriculum.get_item(item_id) if item_id else None
+    if item is None:
+        _recusa_422(
+            "item_invalido",
+            f"item_id inexistente no curriculo: {item_id!r}",
+        )
+    unit_id = str(item.get("unit_id") or unit_id)
+    step_id = str(item.get("step_id") or step_id)
+    tipo_item = str(item.get("kind") or "")
+    if str(occurrence.get("kind") or "") == "sondagem":
+        kind = "sondagem"
+    elif tipo_item == "praticada":
+        rotulo = str(step_id).rsplit("-", 1)[-1]
+        kind = "guided_production" if rotulo == "s3" else "free_production"
+    else:
+        kind = "closed_item"
+    return item, kind, unit_id, step_id
+
+
+def _chave_curada_da_ocorrencia(occurrence: dict, item: dict) -> dict:
+    """O item COM a chave curada da OCORRENCIA.
+
+    A variante curta (`variante='curta'`, exigencia reduzida do
+    plateau) congela a chave curta no `assignment_json`: e essa chave
+    que a avaliacao usa (a variante curta e a DA OCORRENCIA, nao a do
+    item do curriculo).
+    """
+    chave = dict(item)
+    if str(occurrence.get("variante") or "") == "curta":
+        for campo in ("item_type", "language", "answer_key", "keywords"):
+            if campo in occurrence:
+                chave[campo] = occurrence[campo]
+    return chave
+
+
+def _marcadores_da_ocorrencia(
+    *,
+    kind: str,
+    item: dict,
+    action: str,
+    occurrence: dict,
+    payload: AttemptV2Request,
+) -> dict:
+    """Os marcadores normativos do `details_json` (regra 16).
+
+    NUNCA o gabarito, NUNCA a transcricao: so os marcadores
+    (`origin`/`edited`/`confidence_low`/`sondagem`), o `action`, o
+    `item_kind` e o REGISTRO da divergencia do cliente.
+    """
+    marcadores: dict = {
+        "action": str(action),
+        "item_kind": str(item.get("kind") or ""),
+    }
+    if kind == "sondagem":
+        marcadores["sondagem"] = {
+            "score": None,
+            "evidence_state": None,
+            "unit_id_sondada": str(occurrence.get("unit_id") or ""),
+        }
+    divergencias = {}
+    for campo in ("kind", "unit_id", "step_id", "evidence_state", "acertos", "total"):
+        enviado = getattr(payload, campo, None)
+        if enviado is None:
+            continue
+        divergencias[campo] = enviado
+    if divergencias:
+        # O servidor exercendo autoridade: a divergencia fica
+        # REGISTRADA (nao e erro 422).
+        marcadores["divergencia_cliente"] = divergencias
+    return marcadores
+
+
+def _marcadores_da_prova(prova, response: str | None, action: str) -> dict:
+    """Os marcadores da PROVA (regra 16): `origin`/`edited`/`confidence_low`.
+
+    - prova valida e INTEGRA (o `text_hash` bate) + `action='transcricao'`
+      -> `origin='fala'`;
+    - texto EDITADO (`text_hash` divergente) -> `edited=True`;
+    - `confidence < STT_MIN_CONFIDENCE` -> `confidence_low=True`.
+    """
+    marcadores: dict = {}
+    if prova is None:
+        return marcadores
+    hash_gravado = str(prova["text_hash"] or "")
+    editado = bool(hash_gravado) and hash_gravado != scoring.text_hash(response)
+    if editado:
+        marcadores["edited"] = True
+    elif action == ACAO_TRANSCRICAO:
+        marcadores["origin"] = "fala"
+    confianca = prova["confidence"]
+    if confianca is not None and float(confianca) < scoring.STT_MIN_CONFIDENCE:
+        marcadores["confidence_low"] = True
+    return marcadores
+
+
+def _classificar_v2(*, kind: str, item: dict, action: str, prova, marcadores: dict) -> str:
+    """O estado da evidencia (a TABELA DE PRECEDENCIA da regra 16).
+
+    A classificacao segue o TIPO do item:
+    - item FECHADO -> `verificada` + o score pela chave curada (a
+      prova NAO impõe `praticada`);
+    - item de PRODUCAO -> `praticada` (sem nota).
+    E os REBAIXAMENTOS (P4/P5/P6) valem quando ha prova (ou quando o
+    `action` e `transcricao` sem prova — P5).
+    """
+    tipo_item = str(item.get("kind") or "")
+    confianca = None
+    if prova is not None and prova["confidence"] is not None:
+        confianca = float(prova["confidence"])
+    return scoring.classify_evidence(
+        kind,
+        item_kind=tipo_item,
+        action=action,
+        confidence=confianca,
+        edited=bool(marcadores.get("edited")),
+        has_proof=prova is not None,
+        delivered=True,
+        confidence_low=bool(marcadores.get("confidence_low")),
+    )
+
+
+def _gravar_degrau_do_ladder(
+    user_id: int,
+    session_id: int,
+    occurrence_id: str,
+    item_id: str,
+    evidence_state: str,
+    score: float | None,
+) -> int:
+    """Move o degrau do ladder da ocorrencia (todo 6 (d)).
+
+    - reparo VALIDO (`verificada` E `score >= 1.0`) -> degrau 0;
+    - reparo FALHO (`verificada` E `score < 1.0`) -> degrau +1;
+    - `desconhecida` -> o degrau NAO se move (a evidencia nao
+      demonstra reparo).
+
+    A familia e a ATIVA da sessao (`app.errors.session_family`) — o
+    degrau e por OCORRENCIA (regra 18).
+    """
+    atual = 0
+    try:
+        estado = errors.get_ladder_state(int(user_id), int(session_id), str(occurrence_id))
+    except errors.LadderDomainError:
+        estado = None
+    if estado:
+        try:
+            atual = int(estado.get("rung") or 0)
+        except (TypeError, ValueError):
+            atual = 0
+    if evidence_state == "verificada":
+        if score is not None and score >= 1.0:
+            resultado = errors.REPAIR_VALID
+        else:
+            resultado = errors.REPAIR_FAILED
+    else:
+        resultado = errors.REPAIR_UNKNOWN
+    novo = errors.next_rung(atual, resultado)
+    try:
+        familia = errors.session_family(int(user_id), int(session_id))
+    except Exception:
+        familia = None
+    try:
+        errors.persist_ladder_state(
+            int(user_id),
+            int(session_id),
+            str(occurrence_id),
+            str(item_id),
+            int(novo),
+            familia,
+        )
+    except errors.LadderDomainError:
+        return atual
+    return int(novo)
+
+
+def _answer_key_do_item(chave: dict, kind: str) -> str | None:
+    """A chave curada DEPOIS da avaliacao — so para item FECHADO.
+
+    Em item de producao livre ela e OMITIDA (nao ha gabarito) e a
+    regra 19 proibe expor a chave ANTES da resposta.
+    """
+    if kind not in ("closed_item", "sondagem"):
+        return None
+    resposta = str(chave.get("answer_key") or "").strip()
+    return resposta or None
+
+
+def _proximo_step_da_unidade(unit_id: str, step_id: str | None) -> str | None:
+    """O proximo passo da ESCADA da unidade (o `s4` fecha a escada)."""
+    try:
+        passos = curriculum.unit_steps(unit_id)
+    except (curriculum.UnknownUnitError, KeyError, ValueError):
+        return None
+    rotulos = [str(p.get("step_id") or "") for p in passos]
+    if step_id not in rotulos:
+        return None
+    indice = rotulos.index(step_id)
+    if indice + 1 < len(rotulos):
+        return rotulos[indice + 1]
+    return None
+
+
+def _validar_prova_v2(conn, *, user_id: int, stt_proof_id, submission_id, session_id):
+    """Valida o comprovante de STT (regra 16, P2).
+
+    A prova AUSENTE (campo omitido) -> None (o `desconhecida` vem da
+    classificacao, nao de uma recusa). A prova INFORMADA e INVALIDA
+    (inexistente, de outro usuario, `client_turn_id` divergente,
+    `session_id` divergente ou ja consumida) -> **422** e NADA gravado.
+
+    `conn=None` le a prova numa conexao propia (a validacao PREVIA, fora
+    do lock); com `conn`, le na transacao do chamador.
+    """
+    if not stt_proof_id:
+        return None
+    prova = db.get_stt_proof(stt_proof_id, conn=conn)
+    if prova is None:
+        _recusa_422(RAZAO_PROVA_INVALIDA, "comprovante de STT inexistente")
+    if int(prova["user_id"]) != int(user_id):
+        _recusa_422(RAZAO_PROVA_INVALIDA, "comprovante de STT de outro usuario")
+    if prova["consumed_at"]:
+        _recusa_422(
+            RAZAO_PROVA_INVALIDA,
+            "comprovante de STT ja consumido por outra submissao",
+        )
+    if (
+        prova["client_turn_id"]
+        and submission_id
+        and str(prova["client_turn_id"]) != str(submission_id)
+    ):
+        _recusa_422(
+            RAZAO_PROVA_INVALIDA,
+            "comprovante de STT com client_turn_id divergente",
+        )
+    if (
+        prova["session_id"] is not None
+        and session_id is not None
+        and int(prova["session_id"]) != int(session_id)
+    ):
+        _recusa_422(
+            RAZAO_PROVA_INVALIDA,
+            "comprovante de STT com session_id divergente",
+        )
+    return prova
+
+
+def _payload_do_attempt_v2(
+    *,
+    evidence_state: str,
+    score: float | None,
+    unit_id: str,
+    step_id: str | None,
+    answer_key: str | None,
+    attempt: dict | None,
+    occurrence_id: str,
+    repair: bool,
+    unit_status: str | None = None,
+    next_step_id: str | None = None,
+) -> dict:
+    """O corpo da resposta do `attempts/v2`.
+
+    O `answer_key` so vem para item FECHADO e so DEPOIS da avaliacao
+    (regra 19): em producao livre ela e OMITIDA.
+    """
+    corpo = {
+        "evidence_state": str(evidence_state),
+        "score": (float(score) if score is not None else None),
+        "unit_id": str(unit_id),
+        "step_id": step_id,
+        "unit_status": unit_status,
+        "next_step_id": next_step_id,
+        "occurrence_id": str(occurrence_id),
+        "repair": bool(repair),
+    }
+    if answer_key is not None:
+        corpo["answer_key"] = answer_key
+    if attempt is not None:
+        corpo["attempt_id"] = attempt.get("id")
+        corpo["acertos"] = attempt.get("acertos")
+        corpo["total"] = attempt.get("total")
+    return corpo
+
+
+def _resposta_do_replay(linha) -> dict:
+    """A resposta do REPLAY (200 idempotente) — a tentativa existente."""
+    detalhes = _detalhes(linha)
+    attempt = dict(linha)
+    attempt["details_json"] = detalhes
+    score = detalhes.get("score")
+    return _payload_do_attempt_v2(
+        evidence_state=str(linha["evidence_state"] or "desconhecida"),
+        score=(float(score) if isinstance(score, (int, float)) else None),
+        unit_id=str(linha["unit_id"] or ""),
+        step_id=linha["step_id"],
+        answer_key=None,
+        attempt=attempt,
+        occurrence_id=str(linha["occurrence_id"] or ""),
+        repair=linha["repair_of"] is not None,
+    )
+
+
+@router.post("/learning/attempts/v2")
+def learning_attempt_v2(
+    payload: AttemptV2Request,
+    current_user: dict = Depends(get_current_user),
+):
+    """A submissao do item do plano (a evidencia de CURRICULO).
+
+    ORDEM FIXA (regra 16):
+
+    1. a sessao pertence ao usuario (404 quando alheia);
+    2. o REPLAY (P0) e o CONFLITO DE IDENTIDADE — vem ANTES das
+       guardas de posicao e de sessao encerrada (o reenvio e do mesmo
+       cliente: a idempotencia vence o 409);
+    3. a guarda de sessao encerrada (P1) -> 409, nada gravado;
+    4. a validacao do `action` + da prova (P2) -> 422, nada gravado;
+    5. a guarda de POSICAO (g0c) -> 409 `item_nao_ativo`;
+    6. a classificacao pelo TIPO do item (com a integridade da prova,
+       a edicao e a baixa confianca aplicadas quando ha prova);
+    7. a gravacao + o avanco do cursor na MESMA transacao (regra 17).
+    """
+    user_id = int(current_user["id"])
+    agora = _relogio_do_servidor()
+    agora_iso = agora.isoformat()
+
+    # (1) A sessao pertence ao usuario (404 quando alheia).
+    sessao = db.get_session_full(user_id, int(payload.session_id))
+    if sessao is None:
+        _nao_encontrado("sessao inexistente para este usuario")
+
+    # (2) O REPLAY (P0) e o CONFLITO DE IDENTIDADE.
+    existente = _tentativa_existente(user_id, payload.submission_id)
+    if existente is not None:
+        digest_gravado = _detalhes(existente).get("digest_bruto")
+        digest_novo = _digest_da_submissao(
+            session_id=int(payload.session_id),
+            occurrence_id=payload.occurrence_id,
+            item_id=payload.item_id,
+            response=payload.response,
+            action=payload.action,
+            stt_proof_id=payload.stt_proof_id,
+            repair=bool(payload.repair),
+        )
+        if digest_gravado and digest_gravado != digest_novo:
+            _conflito(
+                RAZAO_SUBMISSION_CONFLITANTE,
+                "esta submission_id ja foi usada com outro payload",
+            )
+        # Replay EXATO -> 200 idempotente (a tentativa existente volta).
+        return _resposta_do_replay(existente)
+
+    # (3) A guarda de sessao encerrada (P1).
+    status_sessao = str(sessao["status"] or "")
+    if status_sessao in ("encerrada", "abandonada"):
+        _conflito(
+            RAZAO_SESSAO_ENCERRADA,
+            "a sessao ja foi encerrada: a janela de avaliacao foi consumida",
+        )
+
+    # (4) O `action` e a PROVA (P2). A validacao da PROVA vem ANTES da
+    # guarda de POSICAO (a ordem normativa da regra 16): uma prova
+    # INFORMADA e INVALIDA e um erro de INTEGRACAO (422) — ela nao
+    # depende de o item ser o ativo.
+    if payload.action == ACAO_TEXTO and payload.stt_proof_id:
+        _recusa_422(
+            RAZAO_PROOF_NOT_ALLOWED,
+            "action='texto' nao aceita comprovante de STT: "
+            "texto digitado nao pode alegar origem vocal",
+        )
+
+    assignment = db.assignment_do_plano(sessao)
+    itens = assignment.get("itens")
+    if not isinstance(itens, list) or not itens:
+        _conflito(RAZAO_ITEM_NAO_ATIVO, "a sessao nao tem um plano atribuido")
+
+    # (ii) O `item_id` do cliente tem que EXISTIR no curriculo -> 422
+    # (a checagem vem ANTES da guarda de posicao: e o item invalido
+    # que o servidor nomeia, nao um conflito de cursor).
+    if curriculum.get_item(payload.item_id) is None:
+        _recusa_422(
+            "item_invalido",
+            f"item_id inexistente no curriculo: {payload.item_id!r}",
+        )
+
+    # A PROVA e validada AQUI (fora do lock de escrita): a leitura nao
+    # muda nada — o `consumed_at` so e gravado na transacao de baixo.
+    _validar_prova_v2(
+        None,
+        user_id=user_id,
+        stt_proof_id=payload.stt_proof_id,
+        submission_id=payload.submission_id,
+        session_id=int(payload.session_id),
+    )
+
+    # (5) A guarda de POSICAO (g0c): a ocorrencia precisa ser a do item
+    # ATIVO e o `item_id` do cliente precisa ser o dela (checagem
+    # (iii-bis)).
+    indice = _indice_do_ativo(assignment)
+    if indice < 0 or indice >= len(itens):
+        _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+    ativo = itens[indice]
+    if str(ativo.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
+        _conflito(
+            RAZAO_ITEM_NAO_ATIVO,
+            "esta occurrence nao e o item ativo do plano",
+        )
+    if str(ativo.get("item_id") or "") != str(payload.item_id or ""):
+        _conflito(
+            RAZAO_ITEM_NAO_ATIVO,
+            "o item_id enviado nao e o item da occurrence ativa",
+        )
+
+    # A DERIVACAO (regra 11): o `kind`/`unit_id`/`step_id`/`evidence_state`
+    # sao do SERVIDOR.
+    item, kind, unit_id, step_id = _derivacao_do_item(ativo)
+    chave = _chave_curada_da_ocorrencia(ativo, item)
+
+    # A occurrence precisa BATER com o item atribuido (a evidencia e
+    # sempre contra a unidade do ITEM).
+    if str(ativo.get("unit_id") or "") != unit_id or str(ativo.get("step_id") or "") != step_id:
+        _recusa_422(
+            "item_nao_atribuido",
+            "o item nao bate com o item atribuido no plano do dia",
+        )
+
+    evidencias = _evidencias_da_ocorrencia(
+        user_id, int(payload.session_id), payload.occurrence_id
+    )
+    errada = _evidencia_errada(evidencias)
+
+    # (g0c)(i-ter) A submissao COMUM sobre a ocorrencia com evidencia
+    # ERRADA -> 409 `reparo_pendente` (o reparo e o `skip` sao as duas
+    # saidas legitimas). A guarda vale nos DOIS estados de reparo.
+    if not payload.repair and errada is not None:
+        _conflito(
+            RAZAO_REPARO_PENDENTE,
+            "ha um reparo pendente: corrija o item ou pule-o",
+        )
+    if payload.repair and errada is None:
+        _recusa_422(
+            RAZAO_REPARO_SEM_EVIDENCIA,
+            "repair: true exige uma evidencia verificada errada anterior "
+            "na mesma occurrence",
+        )
+
+    # (v) `response` nao vazio para item `verificada` -> 422.
+    tipo_item = str(item.get("kind") or "")
+    resposta = payload.response
+    if tipo_item == "verificada" and not str(resposta or "").strip():
+        _recusa_422(
+            "resposta_vazia",
+            "item fechado exige resposta nao vazia (producao vazia nao gera credito)",
+        )
+
+    marcadores = _marcadores_da_ocorrencia(
+        kind=kind,
+        item=item,
+        action=payload.action,
+        occurrence=ativo,
+        payload=payload,
+    )
+
+    # (6)/(7) A GRAVACAO + o avanco do cursor na MESMA transacao.
+    degrau_para_gravar = False
+    with _escrita() as conn:
+        # A prova e validada DENTRO do lock (o `consumed_at` muda aqui).
+        prova = _validar_prova_v2(
+            conn,
+            user_id=user_id,
+            stt_proof_id=payload.stt_proof_id,
+            submission_id=payload.submission_id,
+            session_id=int(payload.session_id),
+        )
+        marcadores.update(_marcadores_da_prova(prova, resposta, payload.action))
+        # O score deterministico do item FECHADO (a chave curada da
+        # OCORRENCIA) — a producao livre NUNCA recebe score.
+        score = None
+        detail = None
+        if kind in ("closed_item", "sondagem"):
+            score, detail = scoring.score_closed_item(chave, resposta)
+        estado = _classificar_v2(
+            kind=kind,
+            item=item,
+            action=payload.action,
+            prova=prova,
+            marcadores=marcadores,
+        )
+        if kind == "sondagem" and isinstance(marcadores.get("sondagem"), dict):
+            marcadores["sondagem"].update({"score": score, "evidence_state": estado})
+        repair_of = None
+        if payload.repair and errada is not None:
+            repair_of = int(errada.get("id"))
+        evidencia = scoring.record_evidence(
+            user_id,
+            unit_id,
+            step_id,
+            str(item.get("item_id") or payload.item_id),
+            resposta,
+            kind,
+            payload.submission_id,
+            now=agora,
+            session_id=int(payload.session_id),
+            occurrence_id=str(payload.occurrence_id),
+            stt_proof_id=payload.stt_proof_id,
+            repair_of=repair_of,
+            details_marcadores=marcadores,
+            score=score,
+            detail=detail,
+            evidence_state=estado,
+            conn=conn,
+        )
+        # O DEGRAU do ladder: so um RESULTADO OBSERVAVEL o move. A
+        # gravacao acontece DEPOIS da transacao (o `app/errors.py` usa
+        # a PROPRIA conexao — grava-la dentro do lock de escrita
+        # travaria a transacao).
+        if payload.repair:
+            degrau_para_gravar = True
+        else:
+            degrau_para_gravar = False
+        # O cursor so avanca quando a evidencia e VALIDA (g0d): item
+        # fechado CERTO (`score >= 1.0`) ou item LIVRE (praticada).
+        avancou = False
+        if not payload.repair and (
+            estado == "praticada"
+            or (estado == "verificada" and score is not None and score >= 1.0)
+        ):
+            novo_cursor = db.avancar_cursor_do_plano(
+                conn, int(payload.session_id), assignment
+            )
+            if novo_cursor is not None:
+                assignment["cursor"] = novo_cursor
+                corpo_assignment = json.dumps(
+                    assignment, ensure_ascii=False, sort_keys=True
+                )
+                conn.execute(
+                    "UPDATE learning_sessions SET assignment_json = ?,"
+                    " step_id = ?, unit_id = ?, atualizado_em = ?"
+                    " WHERE id = ? AND user_id = ?",
+                    (
+                        corpo_assignment,
+                        step_id,
+                        unit_id,
+                        agora_iso,
+                        int(payload.session_id),
+                        user_id,
+                    ),
+                )
+                avancou = True
+        if not avancou:
+            # O PASSO ATIVO e gravado a cada item (todo 8 (g)): o
+            # `unit_id` da sessao acompanha o item em execucao.
+            conn.execute(
+                "UPDATE learning_sessions SET step_id = ?, unit_id = ?,"
+                " atualizado_em = ? WHERE id = ? AND user_id = ?",
+                (step_id, unit_id, agora_iso, int(payload.session_id), user_id),
+            )
+
+    # O DEGRAU do ladder: so um RESULTADO OBSERVAVEL o move (a gravacao
+    # acontece DEPOIS da transacao — o `app/errors.py` usa a propria
+    # conexao e travaria o lock de escrita).
+    if degrau_para_gravar:
+        _gravar_degrau_do_ladder(
+            user_id,
+            int(payload.session_id),
+            str(payload.occurrence_id),
+            str(item.get("item_id") or payload.item_id),
+            estado,
+            score,
+        )
+
+    # O derive do status da unidade (fonte unica: `app.scoring`).
+    tentativas = _tentativas_do_aluno(user_id)
+    derive = scoring.unit_mastery(unit_id, tentativas)
+    return _payload_do_attempt_v2(
+        evidence_state=estado,
+        score=score,
+        unit_id=unit_id,
+        step_id=step_id,
+        answer_key=_answer_key_do_item(chave, kind),
+        attempt=evidencia,
+        occurrence_id=str(payload.occurrence_id),
+        repair=bool(payload.repair),
+        unit_status=derive.get("status"),
+        next_step_id=_proximo_step_da_unidade(unit_id, step_id),
+    )
+
+
+# ---------------------------------------------------------------------------
+# (f) O DETALHE da unidade
+# ---------------------------------------------------------------------------
+
+
+# Os estados por passo (todo 8 (f)).
+PASSO_PENDENTE = "pendente"
+PASSO_EM_ANDAMENTO = "em_andamento"
+PASSO_CONCLUIDO_VERIFICADO = "concluido_verificado"
+PASSO_CONCLUIDO_PRATICADO = "concluido_praticado"
+PASSO_NAO_VERIFICAVEL = "nao_verificavel"
+
+
+def _evidencias_por_step(unit_id: str, tentativas: list) -> dict:
+    """As evidencias do aluno agrupadas por `step_id` (da unidade)."""
+    agrupado: dict = {}
+    for linha in tentativas or []:
+        if str(linha.get("unit_id") or "") != str(unit_id):
+            continue
+        step_id = linha.get("step_id")
+        if not step_id:
+            continue
+        agrupado.setdefault(str(step_id), []).append(linha)
+    return agrupado
+
+
+def _estado_do_passo(passo: dict, evidencias: list) -> str:
+    """O estado do passo (o derive, nunca um status gravado)."""
+    step_id = str(passo.get("step_id") or "")
+    rotulo = step_id.rsplit("-", 1)[-1]
+    if rotulo in ("s1", "s2"):
+        itens_do_passo = [str(i.get("item_id") or "") for i in (passo.get("items") or [])]
+        melhores: dict = {}
+        for linha in evidencias:
+            if str(linha.get("evidence_state") or "") != "verificada":
+                continue
+            item_id = str(linha.get("item_id") or "")
+            if not item_id:
+                continue
+            score = _score_da_linha(linha)
+            if item_id not in melhores or score > melhores[item_id]:
+                melhores[item_id] = score
+        if not melhores:
+            return PASSO_PENDENTE
+        completo = bool(itens_do_passo) and all(
+            melhores.get(i, 0.0) >= scoring.STEP_COMPLETE_MIN_SCORE
+            for i in itens_do_passo
+        )
+        return PASSO_CONCLUIDO_VERIFICADO if completo else PASSO_EM_ANDAMENTO
+    if rotulo in ("s3", "s4"):
+        praticadas = [
+            linha
+            for linha in evidencias
+            if str(linha.get("evidence_state") or "") == "praticada"
+        ]
+        if not praticadas:
+            return PASSO_NAO_VERIFICAVEL
+        return PASSO_CONCLUIDO_PRATICADO
+    return PASSO_NAO_VERIFICAVEL
+
+
+@router.get("/learning/units/{unit_id}")
+def learning_unit_detail(
+    unit_id: str, current_user: dict = Depends(get_current_user)
+):
+    """O DETALHE da unidade: `status` + a escada com o estado de cada
+    passo.
+
+    O `status` e o DERIVE (`app.scoring.unit_mastery` — fonte unica, sem
+    `unit_progress`). O estado do passo:
+    - `pendente`: o passo ainda nao tem evidencia;
+    - `em_andamento`: ha evidencia, mas o passo nao esta completo;
+    - `concluido_verificado`: o passo `s1`/`s2` tem TODOS os itens com
+      score >= `STEP_COMPLETE_MIN_SCORE`;
+    - `concluido_praticado`: o passo `s3`/`s4` tem a entrega
+      `praticada`;
+    - `nao_verificavel`: o passo ainda nao tem entrega verificavel.
+    """
+    user_id = int(current_user["id"])
+    try:
+        passos = curriculum.unit_steps(unit_id)
+    except (curriculum.UnknownUnitError, KeyError, ValueError):
+        _nao_encontrado("unidade inexistente no curriculo")
+    tentativas = _tentativas_do_aluno(user_id)
+    derive = scoring.unit_mastery(unit_id, tentativas)
+    por_step = _evidencias_por_step(unit_id, tentativas)
+    passos_publicos = []
+    for passo in passos:
+        step_id = str(passo.get("step_id") or "")
+        estado = _estado_do_passo(passo, por_step.get(step_id) or [])
+        publico = curriculum.public_steps([passo])[0]
+        passos_publicos.append(
+            {
+                "step_id": step_id,
+                "tipo": passo.get("tipo"),
+                "ordem": passo.get("ordem"),
+                "prompt_pt": passo.get("prompt_pt"),
+                "itens": publico.get("items", []),
+                "estado": estado,
+            }
+        )
+    return {
+        "unit_id": unit_id,
+        "nivel": (passos[0].get("nivel") if passos else None),
+        "can_do": (passos[0].get("can_do") if passos else None),
+        "status": derive.get("status"),
+        "motivo": derive.get("motivo"),
+        "faltam": list(derive.get("faltam") or []),
+        "steps": passos_publicos,
+    }
 
 
 # ---------------------------------------------------------------------------

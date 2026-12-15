@@ -547,6 +547,8 @@ def _avaliar_evidencia(
         score=score,
         detail=detail,
     )
+    # O `details_json` NUNCA carrega o gabarito (regra 19).
+    detalhe_final = _sem_gabarito(detalhe_final)
     estado = evidence_state or classify_evidence(
         kind,
         item_kind=marcadores.get("item_kind"),
@@ -602,6 +604,31 @@ def _score_da_evidencia(
     if score is not None:
         detalhe_final["score"] = float(score)
     return (float(score) if score is not None else None), detalhe_final
+
+
+# Campos do `detail` que NUNCA podem ser gravados no `details_json`:
+# eles revelam o GABARITO do item fechado (regra 19 — a chave nao sai
+# do servidor; e o `details_json` e lido pelo cliente no `plan/current`).
+_DETALHES_COM_GABARITO: tuple[str, ...] = (
+    "keywords_found",
+    "keywords_missing",
+    "answer_key",
+    "expected_word",
+)
+
+
+def _sem_gabarito(detalhe: dict | None) -> dict:
+    """O `detail` SEM os campos que revelam o gabarito.
+
+    O `score_closed_item` devolve `keywords_found`/`keywords_missing`
+    (o diagnostico do item `keyword_set`) e `option_index` (o indice da
+    opcao escolhida no `multiple_choice`): eles NUNCA vao para o
+    `details_json` — o gabarito nao sai do servidor (regra 19).
+    """
+    limpo = dict(detalhe or {})
+    for campo in _DETALHES_COM_GABARITO:
+        limpo.pop(campo, None)
+    return limpo
 
 
 def _validar_prova(c, user_id: int, stt_proof_id, submission_id, session_id):

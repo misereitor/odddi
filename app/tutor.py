@@ -82,7 +82,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app import curriculum, db, errors, level, plan
+from app import curriculum, db, errors, level, plan, scoring
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["tutor"])
@@ -1521,8 +1521,26 @@ def _gravar_study_time_min(user_id: int, minutos: int) -> None:
 
 @router.get("/learning/path")
 def learning_path(current_user: dict = Depends(get_current_user)):
+    """**ROTA LEGADA (DEPRECADA)** — a trilha sequencial de unidades.
+
+    Ela **continua existindo** (nao pode ser removida: o frontend
+    antigo e `tests/test_redesign3.py` dependem dela), mas o status
+    AUTORITATIVO da unidade e o derive de
+    `GET /api/learning/units` (todo 8 (d)).
+
+    O status dela deriva **apenas dos attempts LEGADOS**
+    (`evidence_state IS NULL` OU `kind='manual_close'`): uma evidencia
+    nova `verificada` (`kind='closed_item'`) NAO marca a unidade como
+    `concluida` aqui. O filtro e aplicado DENTRO da selecao (antes do
+    `MAX(id)`) para que a linha devolvida seja a tentativa **legada**
+    mais recente por unidade — filtrar depois do `MAX(id)` faria a
+    linha legada sumir e a rota mentiria.
+
+    O `concluida` legado significa "unidade fechada pelo aluno", NAO
+    mastery.
+    """
     nivel = _user_nivel(current_user["id"])
-    latest = db.get_latest_attempts_by_unit(current_user["id"])
+    latest = db.get_latest_attempts_by_unit(current_user["id"], only_legacy=True)
     units = []
     found_open = False
     for unit in UNITS_BY_LEVEL.get(nivel, []):
@@ -1568,16 +1586,27 @@ def record_learning_attempt(
 ):
     """R3: registra tentativa/conclusao de unidade (db.record_attempt).
 
-    completed grava acertos=total=1 (a derivacao do path le a ultima
-    attempt: concluida se acertos>=total>0, liberando a proxima);
-    started grava 0/1 — mas NUNCA rebaixa uma unidade ja concluida
-    (started sobre concluida devolve a tentativa concluida atual)."""
+    **ROTA LEGADA (DEPRECADA)** — ela continua existente (o frontend
+    antigo pode chamar ate o todo 15), mas a autoridade do status da
+    unidade e o derive de `GET /api/learning/units` (todo 8 (d)).
+
+    O CONTRATO de `acertos`/`total` e PRESERVADO (compatibilidade com
+    `GET /api/learning/path`, que deriva `concluida` por
+    `total>0 and acertos>=total`): `completed` grava `acertos=1,total=1`
+    e `started` grava `acertos=0,total=1`.
+
+    A "entrega SEM nota" e feita por `kind='manual_close'` +
+    `evidence_state='desconhecida'`: o autodeclarado NUNCA conta como
+    acerto, retencao, bateria ou unidade `dominada` — a resposta traz o
+    `unit_status` REAL (o derive) com a razao ("encerrada, nao
+    verificada").
+    """
     if payload.unit_id not in _ALL_UNITS:
         raise HTTPException(
             status_code=422, detail="unit_id nao existe no curriculum"
         )
     user_id = current_user["id"]
-    latest = db.get_latest_attempts_by_unit(user_id).get(payload.unit_id)
+    latest = db.get_latest_attempts_by_unit(user_id, only_legacy=True).get(payload.unit_id)
     ja_concluida = (
         latest is not None
         and int(latest["total"]) > 0
@@ -1585,15 +1614,32 @@ def record_learning_attempt(
     )
     if payload.status == "started" and ja_concluida:
         row = latest
-    elif payload.status == "completed":
-        row = db.record_attempt(user_id, payload.unit_id, 1, 1)
     else:
-        row = db.record_attempt(user_id, payload.unit_id, 0, 1)
+        acertos = 1 if payload.status == "completed" else 0
+        row = db.record_attempt(
+            user_id, payload.unit_id, acertos, 1,
+            evidence_state="desconhecida",
+            kind="manual_close",
+        )
+    # O status de DOMINIO e o DERIVE (fonte unica: `app.scoring`) — o
+    # autodeclarado nunca vira `dominada`.
+    tentativas = db.get_connection().execute(
+        "SELECT * FROM attempts WHERE user_id = ?", (int(user_id),)
+    ).fetchall()
+    derive = scoring.unit_mastery(payload.unit_id, [dict(r) for r in tentativas])
+    unit_status = derive.get("status")
     return {
         "unit_id": payload.unit_id,
         "status": payload.status,
         "acertos": int(row["acertos"]),
         "total": int(row["total"]),
+        "unit_status": unit_status,
+        "motivo": (
+            "encerrada, nao verificada"
+            if unit_status != "dominada"
+            else derive.get("motivo")
+        ),
+        "deprecated": True,
     }
 
 
@@ -1871,6 +1917,65 @@ def _dedupe_hit_wait(user_id, session_id, client_turn_id, tentativas=50):
     return _dedupe_hit(user_id, session_id, client_turn_id)
 
 
+def _vincular_sessao_ao_item(user_id: int, session_id, unit, payload) -> None:
+    """Grava o `unit_id`/`step_id` do chat na `learning_sessions`.
+
+    Todo 8 (e). As REGRAS:
+
+    - a sessao de PLANO (com `plan_id` preenchido) e a sessao do dia:
+      o chat grava o `unit_id` da conversa (o da unidade do chat) e o
+      `step_id` ATIVO do plano (o passo em execucao — o chat nao
+      inventa um passo);
+    - o chat legado NAO grava `status`: as transicoes de status sao
+      RESERVADAS ao ciclo do plano (`plan/start` -> `em_andamento`,
+      `plan/finish` -> `encerrada`/`abandonada`);
+    - uma sessao de chat AVULSA (sem `plan_id`) fica com
+      `status='em_andamento'` e SEM `plan_id` — e o `plan_id` vazio que
+      a distingue da sessao de plano (ela nao aparece no
+      `plan/current`, nao e encerrada pelo rollover, nao e avaliada
+      pela faixa e nao consome janela de avaliacao).
+
+    A gravacao e TOLERANTE: banco pre-v10 (sem as colunas) ou erro de
+    SQL nao derrubam o chat (a conversa ja foi salva).
+    """
+    if session_id is None:
+        return
+    unit_id = None
+    if unit is not None:
+        unit_id = str(unit.get("id") or "") or None
+    elif payload.lesson_unit_id is not None:
+        unit_id = str(payload.lesson_unit_id)
+    try:
+        with db.get_connection() as conn:
+            linha = conn.execute(
+                "SELECT plan_id, step_id FROM learning_sessions"
+                " WHERE id = ? AND user_id = ?",
+                (int(session_id), int(user_id)),
+            ).fetchone()
+            if linha is None:
+                return
+            eh_de_plano = bool(linha["plan_id"])
+            # O `step_id` e o do PLANO (o chat nao inventa um passo): o
+            # da sessao de chat avulsa fica vazio.
+            step_id = str(linha["step_id"]) if eh_de_plano and linha["step_id"] else None
+            with conn:
+                conn.execute(
+                    "UPDATE learning_sessions SET unit_id = COALESCE(?, unit_id),"
+                    " step_id = COALESCE(?, step_id), atualizado_em = ?"
+                    " WHERE id = ? AND user_id = ?",
+                    (
+                        unit_id,
+                        step_id,
+                        db.utcnow_iso(),
+                        int(session_id),
+                        int(user_id),
+                    ),
+                )
+    except sqlite3.Error:
+        # TOLERANTE: o vinculo e um extra — nunca derruba o chat.
+        return
+
+
 def _process_chat(user_id: int, payload: ChatRequest) -> dict:
     """Chat completo (vale p/ JSON e SSE): valida, chama o LLM, salva
     aluno+tutora, grava new_vocab e devolve o payload final unico.
@@ -2075,6 +2180,16 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
             if hit is not None:
                 return hit
         raise
+    # Todo 8 (e): o vinculo da sessao com a UNIDADE e o PASSO ativo.
+    # A sessao de PLANO (com `plan_id`) recebe o `unit_id`/`step_id` do
+    # item em execucao; o chat legado NAO grava `status` (as transicoes
+    # de status sao RESERVADAS ao ciclo do plano: `plan/start` ->
+    # `em_andamento`, `plan/finish` -> `encerrada`/`abandonada`).
+    # Uma sessao de chat AVULSA (sem `plan_id`) fica com
+    # `status='em_andamento'` e SEM `plan_id` — e isso que a distingue:
+    # ela nao aparece no `plan/current`, nao e encerrada pelo rollover,
+    # nao e avaliada pela faixa e nao consome janela de avaliacao.
+    _vincular_sessao_ao_item(user_id, session_id, unit, payload)
     # Teto REAL do `new_vocab` em Python (`SRS_LLM_NEW_VOCAB_CAP`): o
     # prompt pede 0-3, mas quem limita e o servidor — o LLM nao decide
     # quantas palavras entram no SRS.

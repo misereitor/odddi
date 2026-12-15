@@ -59,6 +59,7 @@ Anti-enumeracao: recurso de outro usuario -> router responde 404.
 import json
 import os
 import sqlite3
+import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
@@ -981,6 +982,37 @@ def get_session(*args, **kwargs):
     return _get_learning_session(user_id, session_id)
 
 
+_SESSION_V10_COLS = (
+    "id, user_id, titulo, criado_em, atualizado_em, status, unit_id, step_id,"
+    " assignment_json, plan_date, plan_id, band_evaluated_at"
+)
+
+
+def get_session_full(user_id: int, session_id: int):
+    """A sessao de APRENDIZAGEM com TODAS as colunas da v10 (ou None).
+
+    `get_session` (o legado) devolve so as colunas base — o `status`,
+    o `assignment_json` e o `plan_id` (todo 7/8) ficam de fora. Esta
+    funcao devolve a linha COMPLETA da sessao do dia.
+
+    Leitura TOLERANTE: banco pre-v10 (sem as colunas novas) cai no
+    formato antigo (nunca levanta).
+    """
+    with get_connection() as conn:
+        try:
+            return conn.execute(
+                f"SELECT {_SESSION_V10_COLS} FROM learning_sessions"
+                " WHERE id = ? AND user_id = ?",
+                (int(session_id), int(user_id)),
+            ).fetchone()
+        except sqlite3.OperationalError:
+            return conn.execute(
+                f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions"
+                " WHERE id = ? AND user_id = ?",
+                (int(session_id), int(user_id)),
+            ).fetchone()
+
+
 def list_sessions(user_id: int):
     with get_connection() as conn:
         return conn.execute(
@@ -1548,17 +1580,142 @@ def review_vocab(user_id: int, vocab_id: int, grade: int, now=None):
         ).fetchone()
 
 
-def record_attempt(user_id: int, unit_id, acertos: int, total: int):
+def record_attempt(
+    user_id: int,
+    unit_id,
+    acertos: int,
+    total: int,
+    *,
+    evidence_state: str | None = None,
+    kind: str | None = None,
+    now=None,
+):
+    """Grava UMA tentativa em `attempts` (o produtor LEGADO).
+
+    `evidence_state`/`kind` sao OPCIONAIS (o banco pre-v10 nao tem as
+    colunas: o INSERT cai no formato antigo). O caminho legado do
+    todo 8 usa `evidence_state='desconhecida'` + `kind='manual_close'`
+    (a "entrega sem nota" do autodeclarado).
+    """
+    agora_iso = _now_arg(now).isoformat()
+    if evidence_state is None and kind is None:
+        with get_connection() as conn:
+            cur = conn.execute(
+                "INSERT INTO attempts (user_id, unit_id, acertos, total, criado_em)"
+                " VALUES (?, ?, ?, ?, ?)",
+                (user_id, unit_id, int(acertos), int(total), agora_iso),
+            )
+            return conn.execute(
+                f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
     with get_connection() as conn:
-        cur = conn.execute(
-            "INSERT INTO attempts (user_id, unit_id, acertos, total, criado_em)"
-            " VALUES (?, ?, ?, ?, ?)",
-            (user_id, unit_id, int(acertos), int(total), utcnow_iso()),
-        )
-        return conn.execute(
-            f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
-            (cur.lastrowid,),
-        ).fetchone()
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO attempts (user_id, unit_id, acertos, total, criado_em,"
+                " evidence_state, kind, submitted_at)"
+                " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    user_id,
+                    unit_id,
+                    int(acertos),
+                    int(total),
+                    agora_iso,
+                    str(evidence_state),
+                    str(kind),
+                    agora_iso,
+                ),
+            )
+            return conn.execute(
+                f"SELECT {_ATTEMPT_COLS} FROM attempts WHERE id = ?",
+                (cur.lastrowid,),
+            ).fetchone()
+
+
+# ---------------------------------------------------------------------------
+# (j) O comprovante de STT (todo 8 (g3))
+# ---------------------------------------------------------------------------
+#
+# O `text_hash` e calculado NO SERVIDOR, no momento do STT, sobre o texto
+# reconhecido normalizado (o cliente NUNCA informa o hash — um hash do
+# navegador seria falsificavel). A prova amarra a transcricao a sessao
+# do dia e e consumida por UMA tentativa (`consumed_at`).
+
+_STT_PROOF_COLS = (
+    "id, user_id, client_turn_id, session_id, text_hash, confidence,"
+    " created_at, consumed_at"
+)
+
+
+def create_stt_proof(
+    user_id: int,
+    text_hash: str,
+    confidence: float | None = None,
+    *,
+    client_turn_id: str | None = None,
+    session_id: int | None = None,
+    now=None,
+    conn=None,
+) -> str:
+    """Grava o comprovante de STT e devolve o SEU `id` (opaco).
+
+    O `id` e um `uuid4` hex (o cliente so encaminha, nunca escolhe).
+    `text_hash` e o hash do texto reconhecido, calculado pelo servidor.
+    """
+    agora_iso = _now_arg(now).isoformat()
+    proof_id = uuid.uuid4().hex
+    sql = (
+        "INSERT INTO stt_proofs (id, user_id, client_turn_id, session_id,"
+        " text_hash, confidence, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+    )
+    params = (
+        proof_id,
+        int(user_id),
+        str(client_turn_id) if client_turn_id else None,
+        int(session_id) if session_id is not None else None,
+        str(text_hash) if text_hash else None,
+        float(confidence) if confidence is not None else None,
+        agora_iso,
+    )
+    if conn is not None:
+        conn.execute(sql, params)
+        return proof_id
+    with get_connection() as c:
+        with c:
+            c.execute(sql, params)
+    return proof_id
+
+
+def get_stt_proof(proof_id: str, *, conn=None):
+    """O comprovante de STT pelo `id` (ou None).
+
+    Leitura tolerante: banco pre-v10 (sem a tabela) devolve `None`
+    (nunca levanta) — a prova e entao tratada como AUSENTE pela rota.
+    """
+    if not proof_id:
+        return None
+    sql = f"SELECT {_STT_PROOF_COLS} FROM stt_proofs WHERE id = ?"
+
+    def _leitura(c):
+        try:
+            return c.execute(sql, (str(proof_id),)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+
+    if conn is not None:
+        linha = _leitura(conn)
+    else:
+        with get_connection() as c:
+            linha = _leitura(c)
+    return linha
+
+
+def consume_stt_proof(conn, proof_id: str, now_iso: str) -> None:
+    """Marca o comprovante como CONSUMIDO (uma prova = uma tentativa)."""
+    conn.execute(
+        "UPDATE stt_proofs SET consumed_at = ? WHERE id = ? AND consumed_at IS NULL",
+        (now_iso, str(proof_id)),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -2041,18 +2198,32 @@ def list_correction_messages(user_id: int, limit: int = 50):
         ).fetchall()
 
 
-def get_latest_attempts_by_unit(user_id: int):
+def get_latest_attempts_by_unit(user_id: int, *, only_legacy: bool = False):
     """Ultima attempt (maior id) por unit_id do user: {unit_id: row}.
 
     Usado pelo Todo 4 (GET /api/learning/path) p/ derivar o status
     sequencial concluida/em_andamento/bloqueada sem expor as tentativas
     de outro usuario.
+
+    `only_legacy=True` (todo 8 (d)) restringe a selecao as tentativas
+    LEGADAS (`evidence_state IS NULL` OU `kind='manual_close'`). O
+    FILTRO e aplicado DENTRO da selecao — ANTES do `MAX(id)` — para que
+    a linha devolvida seja a tentativa **legada** mais recente por
+    unidade. Filtrar DEPOIS do `MAX(id)` faria uma evidencia nova
+    `verificada` (posterior ao `manual_close`) esconder a linha legada e
+    a rota legada MENTIRIA (a unidade voltaria a `em_andamento`).
     """
+    filtro = (
+        " AND (evidence_state IS NULL OR kind = 'manual_close')"
+        if only_legacy
+        else ""
+    )
     with get_connection() as conn:
         rows = conn.execute(
             f"SELECT {_ATTEMPT_COLS} FROM attempts"
             " WHERE user_id = ? AND id IN"
-            " (SELECT MAX(id) FROM attempts WHERE user_id = ? GROUP BY unit_id)",
+            " (SELECT MAX(id) FROM attempts WHERE user_id = ?"
+            f"{filtro} GROUP BY unit_id)",
             (user_id, user_id),
         ).fetchall()
     return {r["unit_id"]: r for r in rows}
