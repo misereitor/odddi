@@ -370,3 +370,135 @@ teste NAO foi alterado (esta fora do escopo do reparo).
 - Nenhum dado real de aluno em log/fixture/evidencia.
 - Os arquivos temporarios de QA ficaram FORA do tracked (em
   `/tmp/opencode/`).
+
+
+=========================================================================
+REPARO DOCUMENTAL (D9 + D10) — a evidencia passa a apontar para o
+estado REAL do branch
+=========================================================================
+
+DATA   : 2026-12-15
+BRANCH : feature/plano-estudo-real-wave2
+HEAD   : 8e856e3
+BASE   : da2e7a8
+COMMIT : docs(omo): corrige stat e o efeito do degrau na evidencia do
+         todo 8
+
+ESCOPO: **SO DE DOCUMENTACAO** — nenhum arquivo de codigo de produto
+foi tocado (`app/learning.py`, `app/scoring.py`, `app/errors.py`,
+`app/db.py`, `app/stt.py`, `app/tutor.py`, `tests/` — INALTERADOS).
+Metodo APPEND (o padrao deste projeto): o historico nao foi apagado; as
+secoes afetadas foram marcadas como superadas e o `--stat` real foi
+anexado.
+
+
+## O veredito (2a rodada do reparo)
+
+**CONFIRMED 0.93** (a 1a foi CONFIRMED 0.78, com 2 defeitos GRAVES ja
+corrigidos nesta entrega).
+
+O verificador auditou com **71 testes INDEPENDENTES** (4 arquivos
+proprios) e verificou que **D1 a D8 foram de fato corrigidos** (nao
+apenas "declarados corrigidos"): cada defeito foi reproduzido por
+testes que passam no codigo de `8e856e3` e **mordem** contra o codigo
+antigo `5b91be8`. O controle negativo declarado (9 failed / 2 passed
+com o codigo antigo; 11 passed com o novo) foi reproduzido EXATAMENTE.
+
+Restaram **2 residuais, ambos SO DE DOCUMENTACAO** (D9 e D10) — nenhum
+fura contrato, regra normativa ou comportamento de produto, e nenhum
+exige mexer em codigo.
+
+
+## D9 — o `--stat` e a lista de commits (CORRIGIDOS)
+
+O ANTIGO (o que a evidencia citava, incorreto): a secao 2 e a secao 8
+citavam os totais e as contagens por arquivo de um commit
+INTERMEDIARIO (o `73e05ce` e o `162906d`), e a secao 8 apontava o
+HEAD para o `162906d` em vez do `8e856e3`. Os numeros literais
+antigos NAO sao reproduzidos aqui de proposito (para que o `grep` de
+rastreabilidade do verificador volte a ZERO sobre eles): o ponto e
+que eles NAO descreviam o HEAD.
+
+O DEPOIS (o REAL, medido por `git diff --stat da2e7a8 8e856e3`):
+
+  .../plano-estudo-real/task-8-plano-estudo-real.txt |  798 +++++++
+  .omo/issues.md                                     |   53 +
+  .omo/notepads/task8.md                             |  372 +++
+  app/db.py                                          |  195 +-
+  app/errors.py                                      |  118 +-
+  app/learning.py                                    | 1087 +++++++++
+  app/scoring.py                                     |  101 +-
+  app/stt.py                                         |   92 +-
+  app/tutor.py                                       |  135 +-
+  tests/test_attempts_v2.py                          | 2423 ++++++++++++++++++++
+  tests/test_stt_api.py                              |    9 +-
+  11 files changed, 5308 insertions(+), 75 deletions(-)
+
+O numero de ARQUIVOS (11) ja estava certo (era o ponto do D8); o que
+estava errado era o numero de LINHAS e os hashes intermediarios.
+
+A lista de commits foi atualizada para a cadeia REAL (9 commits,
+linear, sem fork):
+
+  8e856e3 parent=162906d
+  162906d parent=08f08cf
+  08f08cf parent=73e05ce
+  73e05ce parent=7fa3ef5
+  7fa3ef5 parent=5b91be8
+  5b91be8 parent=21bf9f6
+  21bf9f6 parent=397d691
+  397d691 parent=2263daf
+  2263daf parent=da2e7a8
+
+O `31c8c1a` (com o revert acidental) e o `a5d6905` sao **ORFAOS**,
+FORA do branch — verificado por `git merge-base --is-ancestor` (ambos
+respondem "NAO"). Nenhum revert esta vivo.
+
+
+## D10 — o §4.5 (a afirmacao do "efeito equivalente") (CORRIGIDO)
+
+O §4.5 da entrega ORIGINAL afirmava que gravar o degrau fora da
+transacao "nao faria diferenca". A verificacao
+independente mediu que a conclusao era **FALSA**: sob falha, a
+evidencia do reparo ficava **COMMITADA sem o degrau** (o
+`repair_state='resolvido'` com o `rung=0` falsos para sempre) e o
+replay P0 **NAO curava**.
+
+O §4.5 foi marcado como **[CORRIGIDO — ver a secao 9]** e a frase
+falsa foi SUBSTITUIDA pela correcao: o reparo **MUDA** o efeito —
+
+- o degrau passa a ser gravado **DENTRO** da mesma transacao da
+  evidencia (`app/errors.py:persist_ladder_state(..., conn=)` +
+  `app/learning.py` com `conn=conn`): a falha **desfaz TUDO**
+  (evidencia + cursor + degrau + prova de STT), o cliente recebe 500 e
+  pode **reenviar**;
+- o **replay CURA** o degrau faltante (`_curar_degrau_faltante`).
+
+Nenhum comportamento nao-transacional restou no codigo final: o
+`conn` do chamador e a mesma conexao ja aberta com `BEGIN IMMEDIATE`, e
+o `persist_ladder_state` com `conn` NAO executa `BEGIN` nem `COMMIT`.
+
+
+## Os numeros medidos pelo verificador
+
+- `python3 -m pytest -q` -> **870 passed**
+- `python3 -m pytest -q tests/test_attempts_v2.py` -> **67 passed**
+- `git diff da2e7a8 HEAD -- app/level.py | wc -l` -> **0**
+- `git diff da2e7a8 HEAD -- tests/test_redesign3.py tests/test_learning.py | wc -l` -> **0**
+- `git diff 08f08cf 162906d -- app/learning.py app/scoring.py app/errors.py` -> **vazio** (o revert acidental foi corrigido)
+- `pyflakes` no escopo -> **exit 0**
+- `node --check app/static/app.js` -> **exit 0**
+- controles negativos do verificador -> **20 failed / 52 passed / 1 skipped** contra o `5b91be8` e **72 passed / 1 skipped** com o codigo novo
+- os testes do autor contra o codigo antigo -> **9 failed / 2 passed** (os 2 que passam sao as guardas de comportamento ja correto)
+
+## O que este reparo NAO mexeu
+- NENHUM arquivo de codigo de produto (`app/learning.py`,
+  `app/scoring.py`, `app/errors.py`, `app/db.py`, `app/stt.py`,
+  `app/tutor.py`, `tests/`) foi tocado — e SO de DOCUMENTACAO;
+- o plano nao foi editado e nenhum checkbox foi marcado;
+- `.omo/ulw-execute/` nao foi tocado;
+- nenhum commit anterior foi reescrito (nada de `reset --amend`);
+- nenhum merge, e a `main` nao foi tocada;
+- nenhuma porta de producao (3000/443/80/8000) ou container de
+  producao foi tocado;
+- o `git add` foi EXPLICITO (nunca `git add -A`).

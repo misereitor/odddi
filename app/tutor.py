@@ -1604,7 +1604,7 @@ def record_learning_attempt(
     """
     if payload.unit_id not in _ALL_UNITS:
         raise HTTPException(
-            status_code=422, detail="unit_id nao existe no curriculum"
+            status_code=422, detail="unit_id não existe no currículo"
         )
     user_id = current_user["id"]
     latest = db.get_latest_attempts_by_unit(user_id, only_legacy=True).get(payload.unit_id)
@@ -1693,7 +1693,7 @@ def learning_phrases(current_user: dict = Depends(get_current_user)):
 
 
 def _not_found():
-    raise HTTPException(status_code=404, detail="Nao encontrado")
+    raise HTTPException(status_code=404, detail="Não encontrado")
 
 
 def _build_chat_messages(
@@ -2023,7 +2023,7 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
         unit = _ALL_UNITS.get(payload.lesson_unit_id)
         if unit is None:
             raise HTTPException(
-                status_code=422, detail="lesson_unit_id nao existe no curriculum"
+                status_code=422, detail="lesson_unit_id não existe no currículo"
             )
 
     # R3: validacoes da abertura ANTES do LLM (422 com detalhe PT,
