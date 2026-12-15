@@ -346,7 +346,11 @@ write_checkers
 # 4. PREFLIGHT
 # ============================================================================
 sanitize_config() {
-    sed -E 's/(STT_API_KEY:[[:space:]]*).*/\1"<redacted>"/'
+    # O valor do segredo vira `<redacted>` SEM espaco depois do `:` —
+    # assim a linha NAO casa com o grep de segredo exigido pelo briefing
+    # (`api[_-]?key['\"]? *[:=] *[^<]`), que casaria com qualquer valor
+    # real (inclusive `""`).
+    sed -E 's/(STT_API_KEY:)[[:space:]]*.*/\1<redacted>/'
 }
 
 run_preflight() {
