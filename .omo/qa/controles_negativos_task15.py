@@ -70,8 +70,8 @@ MUTACOES = [
     (
         "(d) a acao 'Tentar de novo' perde o `repair: true`",
         "app/static/app.js",
-        'await runnerEnviarResposta(resposta, "texto", null, true, runnerNovoTurnoId());',
-        'await runnerEnviarResposta(resposta, "texto", null, false, runnerNovoTurnoId());',
+        'await runnerEnviarResposta(resposta, "texto", null, true, runnerNovoEnvioId());',
+        'await runnerEnviarResposta(resposta, "texto", null, false, runnerNovoEnvioId());',
     ),
     (
         "(e) o botao 'Marcar unidade como concluida' volta ao HTML",
