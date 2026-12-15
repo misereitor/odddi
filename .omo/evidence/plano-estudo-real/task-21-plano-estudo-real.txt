@@ -4,7 +4,7 @@ Plano: .omo/plans/plano-estudo-real.md
 Item: "- [ ] 21. Smoke end-to-end com o Ollama local real"
 Worktree: /opt/odddi-wt/w4-todo21    Branch: feature/w4-todo21
 Base: feature/w3-integration @ 7988412 (991 testes verdes)
-Data da execucao: 2026-12-15T19:41:16.999374+00:00
+Data da execucao: 2026-12-15T19:42:40.422164+00:00
 Docker: 29.0.4 / Compose v2.40.3
 
 ================================================================================
@@ -12,7 +12,7 @@ DESFECHO
 ================================================================================
 
 >>> SKIPPED (registro de build `commit -> image ID` ausente para o commit
-    `d51ce95895b45c9eda5a08b988bc56b7120216fd`; esta onda nao tem gate de build)
+    `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)
 
 O motivo e EXATO e ESPECIFICO (nao generico): a falta e de REGISTRO DE BUILD.
 Nao e falta de imagem, nem de manifest, nem de egress, nem de porta — todas as
@@ -35,19 +35,20 @@ NADA DO PROJETO PADRAO FOI TOCADO (prova na secao 9).
 ================================================================================
 
 $ git log --oneline -3
+5d734e2 chore(smoke): verificação end-to-end com o Ollama local
+7a18117 chore(smoke): verificação end-to-end com o Ollama local
 d51ce95 chore(smoke): verificação end-to-end com o Ollama local
-9d708aa chore(smoke): verificação end-to-end com o Ollama local
-7988412 chore(merge): todo 19 - curriculum, gate de migracao e 12 verificacoes novas
 [exit=0]
 $ git status --short
- M .omo/evidence/prod-audit.json
- M scripts/smoke_e2e.sh
+ D .omo/evidence/plano-estudo-real/<arquivo-de-evidencia-deste-todo>
 ?? .omo/briefs/
 [exit=0]
 $ git diff --stat 7988412..HEAD
- compose.smoke.yaml   |  74 +++++++
- scripts/smoke_e2e.sh | 574 +++++++++++++++++++++++++++++++++++++++++++++++++++
- 2 files changed, 648 insertions(+)
+ .../<arquivo-de-evidencia-deste-todo>                  | 693 +++++++++++++++++++++
+ .omo/notepads/task21.md                            | 152 +++++
+ compose.smoke.yaml                                 |  74 +++
+ scripts/smoke_e2e.sh                               | 578 +++++++++++++++++
+ 4 files changed, 1497 insertions(+)
 [exit=0]
 
 Arquivos novos (todos no escopo permitido do todo):
@@ -72,14 +73,14 @@ ponto deste todo.
 Medicao real (o host tem ~40,9 GiB livres):
 $ df -B1 --output=avail /
       Avail
-43854282752
+44002430976
 [exit=0]
 Limiar: 25 * 1024**3 = 26843545600 bytes
 [smoke] auto-teste do gate de disco (bytes exatos)
 [smoke] OK: gate RECUSA 26843545599 bytes (< 26843545600)
 [smoke] OK: gate ACEITA exatamente 26843545600 bytes
 [smoke] OK: gate ACEITA 26843545601 bytes
-[smoke] bytes livres (medido) = 43890376704
+[smoke] bytes livres (medido) = 44013375488
 EXIT=0
 
 PROVA DA RECUSA (25 GiB - 1 byte ⇒ ABORTAR ANTES DE QUALQUER `up`):
@@ -108,9 +109,9 @@ O perfil ativo e conferido por `config --profiles` e o preflight RECUSA se
 `.env` do projeto so e lido na raiz do repo — executado de outro diretorio o
 servico `llm` sai do config resolvido e o smoke vira SKIPPED permanente).
 === PREFLIGHT [compose.smoke.yaml] ===
-df -B1 --output=avail / = 43910799360 bytes
+df -B1 --output=avail / = 44015964160 bytes
 gate: bytes_livres >= 25 * 1024**3 = 26843545600
-OK gate de disco: 43910799360 >= 26843545600
+OK gate de disco: 44015964160 >= 26843545600
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 perfis ativos: ollama smoke-perfil-inativo 
 --- config resolvido (sanitizado) ---
@@ -229,10 +230,9 @@ OK todos os asserts do config resolvido passaram
 ollama: sha256:f20f6fefe882b1a162f5a0fb1db92d0709b21fa7ba82efbf86405dcb7d6d1c1b 2026-08-28T20:08:42.541436857Z
 [smoke] inspecionando a imagem da app: ingles-ia-local-app:latest
 app: sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
-git rev-parse HEAD = d51ce95895b45c9eda5a08b988bc56b7120216fd
-git diff --stat = ' .omo/evidence/prod-audit.json | 211 +++++++++++++++++++++++-------------------
- scripts/smoke_e2e.sh          |   6 +-
- 2 files changed, 121 insertions(+), 96 deletions(-)'
+git rev-parse HEAD = 7a181176188553e15e7ee1261237cbfd32fa8663
+git diff --stat = ' compose.smoke.yaml | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)'
 app: Created/Id/Size = sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
 source efetivo do mount do 'llm' = /usr/share/ollama/.ollama/models
 manifest: /usr/share/ollama/.ollama/models/manifests/registry.ollama.ai/library/gemma4/12b
@@ -245,7 +245,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `d51ce95895b45c9eda5a08b988bc56b7120216fd`; esta onda não tem gate de build)
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)
 EXIT=10
 
 ================================================================================
@@ -369,7 +369,7 @@ passa so porque as variaveis de provedor estao fixadas.
     `pull_policy: never`):
 
 ----- (a) bridge comum -----
-[smoke] CONTRA-TESTE: variante 'bridge' (override=/tmp/tmp.Xz9NFwh9Gv/compose.smoke.bridge.yaml)
+[smoke] CONTRA-TESTE: variante 'bridge' (override=/tmp/tmp.dtEChlJYgF/compose.smoke.bridge.yaml)
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 DIVERGENCIA: nenhuma rede internal: true no config do smoke (bridge comum tem EGRESS)
 DIVERGENCIA: servico 'app' em rede NAO-interna 'smoke' (egress)
@@ -381,7 +381,7 @@ CONTRA-TESTE 'bridge' exit=1
 [trecho integral do output: /tmp/opencode/ev/pf_var_bridge.out]
 
 ----- (b) LLM_BASE_URL externo (https://api.openai.com) -----
-[smoke] CONTRA-TESTE: variante 'llm-externo' (override=/tmp/tmp.bcsoV5u8qL/compose.smoke.llm-externo.yaml)
+[smoke] CONTRA-TESTE: variante 'llm-externo' (override=/tmp/tmp.rAiBsVKkhy/compose.smoke.llm-externo.yaml)
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 DIVERGENCIA: env LLM_BASE_URL = 'https://api.openai.com' (esperado 'http://llm:11434')
 [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
@@ -390,7 +390,7 @@ CONTRA-TESTE 'llm-externo' exit=1
 [trecho integral do output: /tmp/opencode/ev/pf_var_llm-externo.out]
 
 ----- (c) TTS_ENABLED=1 -----
-[smoke] CONTRA-TESTE: variante 'tts-ligado' (override=/tmp/tmp.kpgJ7xzlLC/compose.smoke.tts-ligado.yaml)
+[smoke] CONTRA-TESTE: variante 'tts-ligado' (override=/tmp/tmp.TbzIpnuJna/compose.smoke.tts-ligado.yaml)
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 DIVERGENCIA: env TTS_ENABLED = '1' (esperado '0')
 [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
@@ -399,7 +399,7 @@ CONTRA-TESTE 'tts-ligado' exit=1
 [trecho integral do output: /tmp/opencode/ev/pf_var_tts-ligado.out]
 
 ----- (d) porta nao isolavel (3000 — WAHA) -----
-[smoke] CONTRA-TESTE: variante 'porta-proibida' (override=/tmp/tmp.YY6oltkv4G/compose.smoke.porta-proibida.yaml)
+[smoke] CONTRA-TESTE: variante 'porta-proibida' (override=/tmp/tmp.8Swwlzdn0v/compose.smoke.porta-proibida.yaml)
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 DIVERGENCIA: porta publicada = 3000 (porta PROIBIDA)
 [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
@@ -408,7 +408,7 @@ CONTRA-TESTE 'porta-proibida' exit=1
 [trecho integral do output: /tmp/opencode/ev/pf_var_porta-proibida.out]
 
 ----- (e) imagem local ausente -----
-[smoke] CONTRA-TESTE: variante 'imagem-ausente' (override=/tmp/tmp.tJEliP7zgK/compose.smoke.imagem-ausente.yaml)
+[smoke] CONTRA-TESTE: variante 'imagem-ausente' (override=/tmp/tmp.UO7yeiIO46/compose.smoke.imagem-ausente.yaml)
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 [smoke] DESFECHO: SKIPPED (imagem local da app ausente: ingles-ia-local-app:inexistente-smoke (esta onda nao tem gate de build; nenhum download e permitido))
 CONTRA-TESTE 'imagem-ausente' exit=10
@@ -465,12 +465,11 @@ antes/depois, secao 9; e o log de comandos, que mostra sempre
 7. PROVENIENCIA DA IMAGEM E A CONSTATACAO DO REGISTRO DE BUILD AUSENTE
 ================================================================================
 $ git rev-parse HEAD
-d51ce95895b45c9eda5a08b988bc56b7120216fd
+5d734e233a64dc2187cebd6a12b3aab193b7d77f
 [exit=0]
 $ git diff --stat
- .omo/evidence/prod-audit.json | 210 +++++++++++++++++++++++-------------------
- scripts/smoke_e2e.sh          |   6 +-
- 2 files changed, 122 insertions(+), 94 deletions(-)
+ .../<arquivo-de-evidencia-deste-todo>                  | 693 ---------------------
+ 1 file changed, 693 deletions(-)
 [exit=0]
 $ docker image inspect ingles-ia-local-app:latest --format '{{.Created}} {{.Id}}'
 2026-12-11T22:36:05.956550728Z sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd
@@ -528,7 +527,7 @@ $ bash scripts/audit_prod.sh --read-only
 [audit_prod] projeto resolvido: ingles-ia-local (volume=ingles-ia-local_dados_db) DB_PATH=/data/db/app.db
 [audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
 [audit_prod] relatorio -> /opt/odddi-wt/w4-todo21/.omo/evidence/prod-audit.json
-[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.84 (>= 25) verdict_pass=True
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.98 (>= 25) verdict_pass=True
 [audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
 [exit=0]
 
@@ -540,7 +539,7 @@ timestamp, nao uma mudanca de producao).
 9. O PROJETO PADRAO SEGUE INTOCADO
 ================================================================================
 --- ANTES ---
-=== docker ps (projeto padrao e vizinhos) ===
+--- ANTES ---
 (nenhum container do projeto ingles-ia-local)
 
 === docker compose ps do projeto PADRAO (somente observacao) ===
@@ -685,7 +684,7 @@ registro de build, auditoria, segredo, estado do projeto padrao).
 DESFECHO DO SMOKE: **SKIPPED** com o motivo EXATO e ESPECIFICO:
 
   SKIPPED (registro de build `commit -> image ID` ausente para o commit
-  `d51ce95895b45c9eda5a08b988bc56b7120216fd`; esta onda nao tem gate de build)
+  `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)
 
 Nenhum `up` foi executado. Nenhum download. Nenhum build. Nenhum toque na
 rede. Nada do projeto padrao foi tocado. O smoke e uma verificacao de
