@@ -269,3 +269,341 @@ Nenhum dado real de aluno em log/fixture/evidencia.
 --------------------------------------------------------------------------------
 $ git log --oneline 4fa6481..HEAD
 825e20b feat(ui): escada de passos e status derivados no plano
+
+================================================================================
+REPARO (2a rodada) — o verificador REJEITOU a entrega `37aba4c`
+================================================================================
+Verificador : subagente independente (relatorio `/tmp/verify-todo14-relatorio.md`)
+Nota        : 6,5/10 — REJECTED
+Branch      : feature/w3-todo14
+Base        : 4fa6481
+Entrega     : 37aba4c (2 commits: 825e20b + 37aba4c)
+Reparo      : c6a0935, 0be0486, c927c11, 9e4a763, 53e9548
+              (5 commits, msg unica `fix(ui): kind real da escada e cobertura que morde`)
+
+--------------------------------------------------------------------------------
+O QUE O VERIFICADOR ACHOU
+--------------------------------------------------------------------------------
+D1 (GRAVE) — `app/static/app.js:3273,3280` renderizava `passo.kind`, mas a rota
+    REAL do backend `GET /api/learning/units/{unit_id}` (todo 8, `app/learning.py`
+    :3052-3100, JA no wave3) devolve por passo SO
+    `step_id`/`tipo`/`ordem`/`prompt_pt`/`itens`/`estado` — NAO devolve `kind`.
+    O `kind` (`verificada`/`praticada`) so existe em
+    `GET /api/learning/units/{unit_id}/steps` (todo 7, `app/learning.py:1254`,
+    payload de `curriculum.public_steps(unit_steps(...))`).
+    => Em producao o aluno via "Tipo: " VAZIO nos 4 passos.
+    => O QA nao pegou porque interceptava a rota de detalhe com um payload
+       FABRICADO que includia `kind` — um payload que a rota real nunca devolve.
+
+D2 (GRAVE) — o `app.js` do todo 14 quebrava o assert do todo 13
+    (`test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova`).
+    => FORA DO ESCOPO DESTE REPARO: e' o conflito do merge com a branch do root
+    (`feature/w3-integration`), que esta' sendo corrigido em paralelo pelo root.
+    Nenhum dos dois testes foi editado aqui (verificado por grep abaixo).
+
+D3 (MEDIO) — cobertura morta: 2 mutacoes violando MUST NOT nao mordiam em
+    NENHUM teste (nem no gate `-k`, nem na suite completa, nem no merge):
+    (i) inventar `estado="pendente"` no JS;
+    (ii) inventar a rota `/units/{id}/close`.
+    E o gate `-k "trilha or steps or nivel"` nao cobria o teste do `plan/finish`.
+
+D4 (INFO) — `#unidade-atual-objetivo`/`#unidade-atual-status` continuavam
+    apontando para a UNIDADE ANTIGA depois de clicar em outra unidade da trilha.
+
+D5 (INFO) — `PLACEMENT_TASKS` ja nao existia na base (cobertura vazia do
+    teste do aceite (8)); nao e' defeito, apenas registrado.
+
+--------------------------------------------------------------------------------
+O QUE MUDOU (escopo: so frontend + testes + QA)
+--------------------------------------------------------------------------------
+`app/static/app.js`:
+  * `carregarEscadaDaUnidade` agora consome as DUAS rotas e as COMBINA:
+      - `GET /api/learning/units/{id}/steps` (todo 7) -> `kind` (rotulo do
+        servidor), `can_do`, `prompt_pt`, `items`;
+      - `GET /api/learning/units/{id}` (todo 8) -> `estado` (DERIVADO pelo
+        servidor) + `status`/`motivo` da unidade.
+    O `estado` NUNCA e recalculado no JS (continua copiado do servidor).
+    O fallback (detalhe em 404) continua sendo o `/steps`.
+    Guarda contra resposta obsoleta: se o aluno trocou de unidade no meio da
+    carga, a resposta antiga nao pinta a escada.
+  * NOVAS funcoes: `kindDoPasso(passo)` (a etiqueta do servidor; se o passo
+    nao trouxer `kind`, usa o `kind` do PRIMEIRO ITEM — que tambem e' etiqueta
+    do servidor, nunca uma deducao do `tipo`) e `combinarEscada(unitId,
+    passosSteps, escadaDetalhe)`.
+  * O `can_do` do passo NAO tem fallback para o `can_do` da UNIDADE: o `s3`
+    nao o traz de proposito (para nao vazar a traducao da palavra em branco) —
+    o JS nao escreve nenhum `can_do` proprio.
+  * D4: `renderUnidadeAtual` e a NOVA `atualizarCartaoUnidadeAtual(unitId,
+    escada)` fazem o cartao "Unidade atual" falar da unidade SELECIONADA
+    (objetivo, status e motivo sao os do servidor para aquela unidade); o
+    botao `#btn-unidade-atual` retoma a unidade selecionada.
+    NOVA `unidadeDaTrilha(unitId)` (le a MESMA lista de
+    `GET /api/learning/units`).
+
+`tests/test_frontend.py`:
+  * NOVO harness node/vm proprio (`_T14_HARNESS_ESCADA_JS`) com cenarios
+    isolados ("kind-real", "estado", "close", "cartao", "plan-finish"), alimentado
+    pelo payload REAL das duas rotas (`_T14_PAYLOAD_DETALHE` SEM `kind` no
+    detalhe; `_T14_PAYLOAD_STEPS` COM `kind`).
+  * 7 testes novos:
+      - `test_todo14_steps_escada_tem_o_kind_real_do_servidor_no_dom`  (D1)
+      - `test_todo14_steps_escada_o_estado_nao_e_recalculado_no_js`     (D3-i)
+      - `test_todo14_steps_escada_nao_chama_rota_de_close`              (D3-ii)
+      - `test_todo14_steps_escada_fallback_sem_detalhe_usa_o_steps`     (D1/fallback)
+      - `test_todo14_steps_cartao_unidade_atual_segue_a_unidade_escolhida` (D4)
+      - `test_todo14_steps_encerrar_sessao_chama_plan_finish_no_harness` (D3/M2 no gate)
+      - (o `test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado`
+        foi MOVIDO de lugar — a funcao nao foi removida; ver AST-diff abaixo)
+  * 3 testes RENOMEADOS (para que o gate `-k "trilha or steps or nivel"` os
+    colete): `test_todo14_encerrar_sessao_*` -> `test_todo14_steps_encerrar_sessao_*`
+    e `test_todo14_encerrar_tarefa_usa_a_rota_legada_*` ->
+    `test_todo14_steps_encerrar_tarefa_usa_a_rota_legada_*`.
+  * `test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado` foi
+    corrigido: agora o `kind` e' lido da rota que O DEVOLVE (`/steps`), e o
+    `estado` da rota de detalhe — o `KeyError: 'kind'` do merge sumiu.
+
+`.omo/evidence/plano-estudo-real/qa_task14.py`:
+  * O mock das DUAS rotas passou a refletir o CONTRATO REAL:
+      - `/api/learning/units/A1-U1`  -> SEM `kind` no passo (como a rota real);
+      - `/api/learning/units/A1-U1/steps` -> COM `kind` (`verificada`/`praticada`).
+  * Checks novos: "o rotulo 'Tipo:' mostra a etiqueta do servidor",
+    "o 'Tipo:' NUNCA fica vazio no DOM" e o bloco (3b) do D4 (o cartao
+    "Unidade atual" troca para a unidade escolhida e volta).
+
+`app/static/plano.html`: NAO foi alterado nesta rodada (nada era preciso).
+
+--------------------------------------------------------------------------------
+COMANDOS E SAIDAS (ANTES -> DEPOIS)
+--------------------------------------------------------------------------------
+$ node --check app/static/app.js
+EXIT=0                                     (antes: EXIT=0)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+ANTES (37aba4c): 27 passed, 45 deselected in 7.72s
+DEPOIS (53e9548): 36 passed, 42 deselected in 8.28s
+COLETADOS PELO `-k`: 27 -> 36 (>= 1, como o briefing exige)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel" --collect-only
+36/78 tests collected (42 deselected) in 0.23s
+
+$ python3 -m pytest -q
+ANTES (37aba4c): 849 passed in 193.46s
+DEPOIS (53e9548): 855 passed in 190.10s   EXIT=0
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task14.py
+ANTES (37aba4c): === QA todo 14: 35/35 ok ===   (com o payload FABRICADO)
+DEPOIS (53e9548): === QA todo 14: 40/40 ok ===   (com o payload REAL das 2 rotas)
+
+--------------------------------------------------------------------------------
+D1 — COMO FOI PROVADO QUE O `kind` VEM DO SERVIDOR
+--------------------------------------------------------------------------------
+1) O payload REAL das duas rotas foi CAPTURADO do backend do wave3
+   (`feature/plano-estudo-real-wave3` @ 16a7a03, que tem o todo 8):
+
+   $ python3 capture.py <wave3>     # TestClient + DB temporario
+   register 201
+   detalhe keys: ['unit_id', 'nivel', 'can_do', 'status', 'motivo', 'faltam', 'steps']
+   detalhe step keys: [['step_id','tipo','ordem','prompt_pt','itens','estado'] x4]
+   steps   step keys: [['unit_id','nivel','can_do','curriculum_version','step_id',
+                         'tipo','ordem','kind','prompt_pt','items'] x4]
+   steps kinds:   [('A1-U1-s1','verificada'), ('A1-U1-s2','verificada'),
+                   ('A1-U1-s3','praticada'),  ('A1-U1-s4','praticada')]
+   detalhe kinds: [('A1-U1-s1',None), ('A1-U1-s2',None),
+                   ('A1-U1-s3',None), ('A1-U1-s4',None)]     <<< o detalhe NAO tem `kind`
+
+2) O harness novo foi rodado com ESSE payload real (nao fabricado):
+   $ node harness_escada.js app/static/app.js '<detalhe real>' '<steps real>' kind-real
+   exit: 0 | stdout: NODE_TODO14_ESCADA_OK
+
+3) O MESMO harness, com o app.js ANTIGO (37aba4c) e o MESMO payload real:
+   exit: 1
+   AssertionError [ERR_ASSERTION]: o kind do servidor tem que aparecer no DOM: ["","","",""]
+   + actual - expected
+     [ + '', + '', + '', + '' ]
+     [ - 'verificada', - 'verificada', - 'praticada', - 'praticada' ]
+   => o "Tipo: " vazio do D1 e' REPRODUZIDO e CORRIGIDO.
+
+4) O harness compara o `data-step-kind` do DOM com o `kind` do payload do
+   `/steps` (o valor vem do servidor, nao de uma constante do teste) e
+   compara o `data-step-estado` do DOM com o `estado` do payload do DETALHE.
+
+5) O QA (Playwright) com o payload REAL das 2 rotas:
+   PASS :: QA (3) cada passo traz o kind REAL do servidor :: ['verificada','verificada','praticada','praticada']
+   PASS :: QA (3) o rotulo 'Tipo:' mostra a etiqueta do servidor
+   PASS :: QA (3) o 'Tipo:' NUNCA fica vazio no DOM
+   E, contra o app.js PRE-FIX (37aba4c), o MESMO QA falha:
+   FALHA :: QA (3) cada passo traz o kind REAL do servidor :: ['', '', '', '']
+   FALHA :: QA (3) o rotulo 'Tipo:' mostra a etiqueta do servidor
+   === QA todo 14: 35/40 ok ===
+
+--------------------------------------------------------------------------------
+D3 — CONTROLES NEGATIVOS (as mutacoes foram aplicadas em COPIA TEMPORARIA
+     `/tmp/opencode/t14/mutwork`, NUNCA no branch)
+--------------------------------------------------------------------------------
+M-D3-a  o JS RECALCULA o estado do passo (`estado: d.estado || "pendente"`)
+        node --check: exit 0
+        gate -k: exit 1 :: 2 failed, 34 passed, 42 deselected
+          FAILED test_todo14_steps_escada_o_estado_nao_e_recalculado_no_js
+          FAILED test_todo14_steps_escada_fallback_sem_detalhe_usa_o_steps
+        => MORDE (o estado inventado quebra o "Estado não informado").
+
+M-D3-b  o JS inventa a rota `/units/{id}/close` (em `carregarEscadaDaUnidade`)
+        node --check: exit 0
+        gate -k: exit 1 :: 1 failed, 35 passed, 42 deselected
+          FAILED test_todo14_steps_escada_nao_chama_rota_de_close
+        => MORDE
+
+M-D3-c  o JS inventa a rota `/units/{id}/close` (em `abrirUnidade`, OUTRO bloco)
+        node --check: exit 0
+        gate -k: exit 1 :: 1 failed, 35 passed, 42 deselected
+          FAILED test_todo14_steps_escada_nao_chama_rota_de_close
+        => MORDE (o verificador apontou que a mutacao antiga so cobria UM bloco)
+
+M-D1    o JS para de consumir o `/steps` (o `kind` some do DOM)
+        node --check: exit 0
+        gate -k: exit 1 :: 2 failed, 34 passed, 42 deselected
+          FAILED test_todo14_steps_escada_tem_o_kind_real_do_servidor_no_dom
+          FAILED test_todo14_steps_escada_fallback_sem_detalhe_usa_o_steps
+        => MORDE
+
+M-D4    o cartao "Unidade atual" volta a falar da unidade antiga
+        node --check: exit 0
+        gate -k: exit 1 :: 1 failed, 35 passed, 42 deselected
+          FAILED test_todo14_steps_cartao_unidade_atual_segue_a_unidade_escolhida
+        => MORDE
+
+M-plan  "Encerrar sessao" usa a rota legada de `attempts` (o M2 do verificador)
+        node --check: exit 0
+        gate -k: exit 1 :: 2 failed, 34 passed, 42 deselected
+          FAILED test_todo14_steps_encerrar_sessao_chama_plan_finish_no_harness
+          FAILED test_todo14_steps_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada
+        => MORDE **DENTRO DO GATE `-k`** (antes so mordia fora dele)
+
+--------------------------------------------------------------------------------
+D4 — ESTADO
+--------------------------------------------------------------------------------
+CORRIGIDO. O cartao "Unidade atual" (#unidade-atual-objetivo,
+#unidade-atual-status e #btn-unidade-atual) passa a falar da unidade
+SELECIONADA na trilha (objetivo/status/motivo do servidor para aquela
+unidade). Prova:
+  * harness: `test_todo14_steps_cartao_unidade_atual_segue_a_unidade_escolhida`
+    (a mutacao M-D4 faz esse teste FALHAR);
+  * QA (3b): o cartao passa a "Corpo e saúde — Nomear partes do corpo e falar
+    de saúde" ao clicar em A1-U5 e volta para "Cumprimentos e
+    apresentações — Cumprimentar pessoas e me apresentar em inglês" ao
+    clicar em A1-U1;
+  * o app.js PRE-FIX faz o MESMO QA falhar em (3b).
+
+--------------------------------------------------------------------------------
+AST-DIFF (4fa6481 -> 53e9548) — `tests/test_frontend.py`
+--------------------------------------------------------------------------------
+== FUNCS ONLY IN BASE (removidas) ==
+(nenhuma)
+
+== COMMON FUNCS: assert count delta ==
+(nenhuma — todo funcao comum tem EXATAMENTE o mesmo numero de asserts)
+
+== COMMON FUNCS: assert content removed ==
+(nenhuma)
+
+TOTAL assert statements removed across whole file: 0
+total assert stmts base: 139   head: 272
+num test funcs base: 40        head: 89
+=> Nenhuma funcao removida, nenhuma contagem diminuida, 0 asserts perdidos.
+
+Marcadores de `test_confirmation_and_stt_flow_present_in_js`:
+  base 15 / head 15 ; REMOVED ['"/api/learning/path"'] ; ADDED ['"/api/learning/units"']
+  (o unico assert trocado, AUTORIZADO pelo briefing do todo 14; os outros 14
+   marcadores intactos: MediaRecorder, "/api/stt, needs_confirmation,
+   transcript-confirm-btn, canSendTranscript, sttNeedsConfirmation,
+   "/api/tts/reply", "/api/vocab/due", /review, "/api/progress",
+   "/api/learning/placement", "/api/auth/logout", "/api/auth/me",
+   provider_api_available).
+
+Os 2 testes que o root esta' corrigindo em paralelo NAO foram editados:
+  $ grep -c "test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova" tests/test_frontend.py
+  0        (o teste do todo 13 nao esta' nesta branch — e' do branch do root)
+  $ grep -c "test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado" tests/test_frontend.py
+  1        (existe e foi CORRIGIDO — sem remover a funcao nem nenhum assert:
+             agora o `kind` vem da rota que o devolve, o `estado` do detalhe)
+
+--------------------------------------------------------------------------------
+`git diff --stat 37aba4c 53e9548`
+--------------------------------------------------------------------------------
+ .omo/evidence/plano-estudo-real/qa_task14.py | 123 ++++++-
+ app/static/app.js                            | 185 ++++++++++-
+ tests/test_frontend.py                       | 481 ++++++++++++++++++++++++++-
+ 3 files changed, 758 insertions(+), 31 deletions(-)
+
+`git diff --name-status 4fa6481 53e9548` (escopo completo da branch):
+ A  .omo/evidence/plano-estudo-real/qa_task14.py
+ A  .omo/evidence/plano-estudo-real/task-14-plano-estudo-real.txt
+ A  .omo/notepads/task14.md
+ M  app/static/app.js
+ M  app/static/plano.html
+ M  tests/test_frontend.py
+=> NADA de `app/*.py`, `app/curriculum.json`, `scripts/`, `compose.yaml`,
+   `Dockerfile`, `requirements.txt`, `.env`, `docs/`.
+
+--------------------------------------------------------------------------------
+LIMPEZA / SEGURANCA
+--------------------------------------------------------------------------------
+* Nenhum container/porta de producao tocado (3000/443/80/8000).
+* O QA rodou com `DB_PATH` temporario (`/tmp/qa-task14-*/qa.db`), porta
+  efemera do uvicorn e o mock LLM de `tests/mock_llm_server.py` — o Ollama
+  de producao NUNCA foi chamado.
+* As mutacoes do controle negativo ficaram em `/tmp/opencode/t14/mutwork`
+  (copia temporaria) e foram removidas; o branch NUNCA teve codigo mutado.
+* Plano, checkbox e `.omo/ulw-execute/` NAO foram tocados.
+
+--------------------------------------------------------------------------------
+MERGE REAL (verificacao extra, NAO e merge oficial — o root decide o merge)
+--------------------------------------------------------------------------------
+O root ja tinha mesclado a entrega PRE-FIX (`37aba4c`) na branch de integracao
+(`feature/w3-integration` @ `9e84599`, merge `efda16a`) e corrigiu la os 2
+testes do D2 (`46cac87`). O reparo deste documento (3be3c7d) **ainda nao esta'
+na branch de integracao** — o root tem de fazer o merge.
+
+(a) Merge com o WAVE3 puro (`16a7a03`, sem o todo 13):
+    $ git merge --no-commit --no-ff 3be3c7d
+    Auto-merging app/static/app.js
+    Auto-merging tests/test_frontend.py
+    CONFLICT (content): Merge conflict in tests/test_frontend.py
+    => 1 CONFLITO (como o briefing previa). Resolvido por CONCATENACAO
+       (blocos do 13 + blocos do 14); sintaxe conferida com `ast.parse`.
+       O `test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado`
+       fica VERMELHO nesse cenario (KeyError: 'kind'), porque ele e' a versao
+       ANTIGA do proprio todo 14 — e' o MESMO teste que o root ja corrigiu na
+       branch de integracao (`46cac87`). Nao foi editado aqui (o briefing
+       proibe mexer nos 2 testes do root).
+
+(b) Merge com a BRANCH DE INTEGRACAO do root (`feature/w3-integration` @ `9e84599`):
+    $ git merge --no-commit --no-ff 3be3c7d
+    Auto-merging app/static/app.js
+    Auto-merging tests/test_frontend.py
+    Automatic merge went well; stopped before committing as requested
+    => **0 CONFLITOS**
+
+    $ grep -c "combinarEscada" app/static/app.js
+    2
+
+    $ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+    36 passed, 59 deselected in 8.41s
+
+    $ python3 -m pytest -q
+    949 passed in 234.02s (3:54)      EXIT=0
+
+    => O reparo e' INTEGRAVEL e a suite fica VERDE no merge real.
+
+(c) O que o meu reparo muda no `tests/test_frontend.py` (AST-diff
+    `37aba4c -> 3be3c7d`):
+    FUNCS ONLY IN BASE (renomeadas, nao removidas de conteudo):
+      test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada
+      test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada
+      test_todo14_encerrar_tarefa_usa_a_rota_legada_e_nao_inventa_rota_nova
+    FUNCS ONLY IN HEAD: 7 testes novos + 1 helper
+    COMMON FUNCS: assert count delta (nenhuma) / assert content removed (nenhuma)
+    => NENHUMA funcao de teste removida, NENHUM assert removido. As 3
+       "removidas" sao as MESMAS funcoes renomeadas (para casar com o gate
+       `-k "trilha or steps or nivel"` do briefing) — o corpo delas so ganhou
+       o docstring do motivo.

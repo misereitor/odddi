@@ -217,10 +217,20 @@ def main():
                   f"{len(com_texto)}/{len(motivos)} com texto")
 
             # ---------- (3) a escada de passos ----------
-            # A rota de DETALHE (`GET /api/learning/units/{unit_id}` — o
-            # todo 8, ainda nao no base deste lane) e interceptada para
-            # devolver o estado DERIVADO de cada passo; assim o QA
-            # exercita o contrato que o `/plano` consome.
+            # As DUAS rotas do servidor sao interceptadas com o
+            # payload REAL delas:
+            #
+            # - `GET /api/learning/units/{unit_id}` (o DETALHE, do
+            #   todo 8): devolve `step_id`, `tipo`, `ordem`,
+            #   `prompt_pt`, `itens` e `estado` — **NAO** devolve o
+            #   `kind` do passo;
+            # - `GET /api/learning/units/{unit_id}/steps` (a ESCADA, do
+            #   todo 7): devolve o `kind` do passo
+            #   (`verificada`/`praticada`), o `can_do`, o `prompt_pt` e
+            #   os `items` (sem gabarito).
+            #
+            # O `kind` que o aluno ve na tela tem que vir do `/steps`
+            # (rotulo do servidor), nunca do detalhe (que nao o tem).
             def mock_detalhe(route):
                 route.fulfill(
                     status=200,
@@ -234,26 +244,81 @@ def main():
                         "faltam": [],
                         "steps": [
                             {"step_id": "A1-U1-s1", "tipo": "reconhecer",
+                             "ordem": 1,
+                             "prompt_pt": "Reconhecer o significado das palavras da unidade.",
+                             "itens": [{"item_id": "A1-U1-s1-i1",
+                                        "kind": "verificada"}],
+                             "estado": "pendente"},
+                            {"step_id": "A1-U1-s2", "tipo": "construir",
+                             "ordem": 2,
+                             "prompt_pt": "Construir frases em inglês com as palavras da unidade.",
+                             "itens": [{"item_id": "A1-U1-s2-i1",
+                                        "kind": "verificada"}],
+                             "estado": "em_andamento"},
+                            {"step_id": "A1-U1-s3", "tipo": "produzir_apoiado",
+                             "ordem": 3,
+                             "prompt_pt": "Produzir com apoio: completar a frase modelo.",
+                             "itens": [{"item_id": "A1-U1-s3-i1",
+                                        "kind": "praticada"}],
+                             "estado": "nao_verificavel"},
+                            {"step_id": "A1-U1-s4", "tipo": "produzir_livre",
+                             "ordem": 4,
+                             "prompt_pt": "Produzir sem apoio: tarefa livre da unidade.",
+                             "itens": [{"item_id": "A1-U1-s4-i1",
+                                        "kind": "praticada"}],
+                             "estado": "pendente"},
+                        ],
+                    }),
+                )
+
+            def mock_steps(route):
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps({
+                        "unit_id": "A1-U1",
+                        "steps": [
+                            {"unit_id": "A1-U1", "nivel": "A1",
+                             "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+                             "curriculum_version": 1,
+                             "step_id": "A1-U1-s1", "tipo": "reconhecer",
                              "ordem": 1, "kind": "verificada",
                              "prompt_pt": "Reconhecer o significado das palavras da unidade.",
-                             "itens": [], "estado": "pendente"},
-                            {"step_id": "A1-U1-s2", "tipo": "construir",
+                             "items": [{"item_id": "A1-U1-s1-i1",
+                                        "kind": "verificada",
+                                        "prompt_pt": "Qual é a tradução de \"friend\"?"}]},
+                            {"unit_id": "A1-U1", "nivel": "A1",
+                             "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+                             "curriculum_version": 1,
+                             "step_id": "A1-U1-s2", "tipo": "construir",
                              "ordem": 2, "kind": "verificada",
                              "prompt_pt": "Construir frases em inglês com as palavras da unidade.",
-                             "itens": [], "estado": "em_andamento"},
-                            {"step_id": "A1-U1-s3", "tipo": "produzir_apoiado",
+                             "items": [{"item_id": "A1-U1-s2-i1",
+                                        "kind": "verificada",
+                                        "prompt_pt": "Construa uma frase em inglês."}]},
+                            {"unit_id": "A1-U1", "nivel": "A1",
+                             "curriculum_version": 1,
+                             "step_id": "A1-U1-s3", "tipo": "produzir_apoiado",
                              "ordem": 3, "kind": "praticada",
                              "prompt_pt": "Produzir com apoio: completar a frase modelo.",
-                             "itens": [], "estado": "nao_verificavel"},
-                            {"step_id": "A1-U1-s4", "tipo": "produzir_livre",
+                             "items": [{"item_id": "A1-U1-s3-i1",
+                                        "kind": "praticada",
+                                        "prompt_pt": "Complete a frase em inglês."}]},
+                            {"unit_id": "A1-U1", "nivel": "A1",
+                             "can_do": "Cumprimentar pessoas e me apresentar em inglês",
+                             "curriculum_version": 1,
+                             "step_id": "A1-U1-s4", "tipo": "produzir_livre",
                              "ordem": 4, "kind": "praticada",
                              "prompt_pt": "Produzir sem apoio: tarefa livre da unidade.",
-                             "itens": [], "estado": "pendente"},
+                             "items": [{"item_id": "A1-U1-s4-i1",
+                                        "kind": "praticada",
+                                        "prompt_pt": "Produza uma frase em inglês."}]},
                         ],
                     }),
                 )
 
             page.route(re.compile(r"/api/learning/units/A1-U1$"), mock_detalhe)
+            page.route(re.compile(r"/api/learning/units/A1-U1/steps$"), mock_steps)
 
             page.click("#trilha-unidades button[data-unit-id='A1-U1']")
             page.wait_for_selector("#escada-passos li[data-step-id]", timeout=20000)
@@ -267,9 +332,17 @@ def main():
                   str(step_ids))
 
             kinds = [p.get_attribute("data-step-kind") for p in passos]
-            check("QA (3) cada passo traz o kind",
+            check("QA (3) cada passo traz o kind REAL do servidor",
                   kinds == ["verificada", "verificada", "praticada", "praticada"],
                   str(kinds))
+
+            tipos_dom = [p.inner_text() for p in passos]
+            check("QA (3) o rotulo 'Tipo:' mostra a etiqueta do servidor",
+                  all(("Tipo: verificada" in t or "Tipo: praticada" in t)
+                      for t in tipos_dom), str(tipos_dom))
+            check("QA (3) o 'Tipo:' NUNCA fica vazio no DOM",
+                  not any("Tipo: \n" in t or t.strip().endswith("Tipo:")
+                          for t in tipos_dom), str(tipos_dom))
 
             estados = [p.get_attribute("data-step-estado") for p in passos]
             check("QA (3) cada passo traz o estado do servidor",
@@ -280,6 +353,32 @@ def main():
             check("QA (3) o prompt_pt de cada passo e visivel",
                   len(prompts) == 4 and all(x.inner_text().strip() for x in prompts),
                   f"{len(prompts)} prompts")
+
+            # ---------- (3b) o cartao "Unidade atual" segue a unidade
+            # escolhida (D4): clicar em OUTRA unidade da trilha tem que
+            # trocar o objetivo e o status do cartao.
+            unidades_api = {
+                u["id"]: u for u in ctx.request.get(
+                    base + "/api/learning/units").json()["units"]
+            }
+            titulo_a1u5 = unidades_api["A1-U5"]["titulo"]
+            titulo_a1u1 = unidades_api["A1-U1"]["titulo"]
+
+            page.click("#trilha-unidades button[data-unit-id='A1-U5']")
+            page.wait_for_timeout(2000)
+            objetivo = page.inner_text("#unidade-atual-objetivo").strip()
+            status_unidade = page.inner_text("#unidade-atual-status").strip()
+            check("QA (3b) o cartao 'Unidade atual' aponta para a unidade escolhida",
+                  titulo_a1u5 in objetivo, objetivo)
+            check("QA (3b) o status do cartao e o da unidade escolhida",
+                  unidades_api["A1-U5"]["motivo"] in status_unidade,
+                  status_unidade)
+            # Volta para a A1-U1 para o resto do QA.
+            page.click("#trilha-unidades button[data-unit-id='A1-U1']")
+            page.wait_for_timeout(2000)
+            objetivo_volta = page.inner_text("#unidade-atual-objetivo").strip()
+            check("QA (3b) o cartao volta a falar da unidade escolhida (A1-U1)",
+                  titulo_a1u1 in objetivo_volta, objetivo_volta)
 
             # ---------- (4) o nivel ----------
             # Espera o insights pintar o nivel (o `/plano` le o nivel de

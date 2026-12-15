@@ -156,3 +156,142 @@
   chamado (mock LLM de `tests/mock_llm_server.py`).
 - Nenhum container/porta de produção tocado (3000/443/80/8000).
 - Nenhum dado real de aluno em log/fixture/evidência (só `ana@qa.local`).
+
+================================================================================
+REPARO (2a rodada) — o verificador REJEITOU a entrega `37aba4c` (6,5/10)
+================================================================================
+Commits do reparo (5, msg unica `fix(ui): kind real da escada e cobertura que morde`):
+  c6a0935 — `app/static/app.js` + `tests/test_frontend.py` (D1, D3, D4)
+  0be0486 — `.omo/evidence/plano-estudo-real/qa_task14.py` (mock com o payload REAL)
+  c927c11 — `app/static/app.js` (guarda de resposta obsoleta + card coherente)
+  9e4a763 — `tests/test_frontend.py` (harness modular por cenario)
+  53e9548 — `tests/test_frontend.py` (kind/estado do DOM comparados com o PAYLOAD)
+  (+ commit final com a evidencia e esta nota)
+
+## Decisoes de reparo
+
+### D1 (GRAVE) — o `kind` vem do `/steps`, o `estado` vem do DETALHE
+O verificadordiscovery: a rota REAL `GET /api/learning/units/{unit_id}` (todo 8,
+`app/learning.py:3052-3100`) devolve por passo so
+`step_id`/`tipo`/`ordem`/`prompt_pt`/`itens`/`estado` — **sem `kind`**. O `kind`
+(`verificada`/`praticada`) so existe em
+`GET /api/learning/units/{unit_id}/steps` (todo 7, `app/learning.py:1254`).
+
+**Decisao**: o `/plano` passa a consumir as **DUAS** rotas e a **combina**
+(`combinarEscada`):
+  - `kind`/`can_do`/`prompt_pt`/`items` vem do `/steps` (todo 7);
+  - `estado` + `status`/`motivo` da unidade vem do DETALHE (todo 8).
+O `estado` **NUNCA** e recalculado no JS: e' copiado do servidor (e' o mesmo
+`estado: d.estado || ""` de antes — so mudou de bloco). O fallback (detalhe
+em 404) continua sendo o `/steps`, e nesse caso o estado fica VAZIO ("Estado
+nao informado"), nunca inventado.
+
+`kindDoPasso(passo)` devolve a etiqueta do servidor: o `kind` do passo; se o
+passo nao o trouxer, o `kind` do PRIMEIRO ITEM (que tambem e' etiqueta do
+servidor). **NUNCA** se deduz a etiqueta pelo `tipo` (isso seria o cliente
+decidindo) e **NUNCA** se escreve um texto chumbado no JS.
+
+O `can_do` do passo **nao** tem fallback para o `can_do` da UNIDADE: o `s3` nao
+o traz de proposito (`app/curriculum.py:781-785` — para nao vazar a traducao da
+palavra em branco). O JS nao escreve nenhum `can_do` proprio.
+
+Guarda nova: se o aluno trocou de unidade no meio da carga, a resposta antiga
+nao pinta a escada (`carregarEscadaDaUnidade` compara com
+`unidadeSelecionadaId`).
+
+### D3 (MEDIO) — cobertura que MORDE (comportamento, nao presenca de string)
+O verificador showed que 2 mutacoes nao mordiam: inventar `estado="pendente"`
+no JS e inventar a rota `/units/{id}/close` (esta ultima so era coberta em UM
+bloco do JS).
+
+**Decisao**: um harness node/vm PROPRIO (`_T14_HARNESS_ESCADA_JS`) com cenarios
+ISOLADOS, alimentado pelo payload REAL das duas rotas:
+  - `"kind-real"`  -> o `data-step-kind` do DOM tem que ser IGUAL ao `kind` do
+    payload do `/steps`; o `data-step-estado` tem que ser IGUAL ao `estado` do
+    payload do DETALHE.
+  - `"estado"`     -> com um passo SEM `estado`, o DOM tem que dizer "Estado nao
+    informado" e NUNCA "Pendente" (e o atributo fica vazio).
+  - `"close"`      -> NENHUMA URL chamada pode conter `/close` (e nenhum POST
+    em `/api/learning/units/...`).
+  - `"cartao"`     -> o cartao "Unidade atual" fala da unidade ESCOLHIDA.
+  - `"plan-finish"`-> o "Encerrar sessao" faz POST em `/api/learning/plan/finish`
+    e NUNCA em `/api/learning/attempts`.
+O caminho exercitado e o do ALUNO (`abrirUnidade` -> `carregarEscadaDaUnidade`
+-> `renderEscada`), nao uma chamada interna — por isso a mutacao da rota
+`/close` em QUALQUER bloco morde.
+
+O gate `-k "trilha or steps or nivel"` passou a coletar **36** testes (antes
+27): os 3 testes do `plan/finish`/da rota legada foram RENOMEADOS para
+`test_todo14_steps_encerrar_*` (para casar com o `-k` do briefing) e o
+`plan/finish` ganhou um assert DE COMPORTAMENTO no harness (antes so havia
+presenca de string, e o verificador mostrou que a mutacao M2 mordia FORA do
+gate).
+
+**Resultado dos controles negativos** (mutacoes em copia temporaria
+`/tmp/opencode/t14/mutwork`, nunca no branch) — todas mordem DENTRO do gate:
+  M-D3-a (recalcula o estado)        -> 2 failed (o estado + o fallback)
+  M-D3-b (`/close` em carregarEscada) -> 1 failed (nao_chama_rota_de_close)
+  M-D3-c (`/close` em abrirUnidade)   -> 1 failed (nao_chama_rota_de_close)
+  M-D1   (para de consumir o /steps)  -> 2 failed (kind real + fallback)
+  M-D4   (cartao volta a unidade antiga) -> 1 failed (cartao_unidade_atual)
+  M-plan (plan/finish -> attempts)    -> 2 failed (harness + assert estatico)
+
+### D4 (INFO) — o cartao "Unidade atual" segue a unidade escolhida
+`renderUnidadeAtual` (o boot) e a NOVA `atualizarCartaoUnidadeAtual(unitId,
+escada)` (chamada por `renderEscada`) fazem `#unidade-atual-objetivo`,
+`#unidade-atual-status` e `#btn-unidade-atual` falarem da unidade SELECIONADA
+na trilha. O objetivo/status/motivo sao os do SERVIDOR para aquela unidade
+(`unidadeDaTrilha` le a MESMA lista de `GET /api/learning/units`).
+`abrirUnidade` marca a unidade escolhida ANTES da carga (a resposta antiga nao
+sobrescreve a escolha).
+
+### D2 (GRAVE) — FORA DO ESCOPO, NAO CORRIGIDO AQUI
+O `app.js` do todo 14 chama `POST /api/learning/plan/finish` (exigido pelo
+briefing do 14, aceite (f)), o que torna obsoleto o assert do todo 13
+(`assert '"/api/learning/plan/finish"' not in js`). Esse teste **nao esta' nesta
+branch** (e' do branch do root, `feature/w3-integration`) e **nao foi editado
+aqui** — a correcao do assert e do root. O mesmo vale para o conflito de merge
+do `tests/test_frontend.py` (resolvido por concatenacao).
+
+## Como o D1 foi provado (honestamente)
+1. O payload REAL das 2 rotas foi capturado do backend do **wave3**
+   (`16a7a03`, que tem o todo 8) e conferido:
+   `detalhe step keys: [step_id, tipo, ordem, prompt_pt, itens, estado]`
+   (SEM `kind`) x `steps step keys: [..., kind, ...]` (COM `kind`).
+2. O harness novo rodou com ESSE payload real: `exit 0 / NODE_TODO14_ESCADA_OK`.
+3. O MESMO harness, com o app.js ANTIGO (`37aba4c`) e o MESMO payload real:
+   `exit 1` — `o kind do servidor tem que aparecer no DOM: ["","","",""]`
+   (o "Tipo: " vazio do D1, reproduzido).
+4. O QA (Playwright) passou a interceptar as DUAS rotas com o contrato REAL
+   (detalhe SEM `kind`, `/steps` COM `kind`): 40/40 ok. Contra o app.js
+   pre-fix, o MESMO QA falha em (3) e (3b): 35/40.
+
+## Comandos (depois do reparo)
+- `node --check app/static/app.js` -> exit 0
+- `python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"`
+  -> **36 passed**, 42 deselected (antes: 27 passed) — coleta 36 (>= 1)
+- `python3 -m pytest -q` -> **855 passed** (antes: 849) — exit 0
+- `python3 .omo/evidence/plano-estudo-real/qa_task14.py` -> **40/40 ok**
+  (antes: 35/35, mas com o payload FABRICADO)
+- AST-diff `4fa6481 -> 53e9548`: 0 funcoes removidas, 0 asserts removidos
+  (139 -> 272 asserts, 40 -> 89 funcoes)
+
+## Nada de `app/*.py` foi tocado
+`git diff --name-status 4fa6481 53e9548`:
+  A .omo/evidence/plano-estudo-real/qa_task14.py
+  A .omo/evidence/plano-estudo-real/task-14-plano-estudo-real.txt
+  A .omo/notepads/task14.md
+  M app/static/app.js
+  M app/static/plano.html
+  M tests/test_frontend.py
+
+## Merge com a branch de integracao do root (verificacao extra)
+- `git merge --no-commit --no-ff 3be3c7d` em `feature/w3-integration`
+  (`9e84599`): **0 CONFLITOS**.
+- No merge: `36 passed` no gate `-k` e **949 passed** na suite completa.
+- O root ja tinha mesclado a entrega PRE-FIX (`37aba4c`) e corrigiu la os 2
+  testes do D2 (`46cac87`); o reparo (3be3c7d) AINDA NAO esta' na branch de
+  integracao — o root tem de fazer o merge.
+- O meu reparo renomeia 3 testes (`test_todo14_encerrar_*` ->
+  `test_todo14_steps_encerrar_*`) e adiciona 7; nao toca em nenhum dos 2
+  testes que o root esta' corrigindo.
