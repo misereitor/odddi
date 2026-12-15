@@ -1,0 +1,267 @@
+================================================================================
+EVIDENCIA do todo 17 — /progresso: métricas honestas, a11y e acentos
+Branch: feature/w3-todo17  (base 16a7a03)
+Worktree: /opt/odddi-wt/w3-todo17
+Data: 2026-12-15
+================================================================================
+
+================================================================================
+1) (1) node --check app/static/app.js
+================================================================================
+$ node --check app/static/app.js
+(sem saida = OK)
+exit=0
+
+================================================================================
+2) (1) QA: pytest -k "progresso or metricas"
+================================================================================
+$ python3 -m pytest -q tests/test_frontend.py -k "progresso or metricas"
+............                                                             [100%]
+12 passed, 54 deselected in 1.37s
+
+--- a MESMA selecao nos 3 arquivos de teste do escopo ---
+$ python3 -m pytest -q tests/test_frontend.py tests/test_learning.py tests/test_redesign3.py -k "progresso or metricas"
+....................                                                     [100%]
+20 passed, 100 deselected in 3.57s
+
+--- a lista dos testes coletados (20) ---
+tests/test_frontend.py::test_protected_pages_redirect_to_login_without_session[/progresso]
+tests/test_frontend.py::test_pages_serve_200_ptbr_when_logged_in[/progresso-markers4]
+tests/test_frontend.py::test_r1_plano_progresso_loading_empty_error_states
+tests/test_frontend.py::test_progresso_metricas_rotulos_honestos_no_html
+tests/test_frontend.py::test_progresso_metricas_plano_ainda_usa_o_campo_legado
+tests/test_frontend.py::test_progresso_metricas_acerto_sem_evidencia_mostra_raya
+tests/test_frontend.py::test_progresso_metricas_unidades_dominadas_agrupadas_por_nivel
+tests/test_frontend.py::test_progresso_metricas_erro_401_aparece_em_portugues
+tests/test_frontend.py::test_progresso_metricas_contraste_do_texto_alterado
+tests/test_frontend.py::test_progresso_metricas_hash_abre_o_painel_certo
+tests/test_frontend.py::test_progresso_metricas_todos_os_htmls_declaram_pt_br
+tests/test_frontend.py::test_progresso_metricas_botoes_de_nota_do_srs_tem_rotulo_acessivel
+tests/test_learning.py::test_progresso_metricas_itens_verificados_conta_somente_evidencia_verificada
+tests/test_learning.py::test_progresso_metricas_unidades_dominadas_agrupadas_por_nivel
+tests/test_learning.py::test_progresso_metricas_vocab_dominio_so_conta_o_canal_verificado
+tests/test_learning.py::test_progresso_metricas_acerto_tem_denominador_e_nao_e_zero
+tests/test_learning.py::test_progresso_metricas_nivel_mostra_a_origem_e_o_motivo
+tests/test_learning.py::test_progresso_metricas_streak_conta_dia_de_estudo
+tests/test_learning.py::test_progresso_metricas_palavras_a_revisar_e_o_rotulo_do_payload
+tests/test_redesign3.py::test_r3_plano_progresso_home_static_contracts
+
+20/120 tests collected (100 deselected) in 0.23s
+
+================================================================================
+3) (9) suite completa: python3 -m pytest -q
+================================================================================
+$ python3 -m pytest -q
+........................................................................ [ 85%]
+........................................................................ [ 93%]
+...............................................................          [100%]
+927 passed in 219.23s (0:03:39)
+
+================================================================================
+4) (2)(3)(3b)(4)(4b)(5)(7)(8)(d)(9) QA Playwright 390x844
+================================================================================
+$ python3 .omo/evidence/plano-estudo-real/qa_task17.py
+mock LLM em http://127.0.0.1:45687
+backend em http://127.0.0.1:43457
+PASS :: QA registro do aluno :: HTTP 201
+PASS :: QA onboarding concluido :: HTTP 200
+PASS :: QA fila de vencidas responde 200 :: HTTP 200
+PASS :: QA (1) nenhum campo diz 'Frases revisadas' :: Tutora de inglês
+PASS :: QA (1) o rotulo novo 'Itens verificados' aparece
+PASS :: QA (2) o acerto mostra '—' e NAO '0%' :: sem 0%
+PASS :: QA (3) 'Unidades dominadas por nivel' aparece
+PASS :: QA (3) as unidades dominadas do banco batem com a tela :: sem unidade dominada no banco de teste
+PASS :: QA (4) 'Palavras a revisar' aparece com a contagem
+PASS :: QA (5) a origem da estimativa do nivel aparece
+PASS :: QA (4) a contagem de 'palavras a revisar' bate com a API :: tela='1' api=1
+PASS :: QA (3) a soma de dominadas por nivel bate com o banco :: api={} banco={}
+PASS :: QA (5) o ajuste manual de nivel responde 200 :: HTTP 200
+PASS :: QA (5) a origem 'ajuste manual do aluno' aparece na tela :: ajuste manual do aluno
+PASS :: QA (5) o motivo do nivel nomeia o ajuste manual :: ajuste manual do aluno — estimativa automática pausada
+PASS :: QA (7) a API devolve 401 com o detail cru :: HTTP 401 detail='Nao autenticado'
+PASS :: QA (7) o cliente traduz o detail para pt-BR :: Você precisa entrar na sua conta para ver isto.
+PASS :: QA registro da Bia :: HTTP 201
+PASS :: QA onboarding da Bia :: HTTP 200
+PASS :: QA (8) a fila de vencidas da Bia tem a palavra semeada :: 1 item(ns) na fila
+PASS :: QA (8) /plano#revisao abre o painel SRS com o CARD vencido visivel :: srs-painel=True srs-vazio=False card='qa_bia_word'
+PASS :: QA (8) /plano#pratica abre a pratica :: pratica-painel/pratica-vazio
+PASS :: QA (d) os 6 botoes de nota tem aria-label :: ["Nota 0 — não lembrei", "Nota 1 — quase lembrei", "Nota 2 — quase lembrei", "Nota 3 — mais ou menos", "Nota 4 — lembrei", "Nota 5 — f
+PASS :: QA (6) .status-bloqueada tem contraste >= 4.5:1 no branco do card :: #5c6a7d sobre #ffffff = 5.51:1
+CONTRASTE status-bloqueada #5c6a7d sobre #ffffff = 5.51:1
+PASS :: QA (9) conversa.html declara lang="pt-BR"
+PASS :: QA (9) index.html declara lang="pt-BR"
+PASS :: QA (9) login.html declara lang="pt-BR"
+PASS :: QA (9) offline.html declara lang="pt-BR"
+PASS :: QA (9) onboarding.html declara lang="pt-BR"
+PASS :: QA (9) plano.html declara lang="pt-BR"
+PASS :: QA (9) privacidade.html declara lang="pt-BR"
+PASS :: QA (9) progresso.html declara lang="pt-BR"
+QA do todo 17: 32/32 verificacoes OK
+
+================================================================================
+5) (6) CONTRASTE do texto alterado — CALCULO POR SCRIPT
+   (WCAG 2.1: luminancia relativa + (L1+0.05)/(L2+0.05))
+================================================================================
+#8a97a8 sobre #ffffff: 2.97:1  ABAIXO DE 4.5
+#5c6a7d sobre #ffffff: 5.51:1  OK
+#2e7d32 sobre #ffffff: 5.13:1  OK
+#1f3a5f sobre #ffffff: 11.48:1  OK
+#55647a sobre #ffffff: 6.02:1  OK
+#1c2333 sobre #ffffff: 15.70:1  OK
+#6b4e00 sobre #ffffff: 7.74:1  OK
+#9b1c1c sobre #ffffff: 8.15:1  OK
+
+  `.status-bloqueada` (o token ALTERADO pelo todo 17):
+    ANTES  #8a97a8 sobre #ffffff = 2.97:1  -> ABAIXO de 4.5:1 (o GAP)
+    DEPOIS #5c6a7d sobre #ffffff = 5.51:1  -> >= 4.5:1 (WCAG AA normal)
+  O texto do corpo do card (`dd` do `#progresso-lista`) herda o `body`:
+    #1c2333 sobre #ffffff = 15.70:1
+  O texto das explicacoes ("Como calculamos"): `.explicacoes-metricas`
+    #55647a sobre #ffffff = 6.02:1
+  Os OUTROS tokens de status NAO foram rebaixados:
+    `.status-concluida`     #2e7d32 = 5.13:1
+    `.status-em_andamento`  #1f3a5f = 11.48:1
+  NOTA DE ESCOPO: o calculo cobre o TEXTO ALTERADO (o MUST NOT do briefing
+  proibe claimar conformidade WCAG COMPLETA — nao e claimada aqui).
+
+================================================================================
+6) (3b) A MUDANCA DOS AGREGADOS VEIO COM OS ASSERTS NO MESMO COMMIT
+================================================================================
+$ git diff 16a7a03 HEAD -- tests/test_redesign3.py tests/test_learning.py
+-    assert progress["unidades_concluidas"] == 1
++    # Todo 17: `unidades_concluidas` conta SO as unidades DOMINADAS
++    assert progress["unidades_concluidas"] == 0
++    assert progress["unidades_por_nivel"] == {}
+-    assert zerado["streak_dias"] == 0
++    assert zerado["streak_dias"] == 1
++    assert zerado["dias_estudo"] == 1
++def _itens_verificados_de(unit_id="A1-U1"):
++    for idx, item_id in enumerate(_itens_verificados_de(unit_id), start=1):
++def test_progresso_metricas_itens_verificados_conta_somente_evidencia_verificada(client):
++    """(3b) `frases_revisadas` = ITENS VERIFICADOS: a evidência
++    assert p["frases_revisadas"] == 0, "o autodeclarado nao e um item verificado"
++    assert p["frases_revisadas"] == len(_itens_verificados_de("A1-U1"))
++    assert p["frases_revisadas"] > 0
++    """(3)(3b) `unidades_concluidas` conta SO as unidades DOMINADAS
++    assert p["unidades_concluidas"] == 0
++    assert p["unidades_por_nivel"] == {}
++    assert p["unidades_concluidas"] == 1
++    assert p["unidades_por_nivel"] == {"A1": 1}
++    assert p["unidades_concluidas"] == sum(p["unidades_por_nivel"].values())
++    assert p["unidades_concluidas"] == esperado
++    assert p["streak_dias"] == 0
++    assert p["dias_estudo"] == 0
++    assert p["streak_dias"] == 1
++    assert p["dias_estudo"] == 1
++    assert p["streak_dias"] == 1
++    assert p["dias_estudo"] == 1
++    # Todo 17: `frases_revisadas` = ITENS VERIFICADOS (nao mais
+-    assert p["frases_revisadas"] == 1
++    assert p["frases_revisadas"] == 0
+-    for marcador in ('data-campo="sessoes_total"', 'data-campo="frases_revisadas"',
++    for marcador in ('data-campo="sessoes_total"', 'data-campo="itens_verificados"',
+-const p = m.pickProgress({sessoes_total: 3, frases_revisadas: 5, ultima_atividade: null});
++// Todo 17: o `pickProgress` aceita os DOIS nomes (`itens_verificados` e
++// `frases_revisadas`) e devolve os DOIS com o MESMO numero.
++const p = m.pickProgress({sessoes_total: 3, itens_verificados: 5, ultima_atividade: null});
++assert.strictEqual(p.itens_verificados, 5);
++// O nome legado (o `/plano` ainda usa `data-campo="frases_revisadas"`)
++const pLegado = m.pickProgress({frases_revisadas: 7});
++assert.strictEqual(pLegado.itens_verificados, 7);
++assert.strictEqual(pLegado.frases_revisadas, 7);
+
+  O contra-teste de ORDEM (o todo 8 nao toca em `/api/progress`): o todo 8
+  esta na base (16a7a03) e `tests/test_redesign3.py:352-362` ficou
+  INALTERADO e VERDE nele — a mudanca do agregado e a atualizacao dos
+  asserts sao deste MESMO commit (a751641).
+
+================================================================================
+7) (4b) PROVA DO CANAL VERIFICADO NO `vocab_dominio` (pytest)
+================================================================================
+$ python3 -m pytest -q tests/test_learning.py -k "vocab_dominio" -v
+asyncio: mode=Mode.STRICT, debug=False, asyncio_default_fixture_loop_scope=None, asyncio_default_test_loop_scope=function
+collected 27 items / 26 deselected / 1 selected
+
+tests/test_learning.py .                                                 [100%]
+
+======================= 1 passed, 26 deselected in 0.48s =======================
+
+  O teste existente `tests/test_learning.py:244` (3 `db.review_vocab(grade=5)`
+  DIRETOS, sem passar pela rota) PERMANECE INALTERADO e VERDE: o
+  `review_source` e gravado SO PELA ROTA (todo 11), a coluna fica NULL e a
+  palavra CONTA (o filtro exclui apenas `review_source='auto'`).
+
+================================================================================
+8) git diff --stat (base 16a7a03 -> HEAD)
+================================================================================
+$ git diff --stat 16a7a03 HEAD
+ .omo/evidence/plano-estudo-real/qa_task17.py | 425 +++++++++++++++++++++++++++
+ app/db.py                                    | 183 ++++++++++--
+ app/learning.py                              |  58 +++-
+ app/static/app.js                            | 267 ++++++++++++++++-
+ app/static/progresso.html                    |  26 +-
+ app/static/style.css                         |   5 +-
+ tests/test_frontend.py                       | 245 +++++++++++++++
+ tests/test_learning.py                       | 226 +++++++++++++-
+ tests/test_redesign3.py                      |  18 +-
+ 9 files changed, 1403 insertions(+), 50 deletions(-)
+
+================================================================================
+9) Commits
+================================================================================
+$ git log --oneline 16a7a03..HEAD
+9e8f1e0 feat(ui): métricas honestas, a11y e acentos no progresso
+a751641 feat(ui): métricas honestas, a11y e acentos no progresso
+
+================================================================================
+10) PENDENCIAS FORA DO ESCOPO DE EDICAO (rastreaveis)
+================================================================================
+  - `app/static/plano.html:117-122` — os 6 botoes de nota do SRS
+    (`data-grade="0".."5"`, texto "1", "2", "4") NAO ganharam
+    `aria-label` NO HTML: o `app/static/plano.html` esta FORA do
+    escopo de edicao do todo 17. Resolvido SEM editar o HTML: o
+    `app/static/app.js` aplica o `aria-label` no boot
+    (`rotularBotoesDeNota()`, `ROTULOS_NOTA_SRS`) — comprovado pelo
+    Playwright (os 6 `aria-label` presentes em RUNTIME) e pelo teste
+    `tests/test_frontend.py::test_progresso_metricas_botoes_de_nota_do_srs_tem_rotulo_acessivel`.
+    PENDENCIA REAL (opcional, para quem tiver o arquivo): mover os
+    `aria-label` para o HTML.
+  - `app/static/plano.html:129-142` — o `#progresso-lista` do `/plano`
+    mantem os 8 `data-campo` ORIGINAIS (incluindo
+    `data-campo="frases_revisadas"`, agora com o NOVO significado =
+    itens verificados). NAO foi alterado porque o arquivo esta fora do
+    escopo; o `pickProgress` mapeia os DOIS nomes e o objeto `valores`
+    do RENDER tem as DUAS chaves com o MESMO numero — as duas telas
+    mostram o mesmo numero com o mesmo significado.
+  - `app/static/*.html` — TODOS os 8 JA declaravam `lang="pt-BR"`
+    (conferencia por script no QA e no teste
+    `tests/test_frontend.py::test_progresso_metricas_todos_os_htmls_declaram_pt_br`):
+    nada a fazer.
+  - O `detail` cru do servidor (`app/auth.py:178` = "Nao autenticado") NAO
+    foi alterado (`app/auth.py` esta fora do escopo): a traducao para
+    pt-BR acontece NO CLIENTE (`app/static/app.js`, `traduzirDetalhe`),
+    que e onde o briefing mandou interceptar.
+
+================================================================================
+11) O QUE FOI COBERTO POR TESTE x O QUE FICOU FORA
+================================================================================
+  COBERTO POR TESTE (pytest, `-k "progresso or metricas"` = 20 testes):
+    (1)  `node --check` + a tela sem "Frases revisadas" + o rotulo novo
+    (2)  acerto "—" sem evidencia (nunca "0%") e o denominador visivel
+    (3)  dominadas por nivel (a soma bate com o derive do banco)
+    (3b) `unidades_concluidas == 0` para a linha legada 5/5
+    (4)  "palavras a revisar" com a contagem `vocab_due`
+    (4b) `vocab_dominio` exclui o auto-relato, conta o autoteste e a legada
+    (5)  `nivel_source`/`nivel_reason` (manual nomeia o ajuste)
+    (7)  o 401 vira pt-BR ("Voce precisa entrar"), sem "Not authenticated"
+    (8)  `#revisao`/`#pratica` tratados no boot + `hashchange`
+    (9)  todos os `app/static/*.html` com `lang="pt-BR"`
+    (d)  os 6 botoes de nota com `aria-label` (aplicado no JS)
+    (6)  o contraste do texto alterado, CALCULADO por script no teste
+  FORA (coberto pelo QA Playwright 390x844, 32/32):
+    o fluxo visual real (390x844): o CARD do SRS aberto por `#revisao`,
+    a pratica por `#pratica`, o `aria-label` em RUNTIME, o `detail` cru
+    traduzido, o contraste calculado sobre o CSS real.
+  FORA DE ESCOPO (pendencias rastreadas na secao 10): o `aria-label` no
+    HTML do `plano.html` e a semantica do `data-campo` do `/plano`.
+================================================================================

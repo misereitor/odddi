@@ -328,14 +328,28 @@ def main():
             )
             check("QA onboarding da Bia", resp.status == 200, f"HTTP {resp.status}")
 
+            # Uma palavra VENCIDA para a Bia: o `/plano#revisao` tem de
+            # abrir o painel SRS com o CARD visivel (criterio 8).
+            bia = app_db.get_user_by_email("bia@qa.local")
+            if bia is not None:
+                app_db.upsert_vocab(bia["id"], "qa_bia_word", "palavra da bia",
+                                    "A word for Bia.")
+            fila = ctx2.request.get(base + "/api/vocab/due").json()
+            check(
+                "QA (8) a fila de vencidas da Bia tem a palavra semeada",
+                any(item.get("en") == "qa_bia_word" for item in fila),
+                f"{len(fila)} item(ns) na fila",
+            )
+
             page2.goto(base + "/plano#revisao", wait_until="networkidle")
             page2.wait_for_timeout(800)
             painel_visivel = page2.is_visible("#srs-painel")
             vazio_visivel = page2.is_visible("#srs-vazio")
+            card = page2.inner_text("#srs-en") if painel_visivel else ""
             check(
-                "QA (8) /plano#revisao abre o painel SRS (card ou 'vazio')",
-                painel_visivel or vazio_visivel,
-                f"srs-painel={painel_visivel} srs-vazio={vazio_visivel}",
+                "QA (8) /plano#revisao abre o painel SRS com o CARD vencido visivel",
+                painel_visivel and not vazio_visivel and card.strip() != "",
+                f"srs-painel={painel_visivel} srs-vazio={vazio_visivel} card={card!r}",
             )
 
             page2.goto(base + "/plano#pratica", wait_until="networkidle")
