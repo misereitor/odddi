@@ -29,6 +29,7 @@ set -uo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+SCRIPT_PATH="$SCRIPT_DIR/$(basename "$0")"
 cd "$ROOT_DIR" || exit 2
 
 # --- parametros --------------------------------------------------------------
@@ -806,14 +807,11 @@ if [ "$MODE" = "all-variants" ]; then
         echo "############################################################"
         echo "### CONTRA-VARIANTE $v"
         echo "############################################################"
-        make_variant "$v"
-        case "$v" in
-            imagem-ausente) APP_IMAGE_EFFECTIVE="ingles-ia-local-app:inexistente-smoke";;
-            porta-proibida)  SMOKE_PORT="3000";;
-        esac
-        export SMOKE_APP_IMAGE="$APP_IMAGE_EFFECTIVE" SMOKE_PORT
-        OVERRIDE_FILE="$VARIANT_FILE"
-        run_preflight "$v"
+        # cada contra-variante roda num PROCESSO SEPARADO: assim o exit
+        # code e o do preflight de verdade (0 = aceitou, 1 = recusou o
+        # config, 10 = recusou por SKIPPED) e a mutacao da arvore (que o
+        # filho restaura no cleanup) nao vaza para a proxima.
+        bash "$SCRIPT_PATH" --preflight-only --variant "$v" --ts "$TS"
         rc=$?
         echo "CONTRA-VARIANTE '$v' exit=$rc"
         if [ $rc -eq 0 ]; then
@@ -822,12 +820,6 @@ if [ "$MODE" = "all-variants" ]; then
         else
             recusadas=$((recusadas + 1))
             echo "RESULTADO '$v': RECUSADA (exit=$rc)"
-        fi
-        # o arquivo pode ter sido sujado: restaura antes da proxima variacao
-        if [ -n "$DIRTY_TARGET" ] && [ -f "$DIRTY_BACKUP" ]; then
-            cp -p "$DIRTY_BACKUP" "$DIRTY_TARGET"
-            rm -f "$DIRTY_BACKUP"
-            DIRTY_TARGET=""
         fi
     done
     echo "############################################################"
