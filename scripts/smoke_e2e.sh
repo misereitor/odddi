@@ -1034,17 +1034,22 @@ PYEOF
         # --- as declaracoes "HASH UNICO DO DESFECHO" -----------------------
         # A AUTORITATIVA e a ULTIMA (a rodada mais recente). As anteriores
         # sao declaracoes de rodadas velhas: so passam se estiverem
-        # marcadas como SUPERSEDED no proprio arquivo.
-        local decls decl
-        decls="$(grep -oE '^HASH UNICO DO DESFECHO: [0-9a-f]{40}$' "$f" | awk '{print $NF}')"
+        # marcadas como SUPERSEDED — na MESMA linha ou nas linhas
+        # seguintes (o marcador pode estar numa nota de rodadas).
+        local decls decl bloco
+        decls="$(grep -nE '^HASH UNICO DO DESFECHO: [0-9a-f]{40}$' "$f" | awk -F: '{print $1" "$NF}')"
         while IFS= read -r decl; do
             [ -n "$decl" ] || continue
-            if [ "$decl" = "$autoritativo" ]; then
-                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $decl (== autoritativo)"
-            elif grep -qE "$decl.*SUPERSEDED|SUPERSEDED.*$decl" "$f"; then
-                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $decl esta marcada SUPERSEDED (rodada anterior)"
+            local linha_decl="${decl%% *}"
+            local hash_decl="${decl##* }"
+            # o bloco da declaracao: a linha + as 4 seguintes
+            bloco="$(sed -n "${linha_decl},$((linha_decl + 4))p" "$f")"
+            if [ "$hash_decl" = "$autoritativo" ]; then
+                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl (== autoritativo), linha $linha_decl"
+            elif echo "$bloco" | grep -q "SUPERSEDED"; then
+                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl esta marcada SUPERSEDED (rodada anterior), linha $linha_decl"
             else
-                echo "[check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = $decl divergente do autoritativo ($autoritativo) e nao esta marcada SUPERSEDED"
+                echo "[check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl divergente do autoritativo ($autoritativo) e nao esta marcada SUPERSEDED (linha $linha_decl de $f)"
                 rc=1
             fi
         done <<< "$decls"
