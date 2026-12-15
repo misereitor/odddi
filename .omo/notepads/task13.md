@@ -164,8 +164,8 @@ O verificador independente (commit 3f2e594) CONFIRMOU o todo 13 com nota
 corrige D1, D2, D3, D4 e D5 sem mexer em mais nada.
 
 commits:
-  f8be80d  app/static/app.js, tests/test_frontend.py
-  5202e8b  .omo/evidence/plano-estudo-real/qa_task13.py
+  781fd8c  app/static/app.js, tests/test_frontend.py
+  8936a39  .omo/evidence/plano-estudo-real/qa_task13.py
 
 
 ## D1 — o `detail` LISTA do FastAPI (422) apagava o motivo do erro
@@ -306,3 +306,71 @@ CONTROLES NEGATIVOS (as mutacoes agora MORDEM):
 
 Verificacao final: `node --check` exit=0; `pytest -q tests/test_frontend.py`
 43 passed; `pytest -q` 820 passed; QA 42/42 (exit 0).
+
+
+================================================================================
+REPARO D9 — hashes dos commits do polimento (rastreabilidade)
+================================================================================
+
+O verificador final CONFIRMOU o todo 13 com nota **0.90** e apontou
+**1 defeito MENOR (D9 — rastreabilidade)**: as referencias aos commits do
+polimento nesta nota (e na evidencia) apontavam para hashes que **NAO SAO
+os commits deste branch**. As referencias foram CORRIGIDAS para os hashes
+reais; esta secao registra o que mudou e por que. Nenhum commit anterior
+foi reescrito (nada de `reset --amend`).
+
+O QUE ESTAVA ERRADO
+-------------------
+Na secao "POLIMENTO POS-VERIFICACAO (D1..D5)" acima, a lista de commits
+do polimento usava dois hashes transcritos incorretamente.
+
+CAUSA: durante o polimento o executor refez a propria sequencia de
+commits (um `reset` para reagrupar os arquivos por commit), e o texto foi
+transcrito com os hashes do momento da reescrita em vez dos hashes finais
+do branch. Os hashes transcritos existem no object DB mas sao commits
+**ORFAOS**: `git branch -a --contains` nao devolve NENHUM branch para eles
+e `git merge-base --is-ancestor <hash> HEAD` retorna falso — ou seja, nao
+fazem parte da historia de `feature/w3-todo13`.
+
+OS COMMITS REAIS (o que a nota agora aponta)
+--------------------------------------------
+  781fd8c  fix(ui): motivo de erro legivel no CTA e estado sem plano coerente
+             app/static/app.js      | 168 +++++++++++++++++++----
+             tests/test_frontend.py | 364 +++++++++++++++++++++
+             (D1, D2, D3, D5 — o codigo e os testes de regressao)
+  8936a39  test(qa): cenario 409 unidade_conflitante e clique sem plano no QA do todo 13
+             .omo/evidence/plano-estudo-real/qa_task13.py | 59 +++++++++
+             (D5 — os cenarios do QA que faltavam)
+  12066ed  docs(omo): evidencia e nota do polimento D1..D5 do todo 13
+             (a evidencia e esta nota)
+
+Equivalencia (o texto antigo -> o texto real):
+  lista de commits do polimento, 1o commit (codigo + testes) -> 781fd8c
+  lista de commits do polimento, 2o commit (cenarios do QA)  -> 8936a39
+
+REGISTRO: os hashes transcritos nas secoes anteriores estavam ERRADOS
+(apontavam commits orfaos do reagrupamento). A partir deste commit a nota
+aponta para commits que EXISTEM no branch `feature/w3-todo13`.
+
+VEREDITO DO VERIFICADOR FINAL
+-----------------------------
+  Veredito            : CONFIRMED 0.90
+  Defeitos do polimento: D1, D2, D3, D4, D5 — TODOS corrigidos
+  Defeito remanescente : 1 defeito MENOR (D9 — este)
+  Controles negativos  : 4/4 MORDEM (retentar em QUALQUER 409; `detail`
+                         lista sem `Array.isArray`; clique que chama
+                         `plan/start` com o plano vazio;
+                         `atualizarRotuloDoCta` escrevendo o rotulo padrao)
+
+Numeros medidos pelo verificador:
+  `pytest -q`                      -> 819 passed + 1 failed
+     (o unico falho e `test_no_temp_leftovers`, `tests/test_stt.py:280` —
+      FLAKE AMBIENTAL: falha IDENTICO no BASELINE `3f2e594` (811 passed /
+      1 failed), ou seja, NAO e regressao deste polimento; ele varre
+      `/tmp/stt-*` e o residueu de outra execucao no mesmo diretorio
+      temporario afeta a medicao)
+  `pytest -q tests/test_frontend.py`                 -> 43 passed
+  `pytest -q tests/test_frontend.py -k "home or cta"` -> 18 passed, 25 deselected
+  `python3 .omo/evidence/plano-estudo-real/qa_task13.py` -> 42 verificacoes, 0 falhas
+
+Este reparo e SO de documentacao: nenhum codigo de produto foi tocado.

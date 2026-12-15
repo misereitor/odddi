@@ -278,9 +278,9 @@ NAO foi editado — e append-only; onde ele nao reproduzia, a correcao esta
 nesta secao (ver D4).
 
 commits do polimento:
-  f8be80d  app/static/app.js, tests/test_frontend.py
+  781fd8c  app/static/app.js, tests/test_frontend.py
            (D1, D2, D3, D5 — o codigo e os testes de regressao)
-  5202e8b  .omo/evidence/plano-estudo-real/qa_task13.py
+  8936a39  .omo/evidence/plano-estudo-real/qa_task13.py
            (D5 — os cenarios do QA que faltavam)
 
 
@@ -443,7 +443,7 @@ A secao 2/3 acima (historico append-only, NAO editada) afirma:
 
 O verificador mediu os dois e ambos were ERRADOS no historico. Os
 numeros abaixo sao os VERIFICADOS por este polimento (run real do QA em
-2026-12-15, commit 5202e8b):
+2026-12-15, commit 8936a39):
 
   (a) rotulo do CTA no estado "sem plano"  = 'Tentar de novo'
       (o "Começar a sessão de hoje" era o bug do D3 — CORRIGIDO)
@@ -511,7 +511,7 @@ CONTROLES NEGATIVOS (as mutacoes agora MORDEM):
 
 
 --------------------------------------------------------------------------------
-VERIFICACAO FINAL (run real, commit 5202e8b)
+VERIFICACAO FINAL (run real, commit 8936a39)
 --------------------------------------------------------------------------------
 $ node --check app/static/app.js
 exit=0 (sem saida = sem erro de sintaxe)
@@ -596,3 +596,113 @@ Nada mais foi alterado: `app/static/index.html`, `conversa.html`,
 `app/learning.py`, `app/db.py`, `app/curriculum.json`, `scripts/`,
 `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt` e `.env`
 permanecem INTACTOS. Nenhum `git add -A`; nenhum commit em `main`.
+
+
+================================================================================
+REPARO D9 — hashes dos commits do polimento (rastreabilidade)
+================================================================================
+
+O verificador final do polimento CONFIRMOU o todo 13 com nota **0.90** e
+apontou **1 defeito MENOR (D9 — rastreabilidade)**: as referencias aos
+commits do polimento nesta evidencia (e na nota) apontavam para hashes
+que **NAO SAO os commits deste branch**. As referencias foram CORRIGIDAS
+para os hashes reais; esta secao registra o que mudou e por que (o
+historico das secoes acima foi preservado — nenhum commit anterior foi
+reescrito, nenhum `reset --amend`).
+
+
+1. O QUE ESTAVA ERRADO
+-----------------------
+Na secao "POLIMENTO POS-VERIFICACAO (D1..D5)" acima, a lista de commits
+do polimento e duas referencias ao commit do run do QA usavam dois
+hashes transcritos incorretamente:
+
+  - a lista de commits do polimento (os 2 commits de codigo/QA);
+  - a referencia ao run real do QA na secao D4 ("run real do QA em
+    2026-12-15, commit <hash>");
+  - o cabecalho da secao "VERIFICACAO FINAL (run real, commit <hash>)".
+
+CAUSA: durante o polimento o executor refez a propria sequencia de
+commits (um `reset` para reagrupar os arquivos por commit), e o texto
+foi transcrito com os hashes do momento da reescrita em vez dos
+hashes finais do branch. Os hashes transcritos existem no object DB,
+mas sao commits **ORFAOS**: `git branch -a --contains` nao devolve
+NENHUM branch para eles e `git merge-base --is-ancestor <hash> HEAD`
+retorna falso — ou seja, nao fazem parte da historia de
+`feature/w3-todo13`. A sequencia real e a que o `git log` mostra:
+
+  $ git log --oneline -5
+  12066ed docs(omo): evidencia e nota do polimento D1..D5 do todo 13
+  8936a39 test(qa): cenario 409 unidade_conflitante e clique sem plano no QA do todo 13
+  781fd8c fix(ui): motivo de erro legivel no CTA e estado sem plano coerente
+  3f2e594 feat(ui): CTA do plano de hoje na home
+  e2de0ef feat(ui): CTA do plano de hoje na home
+
+O CONTEUDO dos commits e IDENTICO ao dos citados: o que estava errado
+era SO o hash apontado no texto. Nenhum arquivo de produto foi
+alterado por este reparo — e SO de documentacao.
+
+
+2. OS COMMITS REAIS DO POLIMENTO (o que a evidencia agora aponta)
+------------------------------------------------------------------
+  781fd8c  fix(ui): motivo de erro legivel no CTA e estado sem plano coerente
+             app/static/app.js          | 168 +++++++++++++++++++----
+             tests/test_frontend.py     | 364 +++++++++++++++++++++
+             2 files changed, 503 insertions(+), 29 deletions(-)
+             (D1, D2, D3, D5 — o codigo e os testes de regressao)
+
+  8936a39  test(qa): cenario 409 unidade_conflitante e clique sem plano no QA do todo 13
+             .omo/evidence/plano-estudo-real/qa_task13.py | 59 +++++++++
+             1 file changed, 59 insertions(+)
+             (D5 — os cenarios do QA que faltavam: (4) sem plano e (6c-d)
+              unidade_conflitante)
+
+  12066ed  docs(omo): evidencia e nota do polimento D1..D5 do todo 13
+             .omo/evidence/plano-estudo-real/task-13-plano-estudo-real.txt | 332 +++
+             .omo/notepads/task13.md | 153 ++++++
+             2 files changed, 485 insertions(+)
+             (a secao do polimento e a secao equivalente da nota)
+
+EQUIVALENCIA (o texto antigo -> o texto real):
+  lista de commits do polimento, 1o commit (codigo + testes)
+                                       -> 781fd8c
+  lista de commits do polimento, 2o commit (cenarios do QA)
+                                       -> 8936a39
+  "(run real do QA em 2026-12-15, commit <hash>)"   -> commit 8936a39
+  "VERIFICACAO FINAL (run real, commit <hash>)"    -> commit 8936a39
+
+REGISTRO: os hashes transcritos nas secoes anteriores estavam ERRADOS
+(apontavam commits orfaos do reagrupamento). A partir deste commit a
+evidencia aponta para commits que EXISTEM no branch `feature/w3-todo13`
+e sao alcancaveis a partir do HEAD.
+
+
+3. VEREDITO DO VERIFICADOR FINAL (registrado aqui)
+---------------------------------------------------
+  Veredito            : CONFIRMED 0.90
+  Defeitos do polimento: D1, D2, D3, D4, D5 — TODOS corrigidos
+  Defeito remanescente : 1 defeito MENOR (D9 — este, de rastreabilidade)
+  Controles negativos  : 4/4 MORDEM — cada mutacao derruba 1+ teste
+                         e/ou verificacoes do QA:
+                           (a) retentar em QUALQUER 409;
+                           (b) `detail` lista sem o ramo `Array.isArray`;
+                           (c) o clique que chama `plan/start` com o
+                               plano vazio;
+                           (d) `atualizarRotuloDoCta` escrevendo o
+                               rotulo padrao.
+
+Numeros medidos pelo verificador:
+  `python3 -m pytest -q`                      -> 819 passed + 1 failed
+     (o unico falho e `test_no_temp_leftovers`, `tests/test_stt.py:280`
+      — FLAKE AMBIENTAL: o mesmo teste falha IDENTICO no BASELINE
+      `3f2e594` (811 passed / 1 failed), ou seja, NAO e regressao deste
+      polimento; ele varre `/tmp/stt-*` e o residueu de outra execucao
+      no mesmo diretorio temporario afeta a medicao)
+  `python3 -m pytest -q tests/test_frontend.py` -> 43 passed
+  `python3 -m pytest -q tests/test_frontend.py -k "home or cta"`
+                                            -> 18 passed, 25 deselected
+  `python3 .omo/evidence/plano-estudo-real/qa_task13.py`
+                                            -> 42 verificacoes, 0 falhas
+
+Este reparo NAO alterou nenhum codigo: a suite e o QA permanecem
+exatamente como o verificador os mediu.
