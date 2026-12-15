@@ -619,6 +619,7 @@ RODADA 5, no fim desta nota:
 | `44131ebe5681c8f07c106acfdfd61fefb988ebb2` | rodada 2 | SUPERSEDED |
 | `1a7a8c2230c68922d5568a1828771b0097f1d540` | rodada 2 | SUPERSEDED |
 | `5d734e233a64dc2187cebd6a12b3aab193b7d77f` | rodada 1 | SUPERSEDED |
+| `63a2b4e7039623a72e2d8047677deccc22d486d9` | rodada 5 (codigo, antes do ultimo ajuste) | SUPERSEDED |
 , checker determinista, historico literal (DEF-21d-1..8)
 
 > Este bloco e um **APPEND**. O bloco `## Desfecho` do topo desta nota
@@ -703,3 +704,35 @@ real**; o smoke **nao valida voz**.
 `git diff --quiet HEAD -- <dir>` so ve arquivos **rastreados**: um
 `app/novo_modulo.py` untracked passaria. Registrado como limitacao
 conhecida (o briefing fala em `git diff --stat` vazio).
+
+================================================================================
+27. RODADA 5 — CORRECAO DO HASH AUTORITATIVO (APPEND)
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+**O PORQUEM DESTA CORRECAO (e nao um append decorativo):** o commit
+`d86f56f` empacotou a mudanca do SCRIPT e a evidencia/nota no **mesmo**
+commit. O \`code_sha\` do runtime e
+\`git log -1 --format=%H -- compose.smoke.yaml scripts/smoke_e2e.sh\` — ou
+seja, o **ultimo** commit que tocou o codigo. Como esse commit carregava
+tambem a evidencia, a evidencia (que esta DENTRO dele) **nao pode citar o
+proprio hash**: qualquer hash que ela citasse seria o do commit ANTERIOR
+do codigo, e o checker — que agora **compara** com o runtime — acusaria
+divergencia. Era um impasse auto-referente.
+
+**A REGRA (adotada daqui em diante):** a mudanca de **CODIGO** e a
+mudanca de **EVIDENCIA/NOTA** vao em commits **SEPARADOS**, e a evidencia
+e escrita **depois** do commit de codigo, citando o hash dele. E o que
+permite que o hash declarado seja **sempre** o que o runtime emite.
+
+**O QUE ESTE BLOCO FAZ:** declara o hash autoritativo **VIGENTE** (abaixo) e
+marca o anterior (`63a2b4e7039623a72e2d8047677deccc22d486d9`, o codigo da rodada 5 antes do ultimo
+ajuste) como SUPERSEDED, no REGISTRO DE HASHES.
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O desfecho **continua SKIPPED** e **nao mudou**:
+
+>>> SKIPPED (registro de build `commit → image ID` ausente para o commit
+    `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
