@@ -69,6 +69,7 @@ while [ $# -gt 0 ]; do
         --model)          MODEL="${2:?--model precisa de um nome}"; shift 2 ;;
         --fake-avail)     FAKE_AVAIL="${2:?--fake-avail precisa de um numero de bytes}"; shift 2 ;;
         --self-test-gate) MODE="gate-selftest"; shift ;;
+        --all-variants)   MODE="all-variants"; shift ;;
         --list-variants)  echo "$VARIANTS"; exit 0 ;;
         -h|--help)        usage; exit 0 ;;
         *) echo "argumento desconhecido: $1" >&2; exit 2 ;;
@@ -98,7 +99,17 @@ compose() {
 }
 
 TMPV="$(mktemp -d)"
-cleanup() { rm -rf "$TMPV"; }
+DIRTY_TARGET=""
+DIRTY_BACKUP=""
+cleanup() {
+    # Um contra-teste pode ter sujado a arvore de trabalho; ela e
+    # SEMPRE restaurada (a mutacao vive so na duracao do processo).
+    if [ -n "$DIRTY_TARGET" ] && [ -f "$DIRTY_BACKUP" ]; then
+        cp -p "$DIRTY_BACKUP" "$DIRTY_TARGET"
+        rm -f "$DIRTY_BACKUP"
+    fi
+    rm -rf "$TMPV"
+}
 trap cleanup EXIT
 
 # ============================================================================
@@ -141,10 +152,17 @@ fi
 # ============================================================================
 # 2. VARIANTES DE CONTRA-TESTE (geradas em arquivo temporario)
 # ============================================================================
-make_variant() { # $1 = nome da variante -> imprime o caminho
+# `make_variant` NAO usa `$( )`: ele define a variavel global
+# `VARIANT_FILE`. Motivo: a variante `arvore-suja` precisa MUDAR o
+# arquivo RASTREADO do repo (o gate compara HEAD vs disco) e a mutacao
+# precisa ser vista pelo processo PAI (que a restaura no cleanup) — uma
+# command substitution rodaria em um subshell e a restauracao se perderia.
+VARIANT_FILE=""
+make_variant() { # $1 = nome da variante
     local v="$1"
     local out="$TMPV/compose.smoke.$v.yaml"
     cp compose.smoke.yaml "$out"
+    VARIANT_FILE="$out"
     case "$v" in
         bridge)
             # bridge COMUM (sem `internal: true`), MESMAS variaveis de
@@ -164,9 +182,15 @@ make_variant() { # $1 = nome da variante -> imprime o caminho
             : # a tag e trocada em runtime (tag inexistente)
             ;;
         arvore-suja)
-            # a arvore versionada esta suja: o override/script commitados
-            # diferem do conteudo em disco (mutacao de D3).
-            printf '\n# mutacao de contra-teste: arvore versionada suja\n' >> "$out"
+            # a arvore versionada esta suja: o override commitado difere
+            # do conteudo em disco (mutacao de D3). A mutacao acontece no
+            # ARQUIVO RASTREADO (o gate compara HEAD vs disco) e e
+            # restaurada no cleanup.
+            DIRTY_TARGET="compose.smoke.yaml"
+            DIRTY_BACKUP="$TMPV/compose.smoke.yaml.orig"
+            cp -p "$DIRTY_TARGET" "$DIRTY_BACKUP"
+            printf '\n# mutacao de contra-teste: arvore versionada suja\n' >> "$DIRTY_TARGET"
+            echo "[smoke] mutacao: $DIRTY_TARGET foi alterado em disco (difere do HEAD)" >&2
             ;;
         imagem-llm-flutuante)
             # a imagem do `llm` deixa de ser a pinada por digest (D5).
@@ -189,7 +213,6 @@ make_variant() { # $1 = nome da variante -> imprime o caminho
         *)
             echo "variante desconhecida: $v" >&2; exit 2 ;;
     esac
-    echo "$out"
 }
 
 # ============================================================================
@@ -768,12 +791,66 @@ print(find(d, {"image_id","imageId","image","Id","id_imagem"}))
 # ============================================================================
 # 5. MODO
 # ============================================================================
+# `--all-variants` roda TODAS as contra-variantes e imprime a CONTAGEM
+# DERIVADA DA EXECUCAO (D2): o numero nunca e escrito a mao — e o numero
+# de execucoes realmente realizadas e contadas aqui.
+if [ "$MODE" = "all-variants" ]; then
+    export SMOKE_APP_IMAGE="$APP_IMAGE_EFFECTIVE"
+    export SMOKE_PORT SMOKE_TS="$TS" SMOKE_DB_VOLUME="$DB_VOLUME"
+    total=0
+    recusadas=0
+    aceitas=0
+    falhas=0
+    for v in $VARIANTS; do
+        total=$((total + 1))
+        echo "############################################################"
+        echo "### CONTRA-VARIANTE $v"
+        echo "############################################################"
+        make_variant "$v"
+        case "$v" in
+            imagem-ausente) APP_IMAGE_EFFECTIVE="ingles-ia-local-app:inexistente-smoke";;
+            porta-proibida)  SMOKE_PORT="3000";;
+        esac
+        export SMOKE_APP_IMAGE="$APP_IMAGE_EFFECTIVE" SMOKE_PORT
+        OVERRIDE_FILE="$VARIANT_FILE"
+        run_preflight "$v"
+        rc=$?
+        echo "CONTRA-VARIANTE '$v' exit=$rc"
+        if [ $rc -eq 0 ]; then
+            aceitas=$((aceitas + 1))
+            echo "RESULTADO '$v': ACEITA (ERRO — a variante quebrada passou no gate)"
+        else
+            recusadas=$((recusadas + 1))
+            echo "RESULTADO '$v': RECUSADA (exit=$rc)"
+        fi
+        # o arquivo pode ter sido sujado: restaura antes da proxima variacao
+        if [ -n "$DIRTY_TARGET" ] && [ -f "$DIRTY_BACKUP" ]; then
+            cp -p "$DIRTY_BACKUP" "$DIRTY_TARGET"
+            rm -f "$DIRTY_BACKUP"
+            DIRTY_TARGET=""
+        fi
+    done
+    echo "############################################################"
+    echo "CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):"
+    echo "  total     = $total"
+    echo "  recusadas = $recusadas"
+    echo "  aceitas   = $aceitas  (tem de ser 0)"
+    echo "  falhas    = $falhas"
+    if [ $aceitas -ne 0 ]; then
+        echo "[smoke] FALHA: $aceitas contra-variante(s) foram ACEITAS" >&2
+        exit 1
+    fi
+    echo "[smoke] OK: todas as $recusadas contra-variantes foram RECUSADAS"
+    exit 0
+fi
+
 if [ -n "$VARIANT" ]; then
     case " $VARIANTS " in
         *" $VARIANT "*) ;;
         *) echo "variante desconhecida: $VARIANT (use --list-variants)" >&2; exit 2 ;;
     esac
-    OVERRIDE_FILE="$(make_variant "$VARIANT")"
+    make_variant "$VARIANT"
+    OVERRIDE_FILE="$VARIANT_FILE"
     case "$VARIANT" in
         imagem-ausente) APP_IMAGE_EFFECTIVE="ingles-ia-local-app:inexistente-smoke";;
         porta-proibida)  SMOKE_PORT="3000";;
