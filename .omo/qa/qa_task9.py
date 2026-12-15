@@ -45,7 +45,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-RAIZ = Path(__file__).resolve().parents[3]
+RAIZ = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(RAIZ))
 
 TMP = tempfile.mkdtemp(prefix="qa-task9-")

@@ -137,12 +137,63 @@
 
   <div id="chat-messages" aria-live="polite"></div>
 
+  <section class="cartao oculto" id="runner-passo" aria-labelledby="titulo-runner">
+    <div class="linha-acoes">
+      <h2 id="titulo-runner">Passo de hoje</h2>
+      <span id="runner-unidade" class="selo-confianca oculto"></span>
+      <span id="runner-tipo" class="selo-confianca oculto"></span>
+    </div>
+    <p id="runner-aviso-unidade" class="aviso oculto" role="alert"></p>
+    <div class="linha-acoes">
+      <button type="button" id="btn-trocar-unidade" class="secundario oculto">Encerrar a atual e começar outra</button>
+    </div>
+    <div class="linha-acoes">
+      <label for="runner-unidade-select">Outra unidade:</label>
+      <select id="runner-unidade-select" style="flex:1 1 200px"></select>
+    </div>
+    <p id="runner-can-do"></p>
+    <p id="runner-enunciado"></p>
+    <div id="runner-derivado" class="cartao-frase oculto">
+      <p>O que falta para dominar esta unidade:</p>
+      <p id="runner-derivado-status"></p>
+      <p id="runner-derivado-motivo"></p>
+      <p id="runner-derivado-passos"></p>
+    </div>
+    <div id="runner-modelo" class="cartao-frase oculto">
+      <p>Frase de apoio:</p>
+      <p id="runner-modelo-frase"></p>
+      <p id="runner-modelo-banco"></p>
+      <p id="runner-modelo-dica" class="aviso"></p>
+    </div>
+    <div id="runner-srs" class="cartao-frase oculto">
+      <p>Palavra em inglês:</p>
+      <p id="runner-srs-palavra"></p>
+      <p id="runner-srs-aviso" class="aviso"></p>
+    </div>
+    <label for="runner-resposta">Sua resposta</label>
+    <textarea id="runner-resposta" rows="2" placeholder="Escreva a resposta do passo — em português ou em inglês."></textarea>
+    <div class="linha-acoes">
+      <button type="button" id="btn-enviar-passo">Enviar resposta</button>
+      <span id="runner-estado" class="selo-confianca" role="status" aria-live="polite"></span>
+    </div>
+    <p id="runner-degrau" class="aviso"></p>
+    <p id="runner-erro" class="erro" role="alert"></p>
+    <p id="runner-feedback" class="aviso" role="status"></p>
+    <div id="runner-acoes" class="linha-acoes oculto">
+      <button type="button" id="btn-tentar-de-novo">Tentar de novo</button>
+      <button type="button" id="btn-seguir-sem-corrigir" class="secundario">Seguir sem corrigir</button>
+    </div>
+    <div class="linha-acoes">
+      <button type="button" id="btn-encerrar-sessao" class="secundario">Encerrar sessão</button>
+      <span id="runner-sessao-status" class="aviso" role="status"></span>
+    </div>
+  </section>
+
   <section class="cartao oculto" id="resumo-sessao" aria-labelledby="titulo-resumo">
     <h2 id="titulo-resumo">Resumo da conversa</h2>
     <div id="resumo-conteudo"></div>
     <div class="linha-acoes">
       <a class="botao-link secundario-link" href="/plano#revisao">Revisar frases corrigidas</a>
-      <button type="button" id="btn-concluir-unidade" class="oculto">Marcar unidade como concluída</button>
       <button type="button" id="btn-nova-conversa-resumo" class="secundario">Nova conversa</button>
     </div>
     <p id="resumo-feedback" class="aviso" role="status"></p>

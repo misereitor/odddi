@@ -19,7 +19,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 
 RAIZ = os.path.dirname(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 )
 sys.path.insert(0, RAIZ)
 
