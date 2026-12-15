@@ -2805,7 +2805,10 @@ var perfilAtual = null;
 
 function renderNivelPlano(perfil) {
   var nivelEl = $("nivel-atual");
-  if (nivelEl) nivelEl.textContent = rotuloNivelPerfil(perfil);
+  /* (g) O nivel EXIBIDO vem do `GET /api/learning/level/insights`
+   * (com razao e ajuste de apoio). O perfil so preenche o nivel
+   * quando os insights ainda nao chegaram. */
+  if (nivelEl && !insightsNivel) nivelEl.textContent = rotuloNivelPerfil(perfil);
   var btn = $("btn-refazer-placement");
   if (btn) {
     btn.textContent = perfil && perfil.placement_taken
@@ -2853,7 +2856,7 @@ function renderProgresso(dados) {
   /* No Plano o #nivel-atual usa a origem (perfil); sem perfil lido,
    * mostra "nao definido" em vez do antigo A1 mascarado. */
   var nivelEl = $("nivel-atual");
-  if (nivelEl && !perfilAtual) {
+  if (nivelEl && !perfilAtual && !insightsNivel) {
     nivelEl.textContent = p.nivel ? ("Nível atual: " + p.nivel) : "Nível ainda não definido";
   }
   var sel = $("select-nivel");
@@ -2987,34 +2990,108 @@ async function initConfiguracoes() {
   }
 }
 
-/* ---------------- plano, trilha, placement e SRS ---------------- */
+/* ---------------- plano, trilha, escada de passos, placement e SRS ----------------
+ *
+ * (todo 14) A trilha consome `GET /api/learning/units` (as 34 unidades
+ * com o status DERIVADO pelo servidor) — NAO MAIS `GET /api/learning/path`
+ * (a rota legada so devolve as unidades do nivel corrente e calcula o
+ * status no servidor antigo). O estado dos passos vem do servidor
+ * (`GET /api/learning/units/{unit_id}`) — o JS NUNCA recalcula status.
+ */
 
-var srsFila = [];
-var srsIndice = 0;
+/* Rotulos do status DERIVADO (o servidor decide; aqui so o texto). */
+var ROTULOS_STATUS_UNIDADE = {
+  nao_iniciada: "Não iniciada",
+  em_andamento: "Em andamento",
+  dominada: "Dominada",
+};
 
+/* Rotulos do estado de cada passo (derivado pelo servidor). */
+var ROTULOS_ESTADO_PASSO = {
+  pendente: "Pendente",
+  em_andamento: "Em andamento",
+  concluido_verificado: "Concluído (verificado)",
+  concluido_praticado: "Concluído (praticado)",
+  nao_verificavel: "Ainda não verificável",
+};
+
+/* Rótulo curto do tipo do passo (`reconhecer`, `construir`, ...). */
+var ROTULOS_TIPO_PASSO = {
+  reconhecer: "Reconhecer",
+  construir: "Construir",
+  produzir_apoiado: "Produzir com apoio",
+  produzir_livre: "Produzir livre",
+};
+
+var unidadesTrilha = [];
+var unidadeSelecionadaId = null;
+var escadaAtual = null;
+
+function rotuloStatusUnidade(status) {
+  return ROTULOS_STATUS_UNIDADE[status] || status || "Sem status";
+}
+
+function rotuloEstadoPasso(estado) {
+  return ROTULOS_ESTADO_PASSO[estado] || estado || "Sem estado";
+}
+
+function rotuloTipoPasso(tipo) {
+  return ROTULOS_TIPO_PASSO[tipo] || tipo || "";
+}
+
+/* (a) A trilha: as 34 unidades, agrupadas por nivel, cada uma
+ * CLICAVEL e com o `can_do` visivel. O status e o do servidor. */
 function renderTrilha(dados) {
   var ul = $("trilha-unidades");
   if (!ul) return;
   ul.textContent = "";
-  var rotulos = { concluida: "Concluída", em_andamento: "Em andamento", bloqueada: "Bloqueada" };
   var unidades = (dados && dados.units) || [];
+  unidadesTrilha = unidades;
   if (unidades.length === 0) {
     ul.appendChild(elemento("li", "vazio", "Nenhuma unidade disponível neste nível ainda."));
+    renderUnidadeAtual(unidades);
+    return;
   }
+  var porNivel = {};
+  var ordemNiveis = [];
   unidades.forEach(function (u) {
-    var li = document.createElement("li");
-    var titulo = elemento("span", null, (u.titulo || u.id) + " — " + (u.can_do || ""));
-    var status = elemento("span", "status status-" + (u.status || ""),
-      rotulos[u.status] || u.status || "");
-    li.appendChild(titulo);
-    li.appendChild(status);
-    ul.appendChild(li);
+    var nivel = u.nivel || "—";
+    if (!porNivel[nivel]) { porNivel[nivel] = []; ordemNiveis.push(nivel); }
+    porNivel[nivel].push(u);
+  });
+  ordemNiveis.forEach(function (nivel) {
+    var cabecalho = elemento("li", "trilha-nivel", "Nível " + nivel);
+    cabecalho.setAttribute("data-nivel", nivel);
+    ul.appendChild(cabecalho);
+    porNivel[nivel].forEach(function (u) {
+      var li = document.createElement("li");
+      li.setAttribute("data-unit-id", u.id || "");
+      var botao = elemento("button", "trilha-unidade", (u.titulo || u.id));
+      botao.setAttribute("type", "button");
+      botao.setAttribute("data-unit-id", u.id || "");
+      botao.setAttribute("aria-label", "Ver os passos de " + (u.titulo || u.id));
+      li.appendChild(botao);
+      li.appendChild(elemento("span", "trilha-can-do", u.can_do || ""));
+      var status = elemento("span", "status status-" + (u.status || ""),
+        rotuloStatusUnidade(u.status));
+      status.setAttribute("data-status-unidade", u.status || "");
+      li.appendChild(status);
+      /* (d) O MOTIVO do status e sempre visivel: o aluno precisa
+       * saber O QUE falta, nao so ver uma cor. */
+      var motivo = elemento("span", "trilha-motivo", u.motivo || "");
+      motivo.setAttribute("data-motivo-unidade", u.id || "");
+      li.appendChild(motivo);
+      ul.appendChild(li);
+    });
   });
   renderUnidadeAtual(unidades);
 }
 
-/* R2 #7: cartao da unidade atual com objetivo + botao grande. */
+/* (b) O cartao da unidade atual: o PASSO ATIVO real (nao so a
+ * unidade) e o ponto de retomada. O passo vem do servidor
+ * (`GET /api/learning/units/{unit_id}`). */
 var unidadeAtualId = null;
+var unidadeAtualPasso = null;
 
 function renderUnidadeAtual(unidades) {
   var objetivo = $("unidade-atual-objetivo");
@@ -3025,20 +3102,73 @@ function renderUnidadeAtual(unidades) {
   for (var i = 0; i < lista.length; i++) {
     if (lista[i].status === "em_andamento") { indice = i; break; }
   }
+  var passoEl = $("unidade-atual-passo");
+  var statusEl = $("unidade-atual-status");
   if (indice < 0) {
     unidadeAtualId = null;
+    unidadeAtualPasso = null;
     objetivo.textContent = lista.length
-      ? "Todas as unidades deste nível foram concluídas. Parabéns — você pode refazer o teste ou conversar livremente."
+      ? "Nenhuma unidade em andamento. Escolha uma unidade na trilha abaixo para ver os passos."
       : "Nenhuma unidade disponível neste nível ainda.";
+    if (passoEl) passoEl.textContent = "";
+    if (statusEl) statusEl.textContent = "";
     btn.classList.add("oculto");
     return;
   }
   var atual = lista[indice];
   unidadeAtualId = atual.id || null;
   objetivo.textContent = (atual.titulo || atual.id) + " — " + (atual.can_do || "");
-  var jaTemConcluida = lista.some(function (u) { return u.status === "concluida"; });
-  btn.textContent = (indice > 0 || jaTemConcluida) ? "Continuar unidade" : "Começar unidade";
+  var jaTemDominada = lista.some(function (u) { return u.status === "dominada"; });
+  btn.textContent = (indice > 0 || jaTemDominada) ? "Continuar unidade" : "Começar unidade";
   btn.classList.remove("oculto");
+  if (statusEl) {
+    statusEl.textContent = "Status: " + rotuloStatusUnidade(atual.status)
+      + (atual.motivo ? " — " + atual.motivo : "");
+  }
+  carregarPassoAtivoDaUnidade(atual.id);
+}
+
+/* (b) O passo ATIVO da unidade: o primeiro passo que ainda nao
+ * esta completo (o estado vem do servidor). */
+function passoAtivoDaEscada(escada) {
+  if (!escada || !Array.isArray(escada.steps)) return null;
+  for (var i = 0; i < escada.steps.length; i++) {
+    var estado = escada.steps[i].estado;
+    if (estado === "pendente" || estado === "em_andamento" || estado === "nao_verificavel") {
+      return escada.steps[i];
+    }
+  }
+  return null;
+}
+
+/* (c)/(e) A escada da unidade. O ESTADO de cada passo vem do
+ * SERVIDOR: `GET /api/learning/units/{unit_id}` (o detalhe, que traz
+ * o status derivado e o estado por passo). Sem essa rota (o backend
+ * ainda nao a tem), o cliente cai para
+ * `GET /api/learning/units/{unit_id}/steps` (a escada SEM o estado) —
+ * o estado do passo e sempre do servidor, nunca recalculado aqui. */
+async function carregarEscadaDaUnidade(unitId) {
+  if (!unitId) return null;
+  var escada = null;
+  try {
+    escada = await apiFetch("/api/learning/units/" + unitId);
+  } catch (e) {
+    try {
+      var passos = await apiFetch("/api/learning/units/" + unitId + "/steps");
+      escada = { unit_id: unitId, steps: (passos && passos.steps) || [] };
+    } catch (e2) {
+      /* A unidade pode nao estar no curriculo (id invalido): a tela
+       * nao pode quebrar por isso. */
+      return null;
+    }
+  }
+  renderEscada(unitId, escada);
+  return escada;
+}
+
+async function carregarPassoAtivoDaUnidade(unitId) {
+  if (!unitId) return;
+  await carregarEscadaDaUnidade(unitId);
 }
 
 function comecarUnidadeAtual() {
@@ -3080,11 +3210,13 @@ function renderPlanoIndisponivel(mensagem) {
   mostrarOculto("plano-retry-btn", false);
 }
 
+/* (a) A trilha vem de `GET /api/learning/units` (as 34 unidades com o
+ * status DERIVADO pelo servidor). */
 async function carregarPlano() {
   renderPlanoCarregando();
   ligarRetryPlano();
   try {
-    var dados = await apiFetch("/api/learning/path");
+    var dados = await apiFetch("/api/learning/units");
     renderTrilha(dados);
     mostrarErro("plano-erro", "");
     mostrarOculto("plano-retry-btn", true);
@@ -3092,6 +3224,280 @@ async function carregarPlano() {
   } catch (e) {
     renderPlanoIndisponivel("Não foi possível carregar o plano: " + e.message);
     return null;
+  }
+}
+
+/* (c) A ESCADA DE PASSOS: os 4 passos da unidade selecionada, com o
+ * `step_id`, o `kind`, o estado (do servidor), o `can_do` e o
+ * `prompt_pt` de cada passo. */
+function renderEscada(unitId, escada) {
+  var lista = $("escada-passos");
+  var titulo = $("escada-unidade");
+  var statusEl = $("escada-status");
+  var motivoEl = $("escada-motivo");
+  if (!lista) return;
+  lista.textContent = "";
+  escadaAtual = escada || null;
+  unidadeSelecionadaId = unitId || null;
+  var passos = (escada && escada.steps) || [];
+  if (titulo) {
+    titulo.textContent = escada && escada.can_do
+      ? (unitId || "") + " — " + escada.can_do
+      : (unitId || "");
+  }
+  if (statusEl) {
+    statusEl.textContent = escada
+      ? "Status da unidade: " + rotuloStatusUnidade(escada.status)
+      : "";
+    statusEl.setAttribute("data-status-unidade", escada ? (escada.status || "") : "");
+  }
+  /* (d) O motivo do status (o que falta) e sempre visivel. */
+  if (motivoEl) {
+    motivoEl.textContent = escada && escada.motivo ? escada.motivo : "";
+    motivoEl.setAttribute("data-motivo-status", escada ? (escada.status || "") : "");
+  }
+  if (passos.length === 0) {
+    lista.appendChild(elemento("li", "vazio", "Esta unidade ainda não tem passos."));
+  }
+  passos.forEach(function (passo) {
+    var li = document.createElement("li");
+    li.setAttribute("data-step-id", passo.step_id || "");
+    li.setAttribute("data-step-estado", passo.estado || "");
+    li.setAttribute("data-step-kind", passo.kind || "");
+    var cabecalho = elemento("span", "escada-passo-titulo",
+      (passo.step_id || "") + " — " + rotuloTipoPasso(passo.tipo));
+    cabecalho.setAttribute("data-step-id", passo.step_id || "");
+    li.appendChild(cabecalho);
+    li.appendChild(elemento("span", "status status-" + (passo.estado || ""),
+      rotuloEstadoPasso(passo.estado)));
+    li.appendChild(elemento("span", "escada-passo-kind", "Tipo: " + (passo.kind || "")));
+    if (passo.can_do) {
+      li.appendChild(elemento("span", "escada-passo-can-do", "Objetivo: " + passo.can_do));
+    }
+    if (passo.prompt_pt) {
+      li.appendChild(elemento("span", "escada-passo-prompt", passo.prompt_pt));
+    }
+    lista.appendChild(li);
+  });
+  /* O passo ATIVO (o primeiro que ainda nao esta completo). */
+  var ativo = passoAtivoDaEscada(escada);
+  unidadeAtualPasso = ativo;
+  var passoEl = $("unidade-atual-passo");
+  if (passoEl) {
+    passoEl.textContent = ativo
+      ? "Passo ativo: " + (ativo.step_id || "") + " — " + rotuloTipoPasso(ativo.tipo)
+        + " (" + rotuloEstadoPasso(ativo.estado) + ")"
+      : "Todos os passos desta unidade estão concluídos.";
+  }
+  var btnIniciar = $("btn-iniciar-passo");
+  if (btnIniciar) {
+    if (unitId) {
+      btnIniciar.classList.remove("oculto");
+      btnIniciar.setAttribute("data-unit-id", unitId);
+      btnIniciar.textContent = ativo ? "Continuar este passo" : "Começar esta unidade";
+    } else {
+      btnIniciar.classList.add("oculto");
+    }
+  }
+  var btnEncerrarTarefa = $("btn-encerrar-tarefa");
+  if (btnEncerrarTarefa) {
+    if (unitId) btnEncerrarTarefa.classList.remove("oculto");
+    else btnEncerrarTarefa.classList.add("oculto");
+  }
+}
+
+/* (c) Clicar em uma unidade da trilha abre a escada dela. */
+async function abrirUnidade(unitId) {
+  if (!unitId) return;
+  var escada = await carregarEscadaDaUnidade(unitId);
+  if (!escada) {
+    mostrarErro("escada-erro", "Não foi possível carregar os passos desta unidade.");
+    return;
+  }
+  var alvo = $("escada-unidade");
+  if (alvo && alvo.scrollIntoView) alvo.scrollIntoView({ block: "start" });
+}
+
+function iniciarPassoSelecionado() {
+  var unitId = $("btn-iniciar-passo") && $("btn-iniciar-passo").getAttribute("data-unit-id");
+  if (!unitId) unitId = unidadeSelecionadaId;
+  if (!unitId) return;
+  salvarUnidadePendenteEm(armazenamentoLocal(), unitId);
+  window.location.href = "/conversa";
+}
+
+/* (f) "Encerrar esta tarefa" — a entrega SEM nota de UMA tarefa de uma
+ * unidade. Usa a rota LEGADA `POST /api/learning/attempts` (que o
+ * todo 8 mantem): grava `evidence_state='desconhecida'` +
+ * `kind='manual_close'`. NAO marca a unidade como dominada e NAO e
+ * o mesmo que "Encerrar sessao" (que fecha o dia). */
+async function encerrarTarefaDaUnidade() {
+  var unitId = $("btn-encerrar-tarefa") && $("btn-encerrar-tarefa").getAttribute("data-unit-id");
+  if (!unitId) unitId = unidadeSelecionadaId;
+  if (!unitId) return;
+  try {
+    var dados = await apiJson("/api/learning/attempts", "POST", {
+      unit_id: unitId, status: "completed",
+    });
+    var statusEl = $("escada-status");
+    if (statusEl && dados) {
+      statusEl.textContent = "Status da unidade: " + rotuloStatusUnidade(dados.unit_status)
+        + (dados.motivo ? " — " + dados.motivo : "");
+    }
+    await carregarPlano();
+  } catch (e) {
+    mostrarErro("escada-erro", "Não foi possível encerrar esta tarefa: " + e.message);
+  }
+}
+
+/* (f) "Encerrar sessao" — fecha o DIA de estudo. Chama
+ * `POST /api/learning/plan/finish` (SOMENTE `{session_id}`) e NAO
+ * marca a unidade como dominada (regra 12: fim de sessao != unidade
+ * dominada). */
+async function encerrarSessao() {
+  var statusEl = $("sessao-status");
+  try {
+    var atual = await apiFetch("/api/learning/plan/current");
+    var sessionId = atual && atual.session_id;
+    if (!sessionId) {
+      if (statusEl) statusEl.textContent = "Não há sessão aberta para encerrar.";
+      return;
+    }
+    var dados = await apiJson("/api/learning/plan/finish", "POST", { session_id: sessionId });
+    if (statusEl) {
+      statusEl.textContent = "Sessão encerrada ("
+        + (dados && dados.status ? dados.status : "encerrada") + ").";
+    }
+    await carregarPlanoDoDia();
+    await carregarPlano();
+  } catch (e) {
+    if (statusEl) statusEl.textContent = "Não foi possível encerrar a sessão: " + e.message;
+  }
+}
+
+/* (12) O plano do dia: o `reason` do dia e renderizado COM o numero
+ * real e o motivo do desvio — a tela NUNCA promete 3 palavras. */
+function renderPlanoDoDia(plano) {
+  var motivoEl = $("plano-motivo");
+  var resumoEl = $("plano-resumo");
+  var lista = $("plano-itens");
+  if (motivoEl) {
+    motivoEl.textContent = plano && plano.reason ? plano.reason : "";
+  }
+  if (resumoEl) {
+    var partes = [];
+    if (plano) {
+      partes.push("Meta do dia: " + plano.meta_dia_min + " min");
+      partes.push("Mínimo do dia: " + plano.minimo_do_dia + " min");
+      partes.push("Palavras para revisar: " + plano.itens_srs);
+    }
+    resumoEl.textContent = partes.join(" · ");
+  }
+  var metaCampo = $("meta-dia-min");
+  if (metaCampo && plano && plano.meta_dia_min) metaCampo.value = String(plano.meta_dia_min);
+  if (!lista) return;
+  lista.textContent = "";
+  var itens = (plano && plano.itens) || [];
+  if (itens.length === 0) {
+    lista.appendChild(elemento("li", "vazio", "Nenhum item no plano de hoje."));
+    return;
+  }
+  itens.forEach(function (item) {
+    var li = document.createElement("li");
+    li.setAttribute("data-item-kind", item.kind || "");
+    li.setAttribute("data-item-unit", item.unit_id || "");
+    li.setAttribute("data-item-step", item.step_id || "");
+    var rotulo = item.kind === "srs"
+      ? ("Revisar: " + (item.en || item.item_id))
+      : ((item.kind || "item") + " · " + (item.unit_id || "") + " · " + (item.step_id || ""));
+    li.appendChild(elemento("span", "plano-item", rotulo));
+    if (item.reason) li.appendChild(elemento("span", "aviso", item.reason));
+    lista.appendChild(li);
+  });
+}
+
+async function carregarPlanoDoDia() {
+  try {
+    var plano = await apiFetch("/api/learning/plan/today");
+    renderPlanoDoDia(plano);
+    return plano;
+  } catch (e) {
+    var motivoEl = $("plano-motivo");
+    if (motivoEl) motivoEl.textContent = "Não foi possível carregar o plano de hoje: " + e.message;
+    return null;
+  }
+}
+
+/* (g) O NIVEL exibido vem de `GET /api/learning/level/insights` — com a
+ * RAZAO e o AJUSTE DE APOIO visiveis. */
+var insightsNivel = null;
+
+function renderInsightsNivel(insights) {
+  insightsNivel = insights || null;
+  var nivelEl = $("nivel-atual");
+  var motivoEl = $("nivel-motivo");
+  var ajusteEl = $("nivel-ajuste");
+  if (nivelEl) {
+    nivelEl.textContent = insights && insights.nivel
+      ? (insights.nivel + (insights.source === "manual" ? " (ajuste manual)" : ""))
+      : "Nível ainda não definido";
+  }
+  if (motivoEl) {
+    motivoEl.textContent = insights && insights.reason ? insights.reason : "";
+  }
+  if (ajusteEl) {
+    var ajuste = insights && insights.support_adjustment;
+    var texto = "";
+    if (ajuste) {
+      texto = "Apoio: " + (ajuste.support_level || "—");
+      if (ajuste.plateau) texto += " (plateau: " + (ajuste.motivo || "sem ganho medível") + ")";
+      if (Array.isArray(ajuste.acoes) && ajuste.acoes.length) {
+        texto += " — " + ajuste.acoes.map(function (a) {
+          return (a.rotulo || a.acao || "") + (a.destino ? " (" + a.destino + ")" : "");
+        }).join(", ");
+      }
+    }
+    ajusteEl.textContent = texto;
+  }
+  var sel = $("select-nivel");
+  if (sel && insights && insights.nivel
+    && ["A1", "A2", "B1", "B2", "C1"].indexOf(insights.nivel) >= 0) {
+    sel.value = insights.nivel;
+  }
+}
+
+async function carregarInsightsNivel() {
+  try {
+    var insights = await apiFetch("/api/learning/level/insights");
+    renderInsightsNivel(insights);
+    return insights;
+  } catch (e) {
+    var motivoEl = $("nivel-motivo");
+    if (motivoEl) motivoEl.textContent = "Não foi possível carregar o nível: " + e.message;
+    return null;
+  }
+}
+
+/* (h) A META do dia (`meta_dia_min`) — o editor. Salvar a meta NAO
+ * mexe no nivel (a rota `/api/learning/meta` grava SO a meta). */
+async function salvarMetaDia() {
+  var campo = $("meta-dia-min");
+  var statusEl = $("meta-status");
+  if (!campo) return;
+  var minutos = parseInt(campo.value, 10);
+  if (isNaN(minutos) || minutos <= 0) {
+    if (statusEl) statusEl.textContent = "Informe um número de minutos maior que zero.";
+    return;
+  }
+  try {
+    await apiJson("/api/learning/meta", "PATCH", { meta_dia_min: minutos });
+    if (statusEl) statusEl.textContent = "Meta salva: " + minutos + " min por dia.";
+    /* A meta NAO muda o nivel: recarrega os dois para deixar isso
+     * visivel (o nivel vem do insights). */
+    await carregarInsightsNivel();
+    await carregarPlanoDoDia();
+  } catch (e) {
+    if (statusEl) statusEl.textContent = "Não foi possível salvar a meta: " + e.message;
   }
 }
 
@@ -3277,37 +3683,169 @@ async function enviarPlacement() {
   }
 }
 
+/* ---------------- SRS: DOIS MODOS (autoteste x auto-relato) ----------------
+ *
+ * (j1) AUTOTESTE (canal `revisado`): o card mostra SO a palavra em
+ * ingles; o aluno DIGITA a traducao; o request leva
+ * `{response, opportunity_id}` — NUNCA `grade`. O servidor compara com
+ * a traducao CURADA, grava a evidencia `verificada` e so entao aplica
+ * o SM-2.
+ *
+ * (j2) AUTO-RELATO (canal `autoavaliado`): o card mostra a palavra E a
+ * traducao; o request leva SO `{grade}`; nenhuma evidencia
+ * `verificada` e criada.
+ *
+ * A traducao do (j2) vem de `GET /api/vocab/due` (ja existe, lista
+ * `vocab` com `pt`), casada por `vocab_id`. O modo (j1) NUNCA consome
+ * esse endpoint: o card de autoteste nao recebe `pt` por nenhum
+ * caminho. O item de `source='llm'` (que nao tem chave curada) so
+ * oferece o modo (j2).
+ */
+
+var MODO_AUTOTESTE = "autoteste";
+var MODO_AUTO_RELATO = "auto-relato";
+
+var srsFila = [];
+var srsIndice = 0;
+var srsModo = MODO_AUTOTESTE;
+var srsTraducoes = {};
+
+function srsItemAtual() {
+  return srsFila[srsIndice] || null;
+}
+
+/* O item atual tem chave curada? (a traducao vem do `vocab` curado) */
+function srsTemChaveCurada(item) {
+  if (!item) return false;
+  if (item.source === "llm") return false;
+  return true;
+}
+
+/* A traducao (do auto-relato) vem do `GET /api/vocab/due`, casada por
+ * `vocab_id`. */
+function traducaoDoItem(item) {
+  if (!item) return "";
+  var chave = String(item.vocab_id !== undefined ? item.vocab_id : item.id);
+  return srsTraducoes[chave] || "";
+}
+
 function renderSrsAtual() {
-  var item = srsFila[srsIndice];
+  var item = srsItemAtual();
   var painel = $("srs-painel");
   var vazio = $("srs-vazio");
+  if (!painel) return;
   if (!item) {
-    if (painel) painel.classList.add("oculto");
+    painel.classList.add("oculto");
     if (vazio) {
       vazio.textContent = "Revisão concluída por hoje. Volte depois de conversar — palavras novas entram aqui.";
       vazio.classList.remove("oculto");
     }
     return;
   }
-  if (painel) painel.classList.remove("oculto");
+  painel.classList.remove("oculto");
   if (vazio) vazio.classList.add("oculto");
   var en = $("srs-en");
   if (en) en.textContent = item.en || "";
-  var pt = $("srs-pt");
-  if (pt) { pt.textContent = item.pt || "—"; pt.classList.add("oculto"); }
-  var exemplo = $("srs-exemplo");
-  if (exemplo) { exemplo.textContent = item.example_en || ""; exemplo.classList.add("oculto"); }
-  var virar = $("btn-virar-carta");
-  if (virar) virar.classList.remove("oculto");
   var contador = $("srs-contador");
   if (contador) contador.textContent = "Palavra " + (srsIndice + 1) + " de " + srsFila.length;
+  var aviso = $("srs-aviso");
+  var feedback = $("srs-feedback");
+  if (feedback) feedback.textContent = "";
+  var linhaResposta = $("srs-resposta-linha");
+  var painelNotas = $("srs-notas");
+  var btnAutoteste = $("btn-modo-autoteste");
+  var btnRelato = $("btn-modo-auto-relato");
+  var campo = $("srs-resposta");
+  if (campo) campo.value = "";
+  var pt = $("srs-pt");
+  var exemplo = $("srs-exemplo");
+  var podeAutoteste = srsTemChaveCurada(item);
+  if (btnAutoteste) {
+    btnAutoteste.disabled = !podeAutoteste;
+    btnAutoteste.setAttribute("aria-pressed", srsModo === MODO_AUTOTESTE ? "true" : "false");
+    btnAutoteste.title = podeAutoteste
+      ? "Digite a tradução; o servidor confere com a tradução curada."
+      : "Esta palavra não tem tradução curada: use o auto-relato.";
+  }
+  if (btnRelato) btnRelato.setAttribute("aria-pressed", srsModo === MODO_AUTO_RELATO ? "true" : "false");
+  if (srsModo === MODO_AUTOTESTE && podeAutoteste) {
+    /* (j1) O card de autoteste mostra SO a palavra em ingles. */
+    if (pt) { pt.textContent = ""; pt.classList.add("oculto"); }
+    if (exemplo) { exemplo.textContent = ""; exemplo.classList.add("oculto"); }
+    if (linhaResposta) linhaResposta.classList.remove("oculto");
+    if (painelNotas) painelNotas.classList.add("oculto");
+    if (aviso) {
+      aviso.textContent = "Autoteste: digite a tradução em português da palavra acima.";
+    }
+  } else {
+    /* (j2) O auto-relato mostra a palavra E a traducao. */
+    if (pt) {
+      var traducao = traducaoDoItem(item);
+      pt.textContent = traducao ? traducao : "—";
+      pt.classList.remove("oculto");
+    }
+    if (exemplo) {
+      exemplo.textContent = item.example_en || "";
+      exemplo.classList.toggle("oculto", !item.example_en);
+    }
+    if (linhaResposta) linhaResposta.classList.add("oculto");
+    if (painelNotas) painelNotas.classList.remove("oculto");
+    if (aviso) {
+      aviso.textContent = podeAutoteste
+        ? "Auto-relato: julgue a sua própria lembrança (esta nota não vira evidência verificada)."
+        : "Esta palavra não tem tradução curada: só o auto-relato está disponível.";
+    }
+  }
+}
+
+function trocarModoSrs(modo) {
+  if (modo === MODO_AUTOTESTE && !srsTemChaveCurada(srsItemAtual())) {
+    mostrarErro("srs-erro", "Esta palavra não tem tradução curada: use o auto-relato.");
+    return;
+  }
+  srsModo = modo;
+  renderSrsAtual();
 }
 
 async function carregarSrs() {
   mostrarErro("srs-erro", "");
   try {
+    /* A traducao do auto-relato vem do `GET /api/vocab/due` (unica
+     * fonte que alcanca os itens de `source='llm'`). */
     var fila = await apiFetch("/api/vocab/due");
-    srsFila = Array.isArray(fila) ? fila : [];
+    srsTraducoes = {};
+    (Array.isArray(fila) ? fila : []).forEach(function (linha) {
+      if (!linha || linha.id === undefined) return;
+      srsTraducoes[String(linha.id)] = linha.pt || "";
+    });
+    /* As oportunidades curadas (sem a traducao — regra 19) sao a fila
+     * do AUTOTESTE. */
+    var oportunidades = await apiFetch("/api/learning/review/opportunities");
+    srsFila = (Array.isArray(oportunidades) ? oportunidades : []).map(function (op) {
+      return {
+        vocab_id: op.vocab_id,
+        en: op.en,
+        opportunity_id: op.opportunity_id,
+        unit_id: op.unit_id,
+        source: "curated",
+      };
+    });
+    /* As palavras de `source='llm'` (sem chave curada) so entram pelo
+     * auto-relato: entram na MESMA fila, com `source='llm'`. */
+    (Array.isArray(fila) ? fila : []).forEach(function (linha) {
+      if (!linha) return;
+      var jaEsta = srsFila.some(function (i) {
+        return String(i.vocab_id) === String(linha.id);
+      });
+      if (jaEsta) return;
+      srsFila.push({
+        vocab_id: linha.id,
+        en: linha.en,
+        opportunity_id: null,
+        unit_id: linha.unit_id || "",
+        source: linha.source || "llm",
+      });
+    });
     srsIndice = 0;
     if (srsFila.length === 0) {
       var painel = $("srs-painel");
@@ -3319,18 +3857,58 @@ async function carregarSrs() {
       }
       return;
     }
+    if (!srsTemChaveCurada(srsItemAtual()) && srsModo === MODO_AUTOTESTE) {
+      srsModo = MODO_AUTO_RELATO;
+    }
     renderSrsAtual();
   } catch (e) {
     mostrarErro("srs-erro", "Não foi possível carregar o vocabulário de hoje: " + e.message);
   }
 }
 
+/* (j1) AUTOTESTE: `{response, opportunity_id}` — NUNCA `grade`. */
+async function enviarAutoteste() {
+  var item = srsItemAtual();
+  if (!item) return;
+  var campo = $("srs-resposta");
+  var resposta = campo ? String(campo.value || "").trim() : "";
+  if (!resposta) {
+    mostrarErro("srs-erro", "Digite a tradução da palavra antes de enviar.");
+    return;
+  }
+  if (item.opportunity_id === null || item.opportunity_id === undefined) {
+    mostrarErro("srs-erro", "Esta palavra não tem tradução curada: use o auto-relato.");
+    return;
+  }
+  mostrarErro("srs-erro", "");
+  try {
+    var dados = await apiJson("/api/vocab/" + item.vocab_id + "/review", "POST", {
+      response: resposta,
+      opportunity_id: item.opportunity_id,
+    });
+    var feedback = $("srs-feedback");
+    if (feedback) {
+      feedback.textContent = dados && dados.correct
+        ? "Acertou! A evidência verificada foi gravada."
+        : "Não é essa a tradução. A evidência verificada foi gravada como errada — ela conta no denominador.";
+    }
+    srsIndice += 1;
+    renderSrsAtual();
+    await carregarProgresso();
+  } catch (e) {
+    mostrarErro("srs-erro", "Não foi possível enviar a resposta: " + e.message);
+  }
+}
+
+/* (j2) AUTO-RELATO: SO `{grade}` — NUNCA `response`. */
 async function avaliarSrs(botao) {
-  var item = srsFila[srsIndice];
+  var item = srsItemAtual();
   if (!item) return;
   var grade = Number(botao.getAttribute("data-grade"));
   try {
-    await apiJson("/api/vocab/" + item.id + "/review", "POST", { grade: grade });
+    await apiJson("/api/vocab/" + item.vocab_id + "/review", "POST", { grade: grade });
+    var feedback = $("srs-feedback");
+    if (feedback) feedback.textContent = "Nota registrada (auto-relato: não vira evidência verificada).";
     srsIndice += 1;
     renderSrsAtual();
     await carregarProgresso();
@@ -3550,6 +4128,8 @@ async function initPlano() {
   ligarRetryPlano();
   ligarRetryProgresso();
   await carregarPlano();
+  await carregarPlanoDoDia();
+  await carregarInsightsNivel();
   await carregarProgresso();
   await carregarPerfil();
   initPratica();
@@ -3617,16 +4197,47 @@ async function initPlano() {
   var btnEstudar = $("btn-estudar-vocab");
   if (btnEstudar) btnEstudar.addEventListener("click", carregarSrs);
 
-  var btnVirar = $("btn-virar-carta");
-  if (btnVirar) {
-    btnVirar.addEventListener("click", function () {
-      var pt = $("srs-pt");
-      if (pt) pt.classList.remove("oculto");
-      var exemplo = $("srs-exemplo");
-      if (exemplo) exemplo.classList.remove("oculto");
-      btnVirar.classList.add("oculto");
+  /* (a) As unidades da trilha sao clicaveis: cada clique abre a
+   * escada de passos da unidade (estado do servidor). */
+  var ulTrilha = $("trilha-unidades");
+  if (ulTrilha) {
+    ulTrilha.addEventListener("click", function (evento) {
+      var alvo = evento.target;
+      while (alvo && alvo !== ulTrilha) {
+        if (alvo.getAttribute && alvo.getAttribute("data-unit-id")) {
+          abrirUnidade(alvo.getAttribute("data-unit-id"));
+          return;
+        }
+        alvo = alvo.parentNode;
+      }
     });
   }
+
+  var btnIniciarPasso = $("btn-iniciar-passo");
+  if (btnIniciarPasso) btnIniciarPasso.addEventListener("click", iniciarPassoSelecionado);
+
+  var btnEncerrarTarefa = $("btn-encerrar-tarefa");
+  if (btnEncerrarTarefa) btnEncerrarTarefa.addEventListener("click", encerrarTarefaDaUnidade);
+
+  /* (f) "Encerrar sessao" — fecha o dia (nao marca a unidade dominada). */
+  var btnEncerrarSessao = $("btn-encerrar-sessao");
+  if (btnEncerrarSessao) btnEncerrarSessao.addEventListener("click", encerrarSessao);
+
+  /* (h) A meta do dia: salvar NAO mexe no nivel. */
+  var btnSalvarMeta = $("btn-salvar-meta");
+  if (btnSalvarMeta) btnSalvarMeta.addEventListener("click", salvarMetaDia);
+
+  /* (j) Os DOIS modos do painel SRS, explicitos. */
+  var btnModoAutoteste = $("btn-modo-autoteste");
+  if (btnModoAutoteste) {
+    btnModoAutoteste.addEventListener("click", function () { trocarModoSrs(MODO_AUTOTESTE); });
+  }
+  var btnModoRelato = $("btn-modo-auto-relato");
+  if (btnModoRelato) {
+    btnModoRelato.addEventListener("click", function () { trocarModoSrs(MODO_AUTO_RELATO); });
+  }
+  var btnEnviarAutoteste = $("btn-enviar-autoteste");
+  if (btnEnviarAutoteste) btnEnviarAutoteste.addEventListener("click", enviarAutoteste);
   document.querySelectorAll("#srs-notas button[data-grade]").forEach(function (botao) {
     botao.addEventListener("click", function () { avaliarSrs(botao); });
   });
@@ -3922,5 +4533,11 @@ if (typeof module !== "undefined" && module.exports) {
     computeRMS: computeRMS,
     decideEndpoint: decideEndpoint,
     VadEndpointing: VadEndpointing,
+    ROTULOS_STATUS_UNIDADE: ROTULOS_STATUS_UNIDADE,
+    ROTULOS_ESTADO_PASSO: ROTULOS_ESTADO_PASSO,
+    rotuloStatusUnidade: rotuloStatusUnidade,
+    rotuloEstadoPasso: rotuloEstadoPasso,
+    rotuloTipoPasso: rotuloTipoPasso,
+    passoAtivoDaEscada: passoAtivoDaEscada,
   };
 }
