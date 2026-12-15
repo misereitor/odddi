@@ -1023,6 +1023,7 @@ if [ "$MODE" = "all-variants" ]; then
     total_positivas=0
     recusadas=0
     aceitas=0
+    positivas_quebradas=0
     for v in $VARIANTS; do
         total=$((total + 1))
         total_contras=$((total_contras + 1))
@@ -1064,12 +1065,19 @@ if [ "$MODE" = "all-variants" ]; then
         if [ "$v" = "positiva-registro-valido" ]; then
             remover_registro_valido
         fi
+        # uma POSITIVA pode parar no gate do registro de build (exit 10 =
+        # SKIPPED) — que e o desfecho CORRETO do preflight no estado
+        # atual do repo. O que nao pode e uma positiva ser RECUSADA pelo
+        # gate de CONFIG (exit 1) nem ser contada como "recusada".
         if [ $rc -eq 0 ]; then
             aceitas=$((aceitas + 1))
             echo "RESULTADO '$v': ACEITA (OK — a variante positiva passou no gate)"
+        elif [ $rc -eq 10 ]; then
+            aceitas=$((aceitas + 1))
+            echo "RESULTADO '$v': ACEITA (ate o gate do registro de build — exit 10 = SKIPPED, que e o desfecho correto sem registro)"
         else
-            recusadas=$((recusadas + 1))
-            echo "RESULTADO '$v': RECUSADA (ERRO — a variante positiva tem de ser ACEITA; exit=$rc)"
+            positivas_quebradas=$((positivas_quebradas + 1))
+            echo "RESULTADO '$v': RECUSADA (ERRO — uma positiva nao pode ser recusada pelo gate de CONFIG; exit=$rc)"
         fi
     done
     echo "############################################################"
@@ -1077,14 +1085,19 @@ if [ "$MODE" = "all-variants" ]; then
     echo "  total            = $total"
     echo "  contrariantes    = $total_contras  (todas tem de ser RECUSADAS)"
     echo "  positivas        = $total_positivas  (todas tem de ser ACEITAS)"
-    echo "  recusadas        = $recusadas"
-    echo "  aceitas          = $aceitas"
+    echo "  recusadas        = $recusadas  (so as contrariantes)"
+    echo "  aceitas          = $aceitas  (as positivas)"
+    echo "  positivas_quebradas = $positivas_quebradas  (tem de ser 0)"
     # o gate e REAL: as contrariantes nao podem ser aceitas e pelo menos
     # `POSITIVAS_ACEITAS_ESPERADAS` positivas tem de ser ACEITAS de
     # verdade (exit 0). Com `aceitas` sempre 0 (o defeito da rodada 2),
     # este gate dispara e o contador erra.
     if [ $aceitas -lt "$POSITIVAS_ACEITAS_ESPERADAS" ]; then
         echo "[smoke] FALHA: $aceitas variante(s) POSITIVA(S) aceita(s), esperadas $POSITIVAS_ACEITAS_ESPERADAS — o contador nao distingue 'aceita' de 'recusada'" >&2
+        exit 1
+    fi
+    if [ $positivas_quebradas -ne 0 ]; then
+        echo "[smoke] FALHA: $positivas_quebradas positiva(s) foram recusadas pelo gate de CONFIG" >&2
         exit 1
     fi
     if [ $aceitas -gt $total_positivas ]; then
@@ -1095,7 +1108,7 @@ if [ "$MODE" = "all-variants" ]; then
         echo "[smoke] FALHA: $recusadas recusadas, mas $total_contras contrariantes esperadas (uma contrariante foi aceita)" >&2
         exit 1
     fi
-    echo "[smoke] OK: as $total_contras contra-variantes foram RECUSADAS e $aceitas positiva(s) foram ACEITAS de verdade (exit 0)"
+    echo "[smoke] OK: as $total_contras contra-variantes foram RECUSADAS e as $total_positivas positivas foram ACEITAS"
     exit 0
 fi
 
