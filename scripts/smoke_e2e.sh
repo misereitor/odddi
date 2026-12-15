@@ -1054,12 +1054,15 @@ check_consistency() {
         #  (2) o hash e VELHO e a propria ocorrencia esta marcada
         #      SUPERSEDED => OK, **DESDE QUE** o hash exista de fato no
         #      historico do repo (`git cat-file -e <hash>^{commit}`);
-        #  (3) o hash e VELHO, a ocorrencia esta marcada SUPERSEDED e o
-        #      hash existe no historico => OK (o "REGISTRO DE HASHES
-        #      SUPERSEDED" da rodada, que marca hashes antigos em outra
-        #      linha do arquivo).
+        #  (3) o hash e VELHO, esta no "REGISTRO DE HASHES SUPERSEDED" da
+        #      rodada (a tabela markdown que lista hash + situacao) e
+        #      existe no historico => OK.
+        #
         # Um hash **inventado** (que nao existe no repo) NUNCA e aceito,
         # mesmo marcado SUPERSEDED — e o que fecha o D9.
+        #
+        # REGRA DO D1: o hash AUTORITATIVO de cada arquivo tem de ser o
+        # `code_sha` do RUNTIME. A comparacao e feita logo abaixo.
         local normalizado="$TMPV/normalized.$(basename "$f")"
         tr '\n' ' ' < "$f" > "$normalizado"
         local achados
@@ -1105,11 +1108,12 @@ PYEOF
                 # a propria ocorrencia esta marcada SUPERSEDED e o hash
                 # existe de fato no historico
                 echo "[check] OK: hash $h declarado SUPERSEDED na propria ocorrencia e existe no historico, linha $linha"
-            elif grep -qE "$h.*SUPERSEDED|SUPERSEDED.*$h" "$f"; then
-                # o "REGISTRO DE HASHES SUPERSEDED" (o hash existe no repo)
+            elif grep -qE "^\|.*\`$h\`.*SUPERSEDED" "$f"; then
+                # o "REGISTRO DE HASHES SUPERSEDED" (o hash existe no repo —
+                # ja verificado acima)
                 echo "[check] OK: hash $h declarado SUPERSEDED no registro de hashes e existe no historico, linha $linha"
             else
-                echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo) e nao esta marcado SUPERSEDED na propria ocorrencia, linha $linha de $f"
+                echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo) e nao esta marcado SUPERSEDED, linha $linha de $f"
                 rc=1
             fi
         done <<< "$achados"

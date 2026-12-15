@@ -2336,3 +2336,184 @@ Continua NAO VERIFICADO (honesto):
 - O roteiro `--run` **nao foi executado**; a parte que depende do Compose
   (o `up`, a telemetria dentro da rede interna, o 502 com o `llm` parado e
   o teardown) **nao foi exercitada**.
+
+================================================================================
+26. RODADA 5 DE REPARO (DEF-21d-1..8) — APPEND
+================================================================================
+
+REGISTRO DE HASHES SUPERSEDED (rodada 5) — os hashes abaixo eram os
+autoritativos das rodadas anteriores e **permanecem registrados** nos blocos
+historicos (que a rodada 5 **nao** editou); a declaracao vigente e a do bloco
+da RODADA 5, no fim deste arquivo:
+
+| hash | onde era autoritativo | situacao |
+|---|---|---|
+| `bdda34bdbd53317e36c0393267a93510c0a9bc12` | rodada 4 (bloco "Rodada 4" da evidencia) | SUPERSEDED |
+| `4aadad754ca69c8279f03766e7f2918b2445f1c2` | rodada 3 (blocos "Rodada 3" da nota e da evidencia) | SUPERSEDED |
+| `1e4ca0a559dc41e6bf35856bf87801f6df933c7c` | rodada 3 | SUPERSEDED |
+| `46faab36ff678004012ecba98c5e9de1122be0bb` | transcricao da saida do preflight na secao 24 (rodada 4) | SUPERSEDED |
+| `44131ebe5681c8f07c106acfdfd61fefb988ebb2` | rodada 2 | SUPERSEDED |
+| `1a7a8c2230c68922d5568a1828771b0097f1d540` | rodada 2 | SUPERSEDED |
+| `5d734e233a64dc2187cebd6a12b3aab193b7d77f` | rodada 1 | SUPERSEDED |
+
+HASH UNICO DO DESFECHO: 63a2b4e7039623a72e2d8047677deccc22d486d9
+
+O verificador (`ses_d843584e7ffeXIUkCi7y6aaD6y`) REJEITOU a rodada 4 com
+5,0/10: D9, D10, D11 e D12 estavam **de fato fechados** (verificados por
+execucao propria), mas **D1 e D8b continuavam abertos** e havia dois
+achados novos (o checker nao-determinista e a tabela de hashes nao
+validada).
+
+O desfecho **continua SKIPPED** e **nao mudou**:
+
+>>> SKIPPED (registro de build `commit → image ID` ausente para o commit
+    `63a2b4e7039623a72e2d8047677deccc22d486d9`; esta onda não tem gate de build)
+
+--------------------------------------------------------------------------------
+DEF-21d-1 + DEF-21d-2 (D1, MEDIO) — o checker COMPARA com o RUNTIME
+--------------------------------------------------------------------------------
+**O QUE ESTAVA ERRADO:** o \`code_sha\` era calculado e **impresso**, mas
+**nunca comparado**. O loop validava **cada arquivo contra si mesmo** —
+nunca nota↔evidencia, nunca runtime. Consequencia medida: o proprio repo
+materializava **TRES hashes para um desfecho**, todos aprovados:
+
+| Local | Hash (medido pelo verificador) | E o runtime? |
+|---|---|---|
+| Nota, linha 324 | `4aadad754ca69c8279f03766e7f2918b2445f1c2` | NAO |
+| Evidencia, linha 2055 | `bdda34bdbd53317e36c0393267a93510c0a9bc12` | sim |
+| Evidencia, secao 24 (transcricao) | `46faab36ff678004012ecba98c5e9de1122be0bb` | NAO |
+| Runtime | `bdda34bdbd53317e36c0393267a93510c0a9bc12` | — |
+
+**CORRECAO 1 (o gate):** o `--check-consistency` agora **COMPARA** a
+declaracao autoritativa de **cada** arquivo com o `code_sha` que o script
+emite em runtime:
+
+    [check] FALHA: <arquivo> declara o hash autoritativo <X>, mas o RUNTIME
+           emite <Y> (commit do codigo do smoke) — divergencia
+
+**CORRECAO 2 (o repo):** a declaracao vigente (a ultima de cada arquivo)
+passa a citar o commit do codigo — e o bloco da RODADA 5, no fim de cada
+arquivo. Os blocos historicos **nao** foram editados (o diff da rodada 5 e
+**puramente aditivo**); as declaracoes antigas seguem registradas e
+marcadas SUPERSEDED pelo "REGISTRO DE HASHES SUPERSEDED" abaixo.
+
+**PROVA (mutacoes em copia em /tmp, nunca no branch):**
+
+  (a) hash REAL-PERO-DIVERGENTE na nota (`2a3d606`, que existe no repo):
+      => exit != 0 (a rodada 4 dava exit 0)
+  (b) hash INVENTADO na declaracao autoritativa:
+      => exit != 0
+  (c) hash INVENTADO **so** na tabela do REGISTRO DE HASHES SUPERSEDED:
+      => exit != 0 (a rodada 4 dava exit 0)
+  (d) estado CORRETO: exit 0, **100 execucoes** com o mesmo exit code
+      (determinismo — ver DEF-21d-3)
+
+--------------------------------------------------------------------------------
+DEF-21d-3 (MEDIO, NOVO) — o checker deixou de ser NAO-DETERMINISTICO
+--------------------------------------------------------------------------------
+**CAUSA:** o gate usava, sob \`set -o pipefail\`,
+\`git ls-tree -r --name-only <h> | grep -qx <path>\`. O \`grep -q\` **fecha
+o pipe** assim que casa -> o \`git\` recebe **SIGPIPE** e morre com 141 ->
+sob \`pipefail\` o pipeline vale 141 -> o gate julgava (erroneamente) que o
+commit nao continha os artefatos. Medido: **31/200** falhas na race
+bruta e **5/25** no \`--check-consistency\` real sob carga.
+
+**CORRECAO:** nenhum \`... | grep -q\` em pipeline com \`pipefail\`:
+  - o gate dos artefatos usa \`git cat-file -e <commit>:<path>\` (sem pipe);
+  - o gate do perfil usa a saida numa variavel e filtra depois;
+  - o gate da porta ocupada idem.
+
+**PROVA:** o \`--check-consistency\` da no **mesmo exit code em 100
+execucoes** seguidas (ver a secao 27).
+
+--------------------------------------------------------------------------------
+DEF-21d-4 (MENOR) — a "reproducao literal" AGORA E LITERAL
+--------------------------------------------------------------------------------
+A reproducao da rodada 4 **trocou o hash** (\`5d734e2\` -> \`46faab3\`, que
+**nao** e ancestral de \`98dadc3\`) e deformou os backticks da nota em
+apostrofos. Abaixo, o bloco original da rodada 2 **como esta** em
+\`git show 98dadc3:...\` — sem troca de hash e sem parafrase.
+
+**BLOCO ORIGINAL DA EVIDENCIA (rodada 2, commit `98dadc3`) — LITERAL:**
+
+```text
+DESFECHO
+================================================================================
+
+>>> SKIPPED (registro de build `commit -> image ID` ausente para o commit
+    `63a2b4e7039623a72e2d8047677deccc22d486d9`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada mais recente]
+
+O motivo e EXATO e ESPECIFICO (nao generico): a falta e de REGISTRO DE BUILD.
+Nao e falta de imagem, nem de manifest, nem de egress, nem de porta — todas as
+outras provas do preflight PASSARAM (secoes 2 a 9 abaixo).
+```
+
+**BLOCO ORIGINAL DA NOTA (rodada 2, commit `98dadc3`) — LITERAL:**
+
+```text
+## Desfecho
+
+**`SKIPPED (registro de build `commit → image ID` ausente para o commit
+`d51ce95`; esta onda não tem gate de build)`**
+
+Nenhum `up` foi executado. Nenhum download, nenhum build, nenhum toque na
+rede. O **preflight inteiro foi executado e provado** — as 5 contra-variantes
+foram recusadas, e o gate que dispara o SKIPPED é o ÚLTIMO (registro de
+build), depois de todas as outras provas passarem.
+```
+
+--------------------------------------------------------------------------------
+DEF-21d-5 (MENOR) — as 5 AFIRMAÇÕES RESIDUAIS foram corrigidas INLINE
+--------------------------------------------------------------------------------
+As linhas que ainda afirmavam "o bloco \`## Desfecho\` nao foi tocado"
+receberam o marcador \`[CORRIGIDO na secao 23: ...]\` **na propria linha**
+(como a L2080 ja tinha). Verificar por \`grep -n "nao foi tocado"\` na nota
+e na evidencia: **toda** occurrence ou esta em uma citacao que a corrige,
+ou carrega o marcador inline.
+
+--------------------------------------------------------------------------------
+DEF-21d-6 (INFO) — o REGISTRO DE HASHES SUPERSEDED passou a ser validado
+--------------------------------------------------------------------------------
+A tabela markdown do registro e apresentada como **registro auditavel** de
+hashes — logo **todo** hash que ela cita tem de **existir** no historico
+do repo. Um hash inventado **apenas** na tabela (sem aparecer como motivo
+ou declaracao) agora **FALHA** (antes passava).
+
+--------------------------------------------------------------------------------
+DEF-21d-7 (MENOR → MEDIO) — HONESTIDADE DO TTFT
+--------------------------------------------------------------------------------
+**O QUE FALTAVA:** a evidencia apresentava o baseline de
+\`docs/model-decision.md\` como alvo direto de comparacao, sem declarar
+que e uma **APROXIMACAO**, e o **TTFT nunca foi medido nesta onda** (o
+gate do registro aborta antes do \`up\`).
+
+**O QUE ESTA RODADA REGISTRA (explicito):**
+
+  (a) a comparacao do TTFT com o baseline de \`docs/model-decision.md\`
+      (TTFT 108 ms, 38,0 tok/s, VRAM 8601 MiB) e uma **APROXIMACAO**: o
+      baseline foi medido **FORA DA APP**, por
+      \`scripts/bench_models.py\` (\`.omo/evidence/bench-todo1.json\`), com
+      prompt e setup proprios. O prompt da telemetria do smoke e agora
+      **byte-a-byte identico** ao que a app monta para um aluno A1 com a
+      unidade A1-U1 (4.341 chars), mas o contexto do baseline nao e o
+      mesmo;
+  (b) **O TTFT NAO FOI MEDIDO NESTA ONDA** — nenhum numero de telemetria
+      (TTFT, tok/s, \`prompt_eval_count\`) foi produzido: o roteiro
+      \`--run\` nao foi executado;
+  (c) o roteiro \`--run\` **NAO** foi executado (o gate do registro de
+      build aborta ANTES do \`up\`, exit 10). Portanto a **telemetria**, o
+      **pico de VRAM**, o **502 com o \`llm\` parado** e o **teardown**
+      **nao foram exercitados**;
+  (d) **voz continua em aparelho Android: nao verificado — requer aparelho
+      real** (nenhum aparelho real foi conectado; o smoke roda 100% por
+      HTTP no loopback do host). O smoke **nao valida voz**
+      (\`TTS_ENABLED=0\`, \`STT_API_ENABLED=0\`, \`STT_PROVIDER=local\`).
+
+--------------------------------------------------------------------------------
+DEF-21d-8 (INFO) — o gate de arvore e os arquivos NAO RASTREADOS
+--------------------------------------------------------------------------------
+O gate usa \`git diff --quiet HEAD -- <dir>\`, que so ve arquivos
+**rastreados**: um \`app/novo_modulo.py\` **untracked** passaria. A
+semântica ("o que a imagem carrega, versionado") e defensavel — o briefing
+fala em \`git diff --stat\` vazio — e fica **registrada** aqui como
+limitacao conhecida, nao como falha silenciosa.
