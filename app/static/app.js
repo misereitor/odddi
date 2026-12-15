@@ -3582,6 +3582,9 @@ var PLANO_HOJE_RAZAO_DESATUALIZADO = "plano_desatualizado";
 /* O plano e a sessao aberta conhecidos pela home (o clique reconsulta). */
 var planoAtualDaHome = null;
 var sessaoAbertaDaHome = null;
+/* O CTA esta EXECUTANDO (start/retomada): enquanto isso o botao fica
+ * DESABILITADO — um segundo clique nao pode disparar um segundo start. */
+var ctaEmAndamento = false;
 
 /* A meta do dia (ALVO do aluno) — nunca inventada no cliente. */
 function metaDoPlano(plano) {
@@ -3669,13 +3672,15 @@ function renderPlanoNaHome(plano) {
   if (lista) lista.textContent = "";
   if (!plano || itens.length === 0) {
     /* Estado "sem plano": a home NAO fica vazia nem quebrada — o aluno
-     * ve o que pode fazer (o plano completo e a conversa livre). */
+     * ve o que pode fazer (o plano completo e a conversa livre). O botao
+     * do CTA NAO fica travado: o retry devolve a home a um estado
+     * utilizavel (o plano pode ter sido montado depois). */
     if (texto) texto.textContent = "Hoje não há itens no plano.";
     if (motivo) motivo.textContent = "";
     if (canDo) canDo.textContent = "";
     if (btn) {
-      btn.disabled = true;
-      btn.textContent = "Sem plano para hoje";
+      btn.disabled = false;
+      btn.textContent = "Tentar de novo";
     }
     return false;
   }
@@ -3787,6 +3792,8 @@ function irParaConversaDoPlano(payload) {
  * entao navega (o plano e SEMPRE rastreado pelo servidor). */
 async function iniciarSessaoDoPlano() {
   var btn = $("home-recomendado-link");
+  if (ctaEmAndamento) return;
+  ctaEmAndamento = true;
   if (btn) btn.disabled = true;
   mostrarErro("home-plano-erro", "");
   try {
@@ -3815,12 +3822,15 @@ async function iniciarSessaoDoPlano() {
       "home-plano-erro",
       "Não foi possível iniciar a sessão de hoje: " + (e && e.message ? e.message : "")
     );
+    /* O botao volta a funcionar: a falha NUNCA trava o CTA. */
     if (btn) {
       btn.disabled = false;
       btn.textContent = sessaoAbertaDaHome
         ? "Continuar a sessão de hoje"
         : "Começar a sessão de hoje";
     }
+  } finally {
+    ctaEmAndamento = false;
   }
 }
 

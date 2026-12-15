@@ -375,6 +375,10 @@ def _qa(navegador, base, app):
              f"href={completo}")
     registra(pagina.locator("#home-plano-retry-btn").is_hidden(),
              "sem plano nao mostra erro nem retry")
+    # O CTA nao fica TRAVADO no estado "sem plano" (o retry reabilita).
+    registra(not pagina.locator("#home-recomendado-link").is_disabled(),
+             "sem plano nao trava o CTA",
+             f"rotulo={pagina.locator('#home-recomendado-link').inner_text()!r}")
 
     # ---------------------------------------------------------------- (6)
     titulo("(6) CLIQUE — o CTA cria a sessao (plan/start REAL) e navega p/ /conversa")
@@ -409,6 +413,44 @@ def _qa(navegador, base, app):
     )
     registra(bool(pendente) and "unit_id" in pendente,
              "o storage leva a unidade pendente", f"storage={pendente!r}")
+
+    # O CTA nao duplica a sessao: um clique duplo (reentrada) NAO cria
+    # uma segunda sessao de plano. O teste usa um aluno NOVO (sem sessao
+    # de plano ativa) para que o CTA precise mesmo chamar o plan/start.
+    contexto2 = navegador.new_context(
+        viewport={"width": 390, "height": 844},
+        device_scale_factor=2,
+        is_mobile=True,
+        has_touch=True,
+    )
+    cookie2 = _registrar(base, "ana.qa2@example.com")
+    contexto2.add_cookies([
+        {"name": c.split("=")[0], "value": c.split("=", 1)[1], "url": base}
+        for c in [cookie2] if "=" in c
+    ])
+    pagina2 = contexto2.new_page()
+    pagina2.route("**/api/learning/plan/**", _interceptor(estado))
+    zera()
+    pagina2.goto(f"{base}/", wait_until="networkidle")
+    pagina2.wait_for_selector("#home-recomendado-link:not([disabled])", timeout=15000)
+    pagina2.evaluate(
+        "() => { const b = document.getElementById('home-recomendado-link');"
+        " b.click(); b.click(); }"
+    )
+    pagina2.wait_for_url("**/conversa**", timeout=20000)
+    starts = conta("/api/learning/plan/start")
+    registra(len(starts) == 1,
+             "clique duplo nao dispara um segundo plan/start (trava de reentrada)",
+             f"requests={len(starts)}")
+    with db.get_connection() as conn:
+        linhas = conn.execute(
+            "SELECT COUNT(*) AS n FROM learning_sessions"
+            " WHERE plan_id IS NOT NULL AND user_id = (SELECT id FROM users"
+            " WHERE email = 'ana.qa2@example.com')"
+        ).fetchone()
+    registra(int(linhas["n"]) == 1, "o aluno novo tem 1 sessao de plano (sem duplicata)",
+             f"sessoes_plano={int(linhas['n'])}")
+    contexto2.close()
 
     # ---------------------------------------------------------------- (6c)
     titulo("(6c) RETOMADA — sessao ATIVA: o CTA NAO chama plan/start (0 requests)")

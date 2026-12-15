@@ -802,3 +802,18 @@ console.log("NODE_HOME_ROTULO_OK");
     )
     assert run.returncode == 0, run.stderr + run.stdout
     assert "NODE_HOME_ROTULO_OK" in run.stdout
+
+
+def test_home_cta_o_botao_nunca_fica_travado():
+    """O CTA nao trava: um segundo clique nao duplica start e a falha
+    reabilita o botao."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    # A trava de reentrada (um start por vez).
+    assert "var ctaEmAndamento = false;" in js
+    assert "if (ctaEmAndamento) return;" in js
+    # A falha REABILITA o botao (o `finally` libera a trava).
+    assert "finally {" in js
+    assert "ctaEmAndamento = false;" in js
+    # O estado "sem plano" NAO desabilita o botao para sempre.
+    assert 'btn.textContent = "Sem plano para hoje"' not in js
+    assert 'btn.textContent = "Tentar de novo"' in js
