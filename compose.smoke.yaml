@@ -4,20 +4,28 @@
 # SEGUNDO arquivo (`-f compose.yaml -f compose.smoke.yaml`) com um projeto
 # Compose DESCARTÁVEL (`-p smoke-estudo-<ts>`).
 #
-# Por que as tags `!override` são obrigatórias:
-#   o Compose CONCATENA listas entre o arquivo base e o override. Sem
-#   `!override`, `volumes`/`ports`/`networks` do `compose.yaml` PERMANECEM
-#   no config resolvido e o preflight recusa sempre:
+# Por que as tags `!override` são necessárias:
+#   o Compose CONCATENA LISTAS entre o arquivo base e o override. Sem
+#   `!override`, `volumes`/`ports` do `compose.yaml` PERMANECEM no config
+#   resolvido e o preflight recusa sempre:
 #     - `ports` sem `!override`   -> 2 publicações (3100 + a do smoke)
 #     - `volumes` sem `!override` -> `modelos_voz` continua montado (o smoke
 #                                   é de TEXTO: NENHUM mount de voz)
-#     - `networks` sem `!override` -> o serviço continua na rede bridge
-#                                   NAO-interna do `compose.yaml` (egress)
-# As três tags são do NÍVEL DO SERVIÇO (`services.<svc>.ports/volumes/networks`).
+#
+#   **`networks` NÃO precisa de `!override`** (medido, D12): o
+#   `networks` de serviço é um MAPA (`{smoke: null}`), e o Compose mescla
+#   mapas por CHAVE — a mesma chave `smoke` e sobrescrita, nao
+#   concatenada. Sem a tag, o config resolvido continua
+#   `networks.smoke.internal = true` e `app`/`llm` continuam na rede
+#   interna. A tag ficava REDUNDANTE e o comentario a declarava
+#   obrigatoria — o que e uma instrucao falsa. Ela foi REMOVIDA; a
+#   garantia da rede nao depende dela (e verificada pela AUSENCIA
+#   EFETIVA no config resolvido, pelo preflight).
+#
 # `!reset` (usado em `build:`) limpa a chave herdada em vez de mesclar.
 # O `!override` no nível TOP-LEVEL do arquivo é INÓCUO para volumes (o
-# Compose concatena o mapa top-level): a garantia dos volumes vem da
-# AUSÊNCIA EFETIVA no config resolvido, verificada pelo preflight.
+# Compose concatena o mapa top-level): a garantia dos volumes vem do
+# `!override` do NÍVEL DO SERVIÇO + ausência efetiva no config resolvido.
 #
 # Variáveis (todas obrigatórias; o preflight valida antes de qualquer `up`):
 #   SMOKE_TS        timestamp do smoke (ex.: 20261215T193000)
@@ -35,7 +43,10 @@ services:
     image: "${SMOKE_APP_IMAGE:-ingles-ia-local-app:latest}"
     pull_policy: never
     ports: !override ["127.0.0.1:${SMOKE_PORT:-3199}:3100"]
-    networks: !override {smoke: null}
+    # `networks` e um MAPA: o Compose mescla por chave, entao
+    # `{smoke: null}` sobrescreve a rede herdada do `compose.yaml`
+    # (que nao e internal) — sem `!override` (medido, D12).
+    networks: {smoke: null}
     volumes: !override ["dados_db_smoke:/data/db"]
     environment:
       # Banco NOVO, descartável: NUNCA o `app.db` do projeto padrão.
@@ -55,7 +66,10 @@ services:
 
   llm:
     pull_policy: never
-    networks: !override {smoke: null}
+    # `networks` e um MAPA: o Compose mescla por chave, entao
+    # `{smoke: null}` sobrescreve a rede herdada do `compose.yaml`
+    # (que nao e internal) — sem `!override` (medido, D12).
+    networks: {smoke: null}
 
   # Perfil `llama` DESATIVADO no smoke: o perfil ativo e SO `ollama`.
   # O nome do perfil passa a `smoke-perfil-inativo` (um perfil que o

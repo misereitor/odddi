@@ -46,14 +46,23 @@ RAW=0                               # devolve o exit REAL do preflight
 FAKE_AVAIL=""                        # usado SO para provar a recusa do gate
 
 # Os artefatos de que o smoke depende. O gate de "arvore versionada
-# limpa" (D3) e verificado CONTRA O CONTEUDO COMMITADO (HEAD), e nao
+# limpa" (D3/D10) e verificado CONTRA O CONTEUDO COMMITADO (HEAD), e nao
 # contra a arvore de trabalho: o override e o script ainda podem estar
 # novos (nao commitados) enquanto o executor prepara a rodada.
 #
-# `compose.yaml` ENTRA no conjunto: ele participa do config resolvido
-# (servicos, volumes, rede, imagem do `llm`) e — por ser versionado desde
-# sempre — nao sofre do problema do "arquivo novo ainda nao commitado".
-SMOKE_FILES="compose.smoke.yaml scripts/smoke_e2e.sh compose.yaml"
+# O gate cobre TUDO que a IMAGEM carrega (o `Dockerfile` faz
+# `COPY app`, `COPY tests`, `COPY scripts`, `COPY docs`, `COPY
+# requirements.txt`, `COPY .env.example compose.yaml`), porque o smoke
+# roda a IMAGEM ja construida: se o codigo em disco divergir do que esta
+# commitado, o `up` rodaria um codigo que nao e o do HEAD — e o registro
+# de build (o vinculo commit -> image ID) nao valeria mais.
+#
+# `docs/` entra tambem (a imagem o carrega), ainda que o smoke nao o use:
+# a regra e "o que a imagem carrega". `tests/` idem.
+SMOKE_FILES="compose.smoke.yaml scripts/smoke_e2e.sh compose.yaml requirements.txt .env.example"
+# Os DIRETORIOS que a imagem carrega: a checagem e por diretorio
+# (`git diff --quiet HEAD -- <dir>`), e nao por arquivo.
+SMOKE_DIRS="app tests scripts docs"
 
 # A lista canonica das contra-variantes (mutacoes que o gate tem de
 # RECUSAR) + a lista das variantes POSITIVAS (que o gate tem de ACEITAR).
@@ -732,7 +741,7 @@ sanitize_config() {
 # preflight tem de recusar tambem (o smoke rodaria codigo nao versionado).
 # O motivo e de UMA LINHA (o diff sai no stdout, fora do motivo).
 tree_clean() {
-    local sujos="" f
+    local sujos="" f d
     for f in $SMOKE_FILES; do
         if [ ! -f "$f" ]; then
             echo "arquivo ausente: $f"
@@ -746,9 +755,22 @@ tree_clean() {
             sujos="$sujos $f"
         fi
     done
+    # os DIRETORIOS que a imagem carrega: um arquivo alterado dentro
+    # deles (ex.: `app/learning.py`) faria o `up` rodar um codigo que nao
+    # e o do HEAD — e o registro de build (commit -> image ID) deixaria
+    # de valer.
+    for d in $SMOKE_DIRS; do
+        if [ ! -d "$d" ]; then
+            echo "diretorio ausente: $d"
+            return 1
+        fi
+        if ! git diff --quiet HEAD -- "$d" 2>/dev/null; then
+            sujos="$sujos $d/"
+        fi
+    done
     if [ -n "$sujos" ]; then
         echo "$sujos" | tr -s ' ' | sed 's/^ //'
-        git diff --stat HEAD -- $SMOKE_FILES
+        git diff --stat HEAD -- $SMOKE_FILES $SMOKE_DIRS
         return 1
     fi
     return 0
@@ -835,10 +857,10 @@ run_preflight() {
     head_sha="$(git rev-parse HEAD)"
     code_sha="$(git log -1 --format=%H -- $SMOKE_FILES 2>/dev/null)"
     [ -n "$code_sha" ] || code_sha="$head_sha"
-    dirty="$(git diff --stat HEAD -- $SMOKE_FILES)"
+    dirty="$(git diff --stat HEAD -- $SMOKE_FILES $SMOKE_DIRS)"
     echo "git rev-parse HEAD = $head_sha"
     echo "commit do CODIGO do smoke (compose.smoke.yaml + scripts/smoke_e2e.sh) = $code_sha"
-    echo "git diff --stat HEAD -- $SMOKE_FILES = '${dirty:-<vazio: checkout limpo>}'"
+    echo "git diff --stat HEAD -- <o que a imagem carrega> = '${dirty:-<vazio: checkout limpo>}'"
     echo "app: Created/Id/Size = $(cat "$TMPV/app.inspect")"
 
     # --- 4.8 manifest + blobs do modelo no SOURCE EFETIVO do mount ----------
@@ -1000,15 +1022,17 @@ check_consistency() {
         # casar, e varre TODAS as ocorrencias do arquivo (nao so o
         # headline).
         #
-        # Um hash VELHO e aceito quando ele esta DECLARADO SUPERSEDED:
-        #  - na MESMA linha da ocorrencia, ou
-        #  - na janela de 600 caracteres DEPOIS da ocorrencia, ou
-        #  - em QUALQUER linha do arquivo que contenha o hash e o token
-        #    SUPERSEDED (o "REGISTRO DE HASHES SUPERSEDED" da rodada).
-        # Isso permite que a nota/evidencia sejam **APPEND** (o briefing
-        # manda APPEND) sem que o checker tenha de reescrever o bloco ja
-        # publicado: o bloco novo declara os hashes antigos como
-        # supersedidos.
+        # REGRAS DE ACEITACAO (as tres, implementadas):
+        #  (1) o hash e o AUTORITATIVO (a ultima declaracao) => OK;
+        #  (2) o hash e VELHO e a propria ocorrencia esta marcada
+        #      SUPERSEDED => OK, **DESDE QUE** o hash exista de fato no
+        #      historico do repo (`git cat-file -e <hash>^{commit}`);
+        #  (3) o hash e VELHO, a ocorrencia esta marcada SUPERSEDED e o
+        #      hash existe no historico => OK (o "REGISTRO DE HASHES
+        #      SUPERSEDED" da rodada, que marca hashes antigos em outra
+        #      linha do arquivo).
+        # Um hash **inventado** (que nao existe no repo) NUNCA e aceito,
+        # mesmo marcado SUPERSEDED — e o que fecha o D9.
         local normalizado="$TMPV/normalized.$(basename "$f")"
         tr '\n' ' ' < "$f" > "$normalizado"
         local achados
@@ -1023,13 +1047,14 @@ padrao = re.compile(
 )
 for m in padrao.finditer(texto):
     inicio = m.start()
-    # a JANELA do marcador: o texto da propria ocorrencia + o que vem
-    # DEPOIS do `)` que fecha o motivo (o marcador SUPERSEDED vem
-    # logo depois). A janela NAO pode atravessar o motivo seguinte.
+    # a JANELA do marcador: a propria ocorrencia + o que vem DEPOIS do
+    # `)` que fecha o motivo (o marcador SUPERSEDED vem logo depois).
+    # A janela NAO pode atravessar o motivo seguinte E tem um TETO de
+    # caracteres (sem teto, um SUPERSEDED distante marcaria o hash).
     fim = texto.find("SKIPPED", m.end())
     if fim == -1:
         fim = min(len(texto), inicio + 400)
-    janela = texto[inicio:fim]
+    janela = texto[inicio:min(fim, inicio + 200)]
     superseded = "SUPERSEDED" in janela
     linha = texto.count("\n", 0, inicio) + 1
     print("%s\t%s\t%s\t%s" % (arquivo, m.group(1), "1" if superseded else "0", linha))
@@ -1044,9 +1069,18 @@ PYEOF
             n=$(grep -c "^$arq	$h	" <<< "$achados")
             if [ "$h" = "$autoritativo" ]; then
                 echo "[check] OK: hash $h em $n motivo(s) de SKIPPED (== autoritativo), linha(s) $linha"
+            elif ! git cat-file -e "$h^{commit}" 2>/dev/null; then
+                # D9: um hash que NAO existe no historico e um hash FALSO,
+                # mesmo marcado SUPERSEDED.
+                echo "[check] FALHA: hash $h (linha $linha de $f) NAO e um commit do repo — hash falso, mesmo marcado SUPERSEDED"
+                rc=1
             elif [ "$sup" = "1" ]; then
-                # a propria ocorrencia esta marcada SUPERSEDED
-                echo "[check] OK: hash $h declarado SUPERSEDED na propria ocorrencia, linha $linha"
+                # a propria ocorrencia esta marcada SUPERSEDED e o hash
+                # existe de fato no historico
+                echo "[check] OK: hash $h declarado SUPERSEDED na propria ocorrencia e existe no historico, linha $linha"
+            elif grep -qE "$h.*SUPERSEDED|SUPERSEDED.*$h" "$f"; then
+                # o "REGISTRO DE HASHES SUPERSEDED" (o hash existe no repo)
+                echo "[check] OK: hash $h declarado SUPERSEDED no registro de hashes e existe no historico, linha $linha"
             else
                 echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo) e nao esta marcado SUPERSEDED na propria ocorrencia, linha $linha de $f"
                 rc=1
@@ -1068,8 +1102,12 @@ PYEOF
             bloco="$(sed -n "${linha_decl},$((linha_decl + 4))p" "$f")"
             if [ "$hash_decl" = "$autoritativo" ]; then
                 echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl (== autoritativo), linha $linha_decl"
+            elif ! git cat-file -e "$hash_decl^{commit}" 2>/dev/null; then
+                # D9: declaracao com hash que NAO existe no historico
+                echo "[check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl (linha $linha_decl de $f) NAO e um commit do repo — hash falso"
+                rc=1
             elif echo "$bloco" | grep -q "SUPERSEDED"; then
-                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl esta marcada SUPERSEDED (rodada anterior), linha $linha_decl"
+                echo "[check] OK: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl esta marcada SUPERSEDED (rodada anterior) e existe no historico, linha $linha_decl"
             else
                 echo "[check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = $hash_decl divergente do autoritativo ($autoritativo) e nao esta marcada SUPERSEDED (linha $linha_decl de $f)"
                 rc=1
@@ -1345,13 +1383,48 @@ url = "http://llm:11434/api/chat"
 # nivel A1 em modo `aprender` com o objetivo `viagem`.
 try:
     from app.tutor import build_system_prompt
+    import app.curriculum as curriculum_mod
+    # O prompt tem de ser BYTE-A-BYTE o mesmo que o `POST /api/chat` monta
+    # (D11): a app passa `nivel` (do aluno), `unit` (a unidade da
+    # licao) e `due_words` (o SRS vencido). Sem `unit`/`due_words` o
+    # prompt sai MENOR (o conteudo curado da unidade nao entra) e o TTFT
+    # medido nao e homologo ao do chat real.
+    #
+    # O smoke roda com um aluno recem-criado (A1, sem SRS vencido ainda):
+    #   - `unit`: a primeira unidade do nivel A1 (`A1-U1`) — a mesma que
+    #     o app monta quando `lesson_unit_id` vem no payload;
+    #   - `due_words`: as palavras do SRS **realmente** vencidas do
+    #     aluno — se nao houver nenhuma, a lista e vazia (e o prompt
+    #     NAO tem a linha "SRS review words due today", como no chat
+    #     real de um aluno sem SRS vencido).
+    unit = None
+    try:
+        unit = curriculum_mod.get_unit("A1-U1")
+    except Exception:
+        unit = None
+    # o nivel e o do ALUNO do smoke: A1 (recem-criado, sem placement).
+    nivel = "A1"
+    # o SRS vencido do aluno do smoke e VAZIO no momento da medicao (o
+    # `plan/start` e o `attempts/v2` acontece DEPOIS da telemetria); a
+    # lista e lida do proprio DB quando houver, para nao inventar.
+    due_words = []
+    try:
+        import os
+        from app import db as db_mod
+        db_mod.init_db()
+        linhas = db_mod.get_due_vocab(1, limit=10)
+        due_words = [r["en"] for r in linhas if r["en"]]
+    except Exception:
+        due_words = []
     sistema = build_system_prompt(
-        "A1", None, [], topic="travel", mode=None, scenario=None,
+        nivel, unit, due_words, topic="travel", mode=None, scenario=None,
         tutor_style="acolhedora", pt_support=True, opening=False,
         conversation_mode="aprender", force_pt=False, goal="viagem",
         meta_dia_min=15, family=None, step_id=None,
     )
-    origem_prompt = "app.tutor.build_system_prompt (o mesmo da app)"
+    origem_prompt = ("app.tutor.build_system_prompt com nivel=%s unit=%s due_words=%d "
+                     "(os MESMOS campos do POST /api/chat)"
+                     % (nivel, (unit or {}).get("id"), len(due_words)))
 except Exception as exc:
     # fallback: se o codigo da app nao estiver no container, o erro e
     # explicito — a medicao nao pode usar um prompt arbitrario sem dizer
