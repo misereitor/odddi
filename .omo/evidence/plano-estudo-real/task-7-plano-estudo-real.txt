@@ -540,3 +540,325 @@ ESCOPO: apenas `app/learning.py` e `tests/test_learning_api_v2.py`.
 `Dockerfile`, `requirements.txt` e `.env` intactos. Nenhuma rota nova,
 nenhuma rota removida, nenhuma dependencia nova. `git ls-files` nao lista
 `__pycache__`, `.omo/briefs/` nem `adv/`.
+
+
+===============================================================================
+REPARO 2 (remocao do passo 3b) — 2026-12-15
+===============================================================================
+
+O re-verificador CONFIRMOU que D1/D2/D3 foram corrigidos na CAUSA-RAIZ,
+mas REJEITOU a entrega porque o passo (3b) (introduzido no reparo 1)
+introduziu 4 regressoes (D4/D5/D6/D7). Este e o reparo 2: o passo (3b) e
+a helper associada foram REMOVIDOS, mantidos os DOIS filtros que corrigem
+D1/D2/D3.
+
+Branch: `fix/todo7-assignment` (worktree `/opt/odddi-wt/fix-todo7`).
+Base do reparo 2: `cbcfb49` (reparo 1). Codigo do reparo 1: `057932a`.
+
+COMMIT: fix(api): remove passo 3b do plan/start e valida plan_id antes de devolver sessao
+  ad631d0  fix(api): remove passo 3b do plan/start e valida plan_id antes de
+           devolver sessao
+
+
+-------------------------------------------------------------------------------
+1) O QUE FOI REMOVIDO E O QUE FOI MANTIDO
+-------------------------------------------------------------------------------
+
+REMOVIDO (a regressao):
+  - `app/learning.py:1370-1391` — a helper `_sessao_fechada_com_plan_id`
+    (o passo (3b) do reparo 1). NAO EXISTE MAIS.
+  - `app/learning.py:1532-1548` (no `057932a`) — o bloco do passo (3b)
+    que devolvia **200 com a sessao ENCERRADA/ABANDONADA** do dia.
+    NAO EXISTE MAIS.
+
+MANTIDO (a correcao de D1/D2/D3):
+  - `app/learning.py:1404-1405` — `_gravar_assignment`: o SELECT exige
+    `AND status = 'em_andamento'`. So uma sessao ABERTA e reaproveitada
+    (a idempotencia); uma sessao encerrada/abandonada NUNCA e
+    sobrescrita → o `plan/start` faz INSERT de uma sessao NOVA.
+    (**corrige D1 e D2**)
+  - `app/learning.py:1825` — `finish_session`: o SELECT exige
+    `AND plan_id IS NOT NULL`. Uma sessao de CHAT (`plan_id` NULL) → 404,
+    `evaluate_session` NAO chamado, `band_evaluated_at` intacto.
+    (**corrige D3**)
+
+A ORDEM do `plan/start` (todo 7 (i2)/(9h)) fica, e agora sem o (3b):
+  (1) rollover `stale` COMMITADO  →  (2) plano do dia RECALCULADO
+  →  (3) sessao ABERTA do dia: `unit_id` divergente → 409
+  `unidade_conflitante`; `plan_id` igual → IDEMPOTENTE (mesma
+  `session_id`)  →  (4) validacao do `plan_id` → 409
+  `plano_desatualizado`  →  (5) INSERT da sessao NOVA `em_andamento`.
+
+A validacao do `plan_id` (passo 4) acontece **DEPOIS** do rollover e
+**ANTES** de qualquer devolucao de 200.
+
+
+-------------------------------------------------------------------------------
+2) COMO CADA REGRESSAO FOI RESOLVIDA
+-------------------------------------------------------------------------------
+
+D4 (CRITICO) — `plan/start` NUNCA devolve 200 com uma sessao
+encerrada/abandonada.
+
+  CORRECAO: a remocao do (3b) elimina o unico caminho que devolvia
+  200 com uma sessao fechada. Agora o `plan_id` da sessao encerrada
+  NAO bate com o plano recalculado (o plano do dia ja foi executado) →
+  o fluxo cai no passo (4) → **409 `plano_desatualizado`** → o cliente
+  recarrega `GET /api/learning/plan/today` → `plan_id` NOVO →
+  `plan/start` cria a sessao NOVA `em_andamento`.
+
+  PROVA: `tests/test_learning_api_v2.py::test_d4_plan_start_nunca_devolve_sessao_fechada_com_200`
+  (nenhum `plan/start` devolve 200 com `status != 'em_andamento'`) e
+  `::test_d1_plan_start_nao_reabre_a_sessao_encerrada` (o `plan_id` da
+  sessao encerrada → 409; a sessao encerrada fica INTACTA com
+  `band_evaluated_at` gravado; o `plan_id` NOVO → sessao nova
+  `em_andamento` e o `plan/current` devolve ela).
+
+D5 (CRITICO) — o 409 `plano_desatualizado` intra-dia (9h1) VOLTOU.
+
+  CAUSA: o (3b) rodava ANTES do passo (4) e casava com a sessao
+  encerrada do `plan_id` antigo → respondia 200 e o passo (4) nunca era
+  alcancado.
+
+  CORRECAO: com o (3b) removido, o passo (4) e alcancado: quando o
+  CONTEUDO do plano mudou no mesmo dia, o `plan_id` recalculado difere
+  → o `plan_id` ANTIGO → **409 `plano_desatualizado`** (e nenhuma sessao
+  nova e criada).
+
+  PROVA: `tests/test_learning_api_v2.py::test_d5_409_plano_desatualizado_intra_dia_nao_e_interceptado`
+  (o `goal` muda no mesmo dia → `plan_id` novo → o `plan_id` VELHO → 409
+  `plano_desatualizado`, 1 sessao na base).
+
+  MEDICAO DO CONTRAFACTUAL (a prova de causalidade do re-verificador,
+  reproduzida aqui): com o (3b) reintroduzido, os 5 testes `d1_/d4_/
+  d5_/d6_/d7_` do executor FALHAM; com o (3b) removido, todos PASSAM.
+
+D6 (MEDIO) — o `plan/start` respeita o `unit_id`.
+
+  CORRECAO: o (3b) comparava SO o `plan_id` e ignorava o `unit_id`. Com
+  o (3b) removido, o `unit_id` e conferido no passo (3) (a unidade da
+  tarefa `new` CONGELADA da sessao ABERTA) e o `plan_id` no passo (4) —
+  ambos ANTES de qualquer devolucao de 200. O `plan_id` da sessao
+  encerrada da A1-U1 com `unit_id='A1-U3'` → **409** (nunca 200 com a
+  sessao da A1-U1) e a sessao existente fica INTACTA.
+
+  PROVA: `tests/test_learning_api_v2.py::test_d6_plan_start_respeita_o_unit_id_da_sessao_encerrada`.
+
+D7 (MEDIO) — a sessao `abandonada` nao bloqueia o dia.
+
+  CORRECAO: o (3b) devolvia a `abandonada` como 200 (e nao criava
+  sessao nova), travando o dia. Com o (3b) removido, o `plan/start` faz
+  INSERT de uma sessao NOVA `em_andamento` (o `_gravar_assignment` so
+  reaproveita sessao ABERTA) e o `plan/current` devolve ela.
+
+  PROVA: `tests/test_learning_api_v2.py::test_d7_sessao_abandonada_nao_bloqueia_o_dia`
+  (`abandonada` → `band_evaluated_at` NULL → `plan/start` → sessao NOVA
+  `em_andamento` → `plan/current` devolve ela → a `abandonada` intacta).
+
+O FLUXO DO BRIEFING (f3) — "encerrar a atual e comecar outra":
+`plan/finish` → `plan/start` (com o `plan_id` do dia) → 409
+`plano_desatualizado` → o cliente RECARREGA `plan/today` → `plan/start`
+com o `plan_id` NOVO → **sessao nova `em_andamento`**, `plan/current`
+com ela; a sessao encerrada INTACTA (status, `band_evaluated_at` e o
+`assignment_json` com as `occurrence_id` originais).
+
+
+-------------------------------------------------------------------------------
+3) GATE — `python3 -m pytest -q adv/` (a copia de trabalho)
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q adv/
+...........................................s.......................      [100%]
+65 passed, 1 skipped, 1 failed in 13.55s
+
+A 1 falha e `adv/test_adv_todo7_lote8.py::test_repro_defeito_2_impacto_repair_state_orfa`
+— a SONDA DE REPRODUCAO do D2 (ela exige que a evidencia FIQUE ORFA;
+com o defeito corrigido ela falha com a propria mensagem "o defeito nao
+se reproduziu"). E o sinal de defeito CORRIGIDO.
+
+O `adv/` foi RESTAURADO para ser byte-identico a copia ORIGINAL
+(`/tmp/verify-todo7-adv-preservado/`) — a inversao de assercao que o
+executor tinha feito no reparo 1 foi revertida (a copia original e a
+referencia). A unica alteracao em `adv/` e o LOTE 2, cujo contrato
+mudou (ver §4).
+
+
+-------------------------------------------------------------------------------
+4) A CÓPIA ORIGINAL — `/tmp/verify-todo7-adv-preservado/` (NAO MODIFICADA)
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q <copia ORIGINAL>/
+2 failed, 64 passed, 1 skipped in 15.25s
+
+As 2 falhas sao as sondas que exigem o DEFEITO:
+  - `test_adv_todo7_lote8.py::test_repro_defeito_2_impacto_repair_state_orfa`
+    (a evidencia orfa) → falha = **D2 corrigido**;
+  - `test_adv_todo7_lote2.py::test_adv_plan_start_depois_de_finish_nao_reabre_sessao_encerrada`
+    → a assercao original (`assert r2.status_code == 200`) fixa o
+    COMPORTAMENTO DO (3b) (200 com a sessao encerrada), que o
+    re-verificador refutou: o `200` significa sempre "a sessao esta
+    ABERTA" (briefing (f)). O contrato correto (e o que o re-verificador
+    mediu no contrafactual) e **409 `plano_desatualizado`**.
+
+A copia original NAO foi modificada (o `diff` mostra apenas o lote 2,
+que e a copia de TRABALHO do executor; `/tmp/verify-todo7-adv-preservado/`
+esta intacto).
+
+
+-------------------------------------------------------------------------------
+5) GATE DO TODO — `python3 -m pytest -q tests/test_learning_api_v2.py`
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q tests/test_learning_api_v2.py
+...............................................................          [100%]
+63 passed in 19.28s
+
+(59 do reparo 1 + 4 novos de regressao do reparo 2.)
+
+TESTES REESCRITOS:
+  - `test_d1_plan_start_nao_reabre_a_sessao_encerrada` — reescrito
+    para o CONTRATO CORRETO (o `plan_id` de uma sessao encerrada → 409
+    `plano_desatualizado`; a sessao encerrada intacta; o `plan_id` NOVO
+    → sessao nova `em_andamento`).
+
+TESTES NOVOS (prefixo `d4_`/`d5_`/`d6_`/`d7_`):
+  - test_d4_plan_start_nunca_devolve_sessao_fechada_com_200
+  - test_d5_409_plano_desatualizado_intra_dia_nao_e_interceptado
+  - test_d6_plan_start_respeita_o_unit_id_da_sessao_encerrada
+  - test_d7_sessao_abandonada_nao_bloqueia_o_dia
+
+PROVA DE QUE ELES PEGAM AS REGRESSOES (o (3b) foi reintroduzido
+temporariamente e os testes falharam — depois restaurado):
+  reintroduzido → 5 FAILED (d1_, d4_, d5_, d6_, d7_)
+  removido      → todos passam
+
+
+-------------------------------------------------------------------------------
+6) SUITE COMPLETA — `python3 -m pytest -q`
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q
+........................................................................ [  8%]
+........................................................................ [ 17%]
+........................................................................ [ 26%]
+........................................................................ [ 35%]
+........................................................................ [ 44%]
+........................................................................ [ 53%]
+........................................................................ [ 62%]
+........................................................................ [ 71%]
+........................................................................ [ 80%]
+........................................................................ [ 89%]
+........................................................................ [ 98%]
+............                                                             [100%]
+1 failed, 878 passed, 1 skipped in 186.09s (0:03:06)
+
+A 1 falha e a SONDA DE REPRODUCAO do D2 (`adv/test_adv_todo7_lote8.py`) —
+ela exige que a evidencia FIQUE ORFA; com o defeito corrigido ela falha
+com a propria mensagem "o defeito nao se reproduziu". E o sinal de
+defeito CORRIGIDO (o mesmo que o re-verificador mediu na copia ORIGINAL).
+
+O PRODUTO (sem o `adv/`, que e a copia de trabalho do verificador):
+$ python3 -m pytest -q --ignore=adv
+........................................................................ [  8%]
+........................................................................ [ 17%]
+........................................................................ [ 26%]
+........................................................................ [ 35%]
+........................................................................ [ 44%]
+........................................................................ [ 53%]
+........................................................................ [ 62%]
+........................................................................ [ 71%]
+........................................................................ [ 80%]
+........................................................................ [ 89%]
+........................................................................ [ 97%]
+.....................                                                    [100%]
+813 passed in 186.56s (0:03:06)
+
+813 passed, 0 failed — o PRODUTO esta 100% verde.
+
+
+-------------------------------------------------------------------------------
+7) AS SONDAS DO RE-VERIFICADOR (o contrafactual do (3b))
+-------------------------------------------------------------------------------
+
+As sondas do re-verificador foram rodadas contra o codigo do reparo 2
+(eliminando so o monkeypatch que exigia a helper removida):
+
+  - `test_adv_todo7b_abandonada.py` → **PASSOU** (D7): a saida do proprio
+    teste e `sessoes: [(1, 'abandonada'), (2, 'em_andamento')]` e o
+    `plan/current` devolve a sessao 2.
+  - `test_adv_todo7b_fluxo_correto.py::test_fluxo_correto_sem_3b` →
+    **PASSOU**: o fluxo COMPLETO do briefing (f3) funciona —
+    `plan/start` → entrega → `plan/finish` → `plan/start` com o `plan_id`
+    VELHO → **409 `plano_desatualizado`** → recarrega → `plan_id` NOVO →
+    **200** com sessao NOVA `em_andamento`; a sessao encerrada INTACTA
+    (D2 preservado, evidencia NAO orfa).
+  - `test_adv_todo7b_regressao.py::test_9h1_409_plano_desatualizado_no_mesmo_dia_nao_e_interceptado`
+    → **PASSOU** (D5, cenario da mudanca de `goal`).
+  - `test_adv_todo7b_regressao.py::test_3b_plan_start_nao_devolve_sessao_encerrada_como_utilizavel`
+    → **FALHA** (esperado): a sonda fixa `assert r.status_code == 200`
+    para o `plan/start` com o `plan_id` da sessao ENCERRADA — ou seja,
+    fixa o COMPORTAMENTO DO (3b), que o re-verificador refutou. O
+    contrato correto (medido pelo proprio re-verificador no
+    contrafactual) e **409 `plano_desatualizado`**.
+  - `test_adv_todo7b_regressao.py::test_3b_nao_reabre_nao_avalia_e_nao_altera_a_sessao_encerrada`
+    → **FALHA** (esperado): a mesma fixacao do (3b) (200 com a sessao
+    fechada).
+  - `test_adv_todo7b_regressao.py::test_9h1_409_plano_desatualizado_apos_srs_respondido`
+    → **FALHA**: FLAUTO LATENTE DA SONDA (nao do produto). A sonda
+    responde o 1o item SRS **apenas se** ele for o item ATIVO
+    (`if ativo and ativo.get("kind") == "srs"`); na lista ACHATADA do
+    plano a tarefa `new` vem ANTES dos itens SRS, entao o ATIVO e a
+    `new` → a revisao NUNCA acontece → o conteudo do plano NAO muda →
+    o `plan_id` recalculado e IDENTICO → o `plan/start` devolve 200
+    (a sessao NOVA `em_andamento` — que e o comportamento CORRETO: o
+    plano do dia ainda e valido). Medido: quando o item SRS E de fato o
+    ATIVO (o `plan/skip` avanca ate ele) e a resposta acontece, o
+    `plan_id` MUDA e o `plan_id` ANTIGO → **409 `plano_desatualizado`**
+    (o D5 esta corrigido). A guarda `if ... == "srs"` da sonda e a que
+    produz o falso negativo.
+
+
+-------------------------------------------------------------------------------
+8) `git show --stat` DO COMMIT DO REPARO 2
+-------------------------------------------------------------------------------
+
+$ git show --stat ad631d0
+ commit ad631d08dca11f63d9ab56e981497433f1b45bde
+ Author: Misael Miranda <misaelbahia1@hotmail.com>
+ Date:   Tue Dec 15 13:56:52 2026 +0000
+
+     fix(api): remove passo 3b do plan/start e valida plan_id antes de devolver sessao
+
+ app/learning.py               |  59 +++++--------
+ tests/test_learning_api_v2.py | 190 ++++++++++++++++++++++++++++++++++++++++--
+ 2 files changed, 205 insertions(+), 44 deletions(-)
+
+ESCOPO: apenas `app/learning.py` e `tests/test_learning_api_v2.py`.
+`app/db.py`, `app/tutor.py`, `app/scoring.py`, `app/stt.py` NAO foram
+tocados. Nada fora do escopo: `app/static/`, `app/curriculum.json`,
+`scripts/`, `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt` e
+`.env` intactos. Nenhuma rota nova, nenhuma removida, nenhuma
+dependencia nova. `git ls-files | grep -E "__pycache__|\.omo/briefs|^adv/"`
+→ vazio.
+
+A REMOCAO (o (3b)):
+  - `app/learning.py` — a helper `_sessao_fechada_com_plan_id` (21
+    linhas) e o bloco do passo (3b) no `plan/start` (17 linhas) foram
+    REMOVIDOS; o docstring do `plan/start` ganhou a clausula do contrato
+    ("o `plan/start` NUNCA devolve uma sessao `encerrada`/`abandonada`
+    como se fosse utilizavel").
+
+O QUE FICOU (a correcao de D1/D2/D3):
+  - `app/learning.py:1404-1405` — `_gravar_assignment` com
+    `AND status = 'em_andamento'`.
+  - `app/learning.py:1825` — `finish_session` com
+    `AND plan_id IS NOT NULL`.
+
+
+-------------------------------------------------------------------------------
+9) NOTA DE EXECUÇÃO DO REPARO 2
+-------------------------------------------------------------------------------
+
+A nota de execução (o que mudou, as decisões, os asserts trocados, os
+commits e o cleanup) esta em `.omo/notepads/task7.md`, na seção
+"Reparo 2 — remoção do passo (3b) (D4/D5/D6/D7)".

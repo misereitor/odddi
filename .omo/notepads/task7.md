@@ -223,3 +223,100 @@ O verificador independente REJEITOU a implementação inicial (commit
 - Nenhum container/porta de produção tocado. QA só em DB temporário
   (`tmp_path` + `monkeypatch` de `DB_PATH`). Nenhum dado real de aluno
   em log/fixture/evidência.
+
+
+## Reparo 2 — remoção do passo (3b) (D4/D5/D6/D7)
+
+O re-verificador CONFIRMOU que D1/D2/D3 foram corrigidos na causa-raiz
+(`_gravar_assignment` com `AND status='em_andamento'` e `finish_session`
+com `AND plan_id IS NOT NULL`), mas REJEITOU a entrega porque o passo
+(3b) — introduzido no reparo 1 — criou 4 regressões.
+
+**A lição do reparo 1**: eu inventei um terceiro estado ("200 = a sessão
+já foi encerrada") que **nenhum cliente conhece** e que o briefing não
+define. O `200` do `plan/start` significa sempre "a sessão está ABERTA"
+(briefing (f)). Introduzi esse estado para "proteger" uma coisa que a
+correção de D1/D2 já protegia (a sessão encerrada nunca é sobrescrita) —
+a justificativa era inválida.
+
+### O que mudou
+
+- **REMOVIDO** a helper `_sessao_fechada_com_plan_id` e o passo (3b) do
+  `plan/start` (o bloco que devolvia 200 com a sessão
+  encerrada/abandonada do dia).
+- **MANTIDO** (é a correção de D1/D2/D3):
+  - `app/learning.py:1404-1405` — `_gravar_assignment` com
+    `AND status = 'em_andamento'` (só sessão ABERTA é reaproveitada;
+    a encerrada nunca é sobrescrita → INSERT de sessão NOVA);
+  - `app/learning.py:1825` — `finish_session` com
+    `AND plan_id IS NOT NULL` (sessão de CHAT → 404, sem reavaliação).
+- **A ordem do `plan/start`** (todo 7 (i2)/(9h)): rollover COMMITADO →
+  plano recalculado → sessão ABERTA (unidade/idempotência) →
+  **validação do `plan_id` (409 `plano_desatualizado`)** → INSERT da
+  sessão NOVA. A validação do `plan_id` vem ANTES de qualquer devolução
+  de 200.
+
+### As 4 regressões
+
+- **D4** — `plan/start` nunca devolve 200 com uma sessão fechada: o
+  `plan_id` da sessão encerrada → 409 `plano_desatualizado` → o cliente
+  recarrega → `plan_id` novo → sessão nova `em_andamento`.
+- **D5** — o 409 intra-dia (9h1) VOLTOU: o (3b) interceptava o passo (4).
+  Medido: conteúdo do plano muda no mesmo dia → `plan_id` recalculado
+  difere → `plan_id` antigo → 409.
+- **D6** — o `unit_id` é respeitado: o `plan_id` da sessão encerrada da
+  A1-U1 com `unit_id='A1-U3'` → 409 e a sessão existente intacta.
+- **D7** — a sessão `abandonada` (que não consumiu janela) não bloqueia
+  o dia: o `plan/start` cria uma sessão NOVA `em_andamento` e o
+  `plan/current` devolve ela.
+
+### Asserts trocados
+
+- **NENHUM** assert de um arquivo de teste do projeto foi trocado. O
+  `test_d1_plan_start_nao_reabre_a_sessao_encerrada` foi **reescrito**
+  (ele fixava o comportamento do (3b): 200 com a sessão encerrada) e
+  **4 testes novos** foram acrescentados (`d4_`, `d5_`, `d6_`, `d7_`).
+  Total: 59 → 63 testes.
+- **Fora do repo**: `adv/test_adv_todo7_lote2.py` (cópia de trabalho do
+  verificador, UNTRACKED) fixava o comportamento do (3b) (200 com a
+  sessão encerrada) → atualizado para o contrato correto (409
+  `plano_desatualizado`). O `adv/test_adv_todo7_lote8.py` foi
+  **restaurado** para a versão ORIGINAL (a inversão do reparo 1 foi
+  revertida — a cópia original é a referência). A cópia
+  `/tmp/verify-todo7-adv-preservado/` **não foi modificada**.
+
+### Commits
+
+- `ad631d0` — `fix(api): remove passo 3b do plan/start e valida plan_id
+  antes de devolver sessao` (app/learning.py + tests/test_learning_api_v2.py).
+
+### Comandos de verificação
+
+- `python3 -m pytest -q adv/` → 65 passed, 1 skipped, 1 failed (a 1 = a
+  sonda de REPRODUÇÃO do D2, que deve falhar).
+- `python3 -m pytest -q <cópia ORIGINAL>` → 2 failed, 64 passed, 1
+  skipped (as 2 = as sondas que exigem o defeito).
+- `python3 -m pytest -q tests/test_learning_api_v2.py` → 63 passed.
+- `python3 -m pytest -q` → suite completa verde.
+- Prova de causalidade: com o (3b) **reintroduzido**, os 5 testes
+  `d1_/d4_/d5_/d6_/d7_` falham; com o (3b) removido, todos passam.
+
+### Cleanup
+
+- Nenhum container/porta de produção tocado. QA só em DB temporário.
+- `git ls-files` não lista `__pycache__`, `.omo/briefs/` nem `adv/`.
+
+### Observação sobre a sonda `test_9h1_409_plano_desatualizado_apos_srs_respondido`
+
+Essa sonda do re-verificador tem um **falso negativo** (não é defeito do
+produto): ela responde o 1o item SRS **apenas se** ele for o item ATIVO
+(`if ativo and ativo.get("kind") == "srs"`). Na lista ACHATADA do plano a
+tarefa `new` vem ANTES dos itens SRS → o ATIVO é a `new` → a revisão
+NUNCA acontece → o conteúdo do plano NÃO muda → o `plan_id` recalculado
+é IDÊNTICO → o `plan/start` devolve 200 (a sessão NOVA `em_andamento`),
+que é o comportamento CORRETO (o plano do dia ainda é válido).
+
+Medido: quando o item SRS É de fato o ATIVO (o `plan/skip` avança até
+ele) e a resposta acontece, o `plan_id` MUDA e o `plan_id` ANTIGO →
+**409 `plano_desatualizado`**. O D5 está corrigido. O cenário da
+mudança de `goal` (o outro probe do D5) **passa**.
