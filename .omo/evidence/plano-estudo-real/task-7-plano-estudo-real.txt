@@ -1,0 +1,366 @@
+TODO 7 — API de currículo e plano (fontes públicas do plano e dos passos)
+===============================================================================
+Projeto: tutor de inglês local com IA (/opt/odddi)
+Worktree: /opt/odddi-wt/plano-estudo-real-wave2
+Branch:   feature/plano-estudo-real-wave2 (base main @ 3a3c792)
+Data:     2026-12-15
+
+COMMIT: feat(api): currículo, passos e plano de hoje
+  1c2797d  feat(api): currículo, passos e plano de hoje
+  4809c2f  feat(api): currículo, passos e plano de hoje   (reescrito com
+           `git commit --amend` — o primeiro commit tinha `__pycache__`
+           staged por engano; o `git rm -r --cached` removeu-os da
+           ÁRVORE. Nenhum `.pyc` está rastreado no repo.)
+  bee85a0  feat(api): currículo, passos e plano de hoje   (a evidência e a
+           nota de execução)
+  db79ee3  feat(api): currículo, passos e plano de hoje   (a evidência e a
+           nota corrigidas com os números finais das rodadas)
+  5f9147b  feat(api): currículo, passos e plano de hoje   (a evidência e a
+           nota com o hash final e o registro do commit derrubado)
+
+  Um commit intermediário (`5ddfa15`) foi DERRUBADO com `git reset`
+  (ele tinha `__pycache__` e `.omo/briefs/` staged por engano — o
+  `git add -A` pegou material que NÃO é produto do todo). O commit
+  final `db79ee3` contém só os arquivos do escopo.
+
+
+-------------------------------------------------------------------------------
+1) GATE DO TODO — `python3 -m pytest -q tests/test_learning_api_v2.py`
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q tests/test_learning_api_v2.py
+.....................................................                    [100%]
+53 passed in 13.23s
+
+(Nenhum teste foi removido, pulado ou degradado. Nenhum assert de um
+arquivo de teste EXISTENTE foi trocado — a suíte completa passa sem
+qualquer alteração fora de `tests/test_learning_api_v2.py`.)
+
+
+-------------------------------------------------------------------------------
+2) SUÍTE COMPLETA — `python3 -m pytest -q`
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q
+........................................................................ [  8%]
+........................................................................ [ 17%]
+........................................................................ [ 26%]
+........................................................................ [ 35%]
+........................................................................ [ 44%]
+........................................................................ [ 53%]
+........................................................................ [ 62%]
+........................................................................ [ 71%]
+........................................................................ [ 80%]
+........................................................................ [ 89%]
+........................................................................ [ 98%]
+...........                                                              [100%]
+803 passed in 156.06s (0:02:36)
+
+0 failed. (Baseline antes do todo 7: 750 testes verdes; o delta é o
+próprio `tests/test_learning_api_v2.py` — 53 testes.)
+
+
+-------------------------------------------------------------------------------
+3) CENÁRIOS DE QA DO BRIEFING
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q tests/test_learning_api_v2.py -k "placement or units or steps or plan"
+..............................................                           [100%]
+46 passed, 7 deselected in 11.54s
+
+$ python3 -m pytest -q tests/test_learning_api_v2.py -k "unauth or other_user or conflict"
+....                                                                     [100%]
+4 passed, 49 deselected in 1.18s
+
+(Nomes dos testes renomeados para casar com os `-k` do briefing:
+ `test_unauth_todas_as_rotas_novas_401` (sem cookie),
+ `test_plan_start_com_plan_id_other_user_409_plano_desatualizado`
+ (usuário alheio),
+ `test_plan_start_unidade_conflict_409` e
+ `test_plan_start_unidade_conflict_plan_id_de_unidade_409`
+ (conflito de unidade).)
+
+
+-------------------------------------------------------------------------------
+4) PROVA DE CADA CRITÉRIO DE ACEITE DO BRIEFING (0)-(9g)
+-------------------------------------------------------------------------------
+
+(0) `plan/finish` idempotente + `abandonada` sem reavaliar
+    → test_plan_finish_e_idempotente
+    → test_plan_finish_sem_entrega_marca_abandonada_e_nao_reavalia
+    ASSERÇÃO: 2 chamadas → 1 sessão `encerrada` e **1** chamada de
+    `level.evaluate_session` (a 2ª é no-op); a sessão sem item executado
+    fica `abandonada`, `band_evaluated_at` NULL e **0** chamadas de
+    `evaluate_session`.
+
+(1) `GET /api/learning/placement/tasks` → 8 itens `p1`..`p8` sem gabarito
+    → test_placement_tasks_devolve_8_itens_sem_gabarito
+    ASSERÇÃO: `len(corpo) == 8`; `[t["id"] for t in corpo] == [p1..p8]`;
+    o corpo SERIALIZADO não contém `"answer"` nem `"keywords"`; cada
+    item tem `gloss_pt`.
+
+(2) O MESMO endpoint sem cookie → 401
+    → test_placement_tasks_sem_cookie_401
+    → test_unauth_todas_as_rotas_novas_401 (as 8 rotas novas)
+    ASSERÇÃO: `status_code == 401` em todas as 8 rotas novas sem cookie.
+
+(3) `GET /api/learning/units` → 34 itens com status derivado
+    → test_units_devolve_34_unidades_com_status_derivado
+    → test_units_status_muda_para_em_andamento_com_evidencia
+    ASSERÇÃO: 34 unidades; cada `status` ∈ {`nao_iniciada`,
+    `em_andamento`, `dominada`}; com uma evidência `verificada` gravada
+    a unidade passa a `em_andamento` (o status é DERIVADO de
+    `scoring.unit_mastery`, nunca de `learning_sessions.status`).
+
+(4) `GET /api/learning/units/A1-U1/steps` → 4 passos sem gabarito
+    → test_steps_devolve_4_passos_sem_gabarito
+    → test_steps_de_unidade_inexistente_404
+    ASSERÇÃO: `step_id` == `A1-U1-s1`..`A1-U1-s4`; o corpo serializado
+    não contém `answer_key`, `keywords` nem `expected_word`.
+
+(5) `GET /api/learning/plan/today` → 200 com `plan_id` e `reason`
+    → test_plan_today_devolve_plan_id_e_reason
+    → test_plan_today_nao_aceita_date (o `?date=` NÃO EXISTE)
+    ASSERÇÃO: `plan_id` e `plan_date` presentes; todo item tem `reason`
+    não vazio e `kind` ∈ {`srs`,`repeat`,`new`,`sondagem`}; o `?date=` é
+    ignorado (o `plan_date` é o de HOJE).
+
+(6) `POST /api/learning/plan/start` idempotente
+    → test_plan_start_cria_sessao_e_step_de_partida
+    → test_plan_start_e_idempotente
+    ASSERÇÃO: 200 com `session_id` novo e `step_id` de partida; o 2º
+    POST com o MESMO `plan_id` devolve a MESMA `session_id` e
+    `learning_sessions` continua com 1 linha.
+
+(7) `plan_id` de outro usuário → 409 `plano_desatualizado` (NUNCA 404)
+    → test_plan_start_com_plan_id_other_user_409_plano_desatualizado
+    → test_plan_start_com_plan_id_invalido_409_e_nao_cria_sessao
+    ASSERÇÃO: `status_code == 409` e
+    `detail["reason"] == "plano_desatualizado"`; NENHUMA sessão criada.
+    (O `plan_id` alheio é o do plano da Bia; o cookie é o do Ana.)
+
+(8) Sessão ativa de OUTRA `unit_id` → 409 `unidade_conflitante`
+    → test_plan_start_unidade_conflitante_409
+    ASSERÇÃO: `detail["reason"] == "unidade_conflitante"` (motivo
+    DISTINTO de `plano_desatualizado`); a sessão existente NÃO é trocada
+    (1 linha, `status='em_andamento'`, o `plan_id` original).
+
+(8b) O caminho da unidade ESCOLHIDA
+    → test_plan_today_aceita_unit_id
+    → test_plan_start_com_unidade_escolhida
+    → test_plan_start_unidade_conflitante_plan_id_de_unidade_409
+    ASSERÇÃO: `?unit_id=A1-U3` monta a tarefa `new` da `A1-U3`; o
+    `plan/start` com `{plan_id, unit_id:'A1-U3'}` grava
+    `assignment_json` com `unit_id == 'A1-U3'`; o MESMO `plan_id` SEM
+    `unit_id` → 409 `plano_desatualizado` (o servidor não adivinha).
+
+(8c) Start concorrente com id inválido
+    → test_plan_start_invalido_nao_aceita_a_sessao_do_valido
+    → test_plan_start_repetido_com_o_cursor_no_srs_devolve_a_mesma_sessao
+    ASSERÇÃO: o start inválido → 409 e NÃO reaproveita a sessão do start
+    válido (1 linha em `learning_sessions`); o re-POST do start VÁLIDO com
+    o cursor JÁ num item SRS de OUTRA unidade devolve a MESMA
+    `session_id` (a comparação usa a tarefa `new` congelada).
+
+(9) `GET /api/learning/plan/current` após reload
+    → test_plan_current_devolve_a_sessao_gravada
+    → test_plan_current_sem_sessao_devolve_null
+    → test_plan_current_nao_grava_nada
+    ASSERÇÃO: a mesma `unit_id`, `step_id` e `plan_date` gravados; sem
+    sessão → `sessao: null`; o GET não grava NENHUMA linha em `attempts`
+    nem em `ladder_state`.
+
+(9b) `stale` + rollover
+    → test_plan_current_marca_sessao_de_ontem_como_stale
+    → test_rollover_encerra_a_sessao_de_ontem_e_cria_a_de_hoje
+    → test_rollover_com_entrega_encerra_com_uma_reavaliacao
+    ASSERÇÃO: a sessão de ontem (`plan_date` < hoje) → `stale=true`; o
+    `plan/start` de hoje a encerra (`encerrada` com entrega,
+    `abandonada` sem) e cria a de hoje; a reavaliação ocorre **1 vez**,
+    na sessão com entrega.
+
+(9c) Atomicidade do `plan/finish`
+    → test_plan_finish_rollback_integral_quando_evaluate_falha
+    ASSERÇÃO: com `evaluate_session` explodindo → HTTP 500 e a sessão
+    CONTINUA `em_andamento` com `band_evaluated_at` NULL (ROLLBACK
+    integral); reexecutar o `plan/finish` conclui (`encerrada`).
+
+(9d) O cliente não decide o estado
+    → test_plan_finish_ignora_status_do_cliente
+    ASSERÇÃO: mandar `status='encerrada'` no corpo é IGNORADO — sem
+    entrega o servidor decide `abandonada`.
+
+(9e1)/(9e5) O item SRS do plano (canal único)
+    → test_review_do_plano_avanca_o_cursor
+    → test_review_do_plano_grava_exatamente_uma_tentativa
+    ASSERÇÃO: `POST /api/vocab/{id}/review` com `{response,
+    opportunity_id, session_id}` → 200; evidência `verificada` gravada
+    COM o `session_id` da sessão ativa; a oportunidade fica
+    `respondida`; a sucessora é reagendada; o cursor AVANÇA; e grava
+    **exatamente uma** linha em `attempts`.
+
+(9e2) Recarregar devolve o próximo item
+    → test_review_do_plano_reload_devolve_o_proximo_item
+    ASSERÇÃO: após a resposta, o `plan/current` devolve o item ativo
+    SEGUINTE (o SRS seguinte da lista).
+
+(9e3) `plan/finish` depois de 1 revisão entregue
+    → test_plan_finish_depois_de_uma_revisao_entregue
+    ASSERÇÃO: `status == "encerrada"` e `band_evaluated_at` gravado.
+
+(9e4) O canal extra e a recusa pelo canal
+    → test_review_extra_nao_avanca_o_cursor
+    → test_review_de_oportunidade_atribuida_nao_ativa_409
+    → test_review_extra_altera_a_retencao_mas_nao_o_plano
+    ASSERÇÃO: sem `session_id` a resposta responde e conta para a
+    retenção mas NÃO avança o cursor; uma oportunidade ATRIBUÍDA mas não
+    ATIVA → 409 com `reason='item_nao_ativo'` (com `session_id`) e
+    `reason='oportunidade_reservada'` (sem) — DOIS motivos para a mesma
+    recusa; o painel extra não oferece itens atribuídos.
+
+(9f1)-(9f4) O seeding
+    → test_plan_today_nao_cria_nada_no_banco
+    → test_plan_start_semeia_a_unidade_alvo
+    → test_review_opportunities_nao_inclui_itens_atribuidos
+    ASSERÇÃO: 2 GETs seguidos não criam NENHUMA linha em `vocab` nem em
+    `review_opportunities`; o `plan/start` semeia 12 palavras de uma
+    unidade A1 (12 oportunidades); um 2º `plan/start` com o MESMO
+    `plan_id` NÃO duplica (12/12); o
+    `GET /api/learning/review/opportunities` devolve as oportunidades
+    curadas vencidas FORA do assignment, SEM a tradução, e não inclui
+    itens atribuídos.
+
+(9g) Cursor por item (não por `step_id`)
+    → test_review_de_oportunidade_atribuida_nao_ativa_409
+    → test_review_extra_altera_a_retencao_mas_nao_o_plano
+    ASSERÇÃO: com `[A, B]` e `A` ativo, responder `B` antecipadamente →
+    409 `item_nao_ativo` e NADA gravado (o cursor não pula `A`); a
+    revisão extra `X` altera a retenção, não altera o cursor e não muda
+    o resultado do `plan/finish` de um plano sem entregas (`abandonada`).
+
+(9h)/(9h1) O rollover
+    → test_rollover_confirmado_antes_de_validar_o_plan_id
+    → test_plan_start_valido_depois_do_rollover_recusa
+    → test_409_plano_desatualizado_dentro_do_mesmo_dia
+    ASSERÇÃO: o rollover é CONFIRMADO (a sessão velha fica
+    `abandonada`/`encerrada`) ANTES da validação do `plan_id`; um
+    `plan_id` inválido → 409 `plano_desatualizado`, **nenhuma** sessão
+    nova e o `plan/current` seguinte devolve `sessao: null`; o 409
+    intra-dia (o `plan_id` de hoje calculado ANTES do rollover que
+    ATIVA O PLATEAU e troca o `s2` para a VARIANTE CURTA) → 409, e o
+    `plan_id` NOVO (recalculado, com `support_level='scaffold_alto'` e
+    `variante='curta'` no `s2`) inicia a sessão.
+
+EXTRA (todo 7 (i1b)) — o `plan/skip`
+    → test_plan_skip_avanca_exatamente_uma_posicao
+    → test_plan_skip_de_occurrence_que_nao_e_a_ativa_409
+    → test_plan_skip_em_sessao_encerrada_409
+    → test_plan_skip_com_evidencia_errada_marca_pulado_com_evidencia
+    → test_plan_skip_com_reparo_valido_marca_concluido
+    ASSERÇÃO: `occurrence_id` do item ATIVO → avança EXATAMENTE 1
+    posição, marcador `pulado`, NENHUMA evidência gravada, `status`
+    intacto; `occurrence_id` de outro item → 409 `item_nao_ativo` e o
+    cursor NÃO avança; sessão encerrada → 409 `sessao_encerrada` e nada
+    gravado; com evidência `verificada` ERRADA → marcador
+    `pulado_com_evidencia`; com evidência `verificada` VÁLIDA
+    (`score=1.0`) → marcador `concluido` (nunca um marcador de pulo).
+
+EXTRA (todo 7 (g)) — o estado de reparo e o degrau
+    → test_plan_current_expoe_repair_state_pendente_e_resolvido
+    → test_plan_current_expoe_o_rung_do_ladder
+    ASSERÇÃO: `repair_state='pendente'` com a evidência `verificada`
+    errada; um reparo com evidência `desconhecida` NÃO resolve
+    (continua `pendente`); o reparo VÁLIDO (`verificada` + `score=1.0`)
+    → `resolvido`; o `rung` vem do `ladder_state` pela chave
+    `(user_id, session_id, occurrence_id)` (0 sem degrau gravado).
+
+EXTRA (todo 7 (f4)) — a `occurrence_id`
+    → test_plan_start_gera_occurrence_id_por_item
+    ASSERÇÃO: cada item atribuído tem a sua `occurrence_id` (uma por
+    item; o mesmo `item_id` em `repeat` e `new` são duas ocorrências).
+
+
+-------------------------------------------------------------------------------
+5) OUTRAS VERIFICAÇÕES
+-------------------------------------------------------------------------------
+
+$ python3 -m pyflakes app/learning.py app/plan.py app/db.py tests/test_learning_api_v2.py
+(exit 0 — sem saída)
+
+$ git status --short
+(árvore limpa, exceto os `__pycache__` NÃO rastreados e `.omo/briefs/`
+não rastreado — o `.omo/briefs/` é material de entrada do briefing, não
+produto do todo)
+
+$ grep -rn "datetime.now()" app/learning.py
+(sem ocorrência — o relógio das rotas é `_relogio_do_servidor()`, com
+padrão `db._now_arg(None)`, e o `now=` das funções internas segue o
+padrão `db._now_arg`)
+
+$ grep -n "get_current_user" app/learning.py
+(toda rota nova do ciclo do plano usa `Depends(get_current_user)`)
+
+
+-------------------------------------------------------------------------------
+6) `git diff --stat` (o diff do TODO 7)
+-------------------------------------------------------------------------------
+
+$ git diff --stat 1c2797d~1..HEAD -- app/learning.py app/plan.py app/db.py tests/test_learning_api_v2.py
+ app/db.py                     |   40 +
+ app/learning.py               | 1110 ++++++++++++++++++++++++++++++++++++++++++-
+ app/plan.py                   |   30 +-
+ tests/test_learning_api_v2.py | 1705 +++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 2877 insertions(+), 8 deletions(-)
+
+$ git diff --stat 3a3c792..HEAD -- app/learning.py app/plan.py app/db.py tests/test_learning_api_v2.py .omo/notepads/task7.md
+ app/db.py                     |  625 ++++++-
+ app/learning.py               | 1668 ++++++++++++++++++++++++++++++++++++++-
+ app/plan.py                   |   30 +-
+ tests/test_learning_api_v2.py | 1705 +++++++++++++++++++++++++++++++++++++++++
+ 4 files changed, 3994 insertions(+), 34 deletions(-)
+(.omo/notepads/task7.md é novo e não aparece no `git diff --stat` acima
+porque o commit da nota ainda não existia no momento do comando.)
+
+Arquivos do escopo PERMITIDO e efetivamente tocados:
+  app/learning.py   (rotas novas + a extensão do canal SRS do plano)
+  app/plan.py       (o `unit_id` forçado do motor — aditivo)
+  app/db.py         (o `avancar_cursor_do_plano` + o cursor fora da lista)
+  tests/test_learning_api_v2.py  (novo — o gate do todo)
+  .omo/notepads/task7.md          (a nota de execução)
+  .omo/evidence/plano-estudo-real/task-7-plano-estudo-real.txt (este arquivo)
+
+NADA fora do escopo foi tocado: `app/static/`, `app/curriculum.json`,
+`scripts/`, `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt` e
+`.env` estão intactos. Nenhuma rota existente foi removida ou renomeada
+(`/api/learning/path`, `/api/learning/attempts`, `/api/learning/phrases`,
+`/api/progress`, `/api/learning/profile`, `/api/vocab/due` — todas
+verdes na suíte completa). Nenhuma dependência nova. Nenhum container,
+porta de produção ou volume tocado.
+
+
+-------------------------------------------------------------------------------
+7) O QUE FICOU DE FORA (e por quê)
+-------------------------------------------------------------------------------
+
+- O `submit`/`POST /api/learning/attempts/v2` (todo 8) NÃO é exercitado:
+  o próprio briefing diz "este todo prova o `skip` sem chamar
+  `attempts/v2`". O `skip` é provado pelo caminho real (o `plan/skip`).
+- A cadeia pública de autorização → oferta → promoção (regra 9/14) NÃO
+  é provada aqui: ela exige o `submit` do todo 8 (o produtor da
+  evidência `verificada` do item de sondagem) — é o todo 20 que reúne
+  todos os produtores. O `plan/finish` É provado (a chamada de
+  `evaluate_session` é contada, a sessão fica `encerrada` e o
+  `band_evaluated_at` é gravado).
+- A tela do `/plano` (todo 14) e o runner (todo 15) não são tocados:
+  este todo entrega as APIs; o `app/static/` está fora do escopo.
+- O smoke do plano 21 (aparelho real / Ollama real) não é tocado: o
+  briefing exige que este todo não chame o LLM real.
+
+
+-------------------------------------------------------------------------------
+8) NOTA DE EXECUÇÃO
+-------------------------------------------------------------------------------
+
+A nota de execução (o que foi implementado, as decisões de conflito com
+o briefing, os asserts trocados, os commits e o cleanup) está em
+`.omo/notepads/task7.md`.

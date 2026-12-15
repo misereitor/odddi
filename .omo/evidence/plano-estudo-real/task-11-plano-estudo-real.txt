@@ -1,0 +1,220 @@
+================================================================================
+MANUAL-QA do todo 11 — SRS: seeding curado e revisao verificada
+Branch: feature/plano-estudo-real-wave2  (base main @ 3a3c792)
+Worktree: /opt/odddi-wt/plano-estudo-real-wave2
+Data: 2026-12-14
+================================================================================
+
+COMO RODAR (o script e REAL e roda contra um DB TEMPORARIO — nunca o banco real):
+    cd /opt/odddi-wt/plano-estudo-real-wave2
+    python3 .omo/evidence/plano-estudo-real/qa-todo11-srs.py
+
+O script cria um SQLite novo em um diretorio temporario (tempfile.mkdtemp),
+semeia, exercita a rota HTTP de revisao (autoteste e auto-relato) e REMOVE o
+diretorio temporario no fim (o receipt de cleanup esta no fim desta evidencia).
+Nenhuma porta (3000/443/8000), nenhum container, nenhuma stack foi tocada.
+
+================================================================================
+1) SAIDA REAL DO MANUAL-QA
+================================================================================
+=== MANUAL-QA do todo 11: seeding curado + canais de revisao ===
+DB temporario: /tmp/qa-todo11-u7mk38_p/qa-srs.db
+[OK  ] PRAGMA user_version = 10 — valor=10
+[OK  ] coluna `state` existe em `vocab`
+[OK  ] coluna `source` existe em `vocab`
+[OK  ] coluna `review_source` existe em `vocab`
+[OK  ] seed_unit_vocab cria 12 itens — {'itens': 12, 'oportunidades': 12}
+[OK  ] seed_unit_vocab cria 12 oportunidades — {'itens': 12, 'oportunidades': 12}
+[OK  ] todos os itens com source='curated'
+[OK  ] todos os itens com unit_id='A1-U1'
+[OK  ] todos os itens com first_seen_at preenchido
+[OK  ] todos os itens com repetitions=0 (exposicao != recall)
+[OK  ] due_at da palavra = agora + 24h
+[OK  ] todo item recem exposto nasce 'fresh'
+[OK  ] todas as oportunidades com source='curated'
+[OK  ] todas as oportunidades com unit_id da unidade
+[OK  ] todas as oportunidades pendentes
+[OK  ] review_due_at = agora + 24h (vencimento PROPRIO da exposicao)
+[OK  ] o vencimento e o da exposicao, nao o `due_at` herdado da palavra
+[OK  ] re-semear nao duplica — (12, 12) -> (12, 12)
+[OK  ] o limite de lote cria 8 por chamada
+[OK  ] login do aluno — status=200
+[OK  ] auto-relato responde 200 — {"id":1,"user_id":1,"en":"hello","pt":"olá","example_en":null,"ease":2.5,"repetitions":1,"interval_days":1,"due_at":"2026-12-15T23:45:02.759268+00:00","created_at":"2026-12-10T12:00:00+00:00","review_source":"auto"}
+[OK  ] auto-relato grava review_source='auto'
+[OK  ] o SM-2 legado foi aplicado na palavra
+[OK  ] o auto-relato NAO grava evidencia `verificada` — attempts=0
+[OK  ] o auto-relato NAO marca a oportunidade
+[OK  ] autoteste responde 200 — {"correct":true,"score":1.0,"attempt_id":1,"opportunity_id":1,"successor_id":21,"successor_due_at":"2026-12-15T23:45:02.812896+00:00","review_source":"revisado","attempt":{"id":1,"user_id":1,"unit_id":"A1-U1","acertos":1,"total":1,"criado_em":"2026-12-14T23:45:02.812896+00:00","evidence_state":"verificada","step_id":"srs","kind":"srs_closed_item","item_id":null,"details_json":{"channel":"revisado","digest_bruto":"fb48ef4a80ee62750dadf27c6642343ba96cc44b40287cb5a2b504ee2edcaede","digest_canonico":"91098d934f8ec85824198ab7c9a3ca990677767fde99a88cda01ecc7f25674f0","evidence_state":"verificada","item_type":"translation","kind":"srs_closed_item","language":"pt-BR","matched":true,"opportunity_id":1,"partial":false,"score":1.0,"source":"curated","vocab_id":1},"submitted_at":"2026-12-14T23:45:02.812896+00:00","submission_id":null,"session_id":null,"review_opportunity_id":1,"stt_proof_id":null,"occurrence_id":null,"repair_of":null,"score":1.0,"created":true}}
+[OK  ] o servidor compara com a traducao CURADA
+[OK  ] o acerto vale 1.0
+[OK  ] o autoteste grava review_source='revisado'
+[OK  ] o autoteste grava exatamente 1 evidencia — 1
+[OK  ] details_json.channel == 'revisado'
+[OK  ] details_json.source == 'curated'
+[OK  ] evidence_state == 'verificada'
+[OK  ] a oportunidade fica 'respondida'
+[OK  ] a oportunidade guarda o attempt_id
+[OK  ] a sucessora nasce pendente
+[OK  ] a sucessora nasce ESTRITAMENTE depois da respondida
+[OK  ] a linha respondida NAO foi apagada
+[OK  ] sem opportunity_id -> 422 — {"detail":"informe a nota (auto-relato) ou a resposta + o opportunity_id (autoteste)"}
+[OK  ] o 422 nao gravou evidencia
+[OK  ] sem grade e sem autoteste -> 422 — {"detail":"informe a nota (auto-relato) ou a resposta + o opportunity_id (autoteste)"}
+[OK  ] GET /api/learning/review/opportunities -> 200
+[OK  ] a lista e uma LISTA
+[OK  ] a lista NAO traz a traducao (regra 19)
+[OK  ] a lista traz o payload do contrato — ['en', 'opportunity_id', 'review_due_at', 'unit_id', 'vocab_id']
+[OK  ] GET /api/vocab/due -> 200
+[OK  ] o corpo do /api/vocab/due e uma LISTA
+retencao: {'rate': 0.05, 'n': 20, 'answered': 1}
+[OK  ] a coorte tem as oportunidades curadas — {'rate': 0.05, 'n': 20, 'answered': 1}
+--- cleanup ---
+[OK  ] o diretorio temporario do QA foi removido — /tmp/qa-todo11-u7mk38_p
+[OK  ] o arquivo SQLite temporario foi removido — /tmp/qa-todo11-u7mk38_p/qa-srs.db
+RESULTADO: todas as checagens do manual-QA passaram.
+
+================================================================================
+2) CLASSES ADVERSARIAIS — RESULTADO OBSERVADO
+================================================================================
+
+--- misleading_success_output (confirmado por SELECT/PRAGMA PROPRIOS) ---
+CLAIM1 traducao curada preservada: {'pt': 'olá', 'source': 'curated'} -> True
+CLAIM2 historico preservado: 1 -> 1 -> True
+CLAIM3 evidencia gravada: 200 attempts= 1 channel= revisado score= 1.0
+CLAIM3 review_source na palavra: revisado
+CLAIM3 oportunidade respondida: {'status': 'respondida', 'attempt_id': 1}
+CLAIM4 auto-relato status: 200 attempts= 1 review_source= auto
+CLAIM5 integrity_check: ok
+CLAIM5 foreign_key_check: 0 linhas
+CLAIM5 user_version: 10
+
+--- stale_state ---
+STALE1 re-seed nao cria cadeia nova: 12 -> 12 -> True
+STALE2 unidade nova: 8 oportunidade(s) para (B, B1-U1)
+STALE3 status das 2 submissoes: [200, 409]
+STALE3 tentativas gravadas: 1
+STALE3 sucessoras pendentes da associacao: 1
+STALE3 a linha respondida continua: ['respondida']
+
+--- dirty_worktree ---
+?? .omo/briefs/
+?? .omo/evidence/plano-estudo-real/qa-todo11-srs.py
+?? .omo/evidence/plano-estudo-real/qa_task9.py
+?? .omo/evidence/plano-estudo-real/task-11-plano-estudo-real.txt
+?? .omo/evidence/plano-estudo-real/task-9-plano-estudo-real.txt
+?? .omo/notepads/task10.md
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+
+LEITURA: `app/learning.py` e `tests/test_level_insights.py` estavam
+modificados por OUTRO executor da mesma branch (todo 9 / todo 10, commits
+paralelos) — NAO por este todo. Os arquivos deste todo
+(app/db.py, app/curriculum.py, app/learning.py [trechos SRS],
+tests/test_srs_seeding.py, tests/test_srs_canais.py) estao COMMITADOS.
+
+--- flaky_tests (2 execucoes) ---
+run 1:
+.............................................                            [100%]
+45 passed in 16.29s
+run 2:
+.............................................                            [100%]
+45 passed in 15.78s
+
+--- malformed_input ---
+...                                                                      [100%]
+3 passed, 37 deselected in 1.67s
+payloads malformadoscovered:
+  - request sem grade e sem (response + opportunity_id) -> 422, nada gravado
+  - autoteste sem opportunity_id -> 422, nada gravado
+  - autoteste de item source='llm' -> 422, nada gravado
+  - grade fora de 0..5 -> 422 (validacao do pydantic)
+  - opportunity_id de outro usuario -> 422 (nao existe para ele)
+  - item sem traducao curada -> 422
+
+--- NAO APLICAVEIS (com motivo) ---
+  - prompt_injection: nao aplicavel — este todo nao recebe texto de
+    instrucao do usuario como comando (o LLM nao participa do caminho SRS:
+    o autoteste compara a resposta com a chave curada, sem LLM).
+  - cancel/resume: nao aplicavel — nao ha operacao cancelavel/retomavel;
+    o seeding e idempotente e o par (7j) prova a re-exposicao sem cadeia nova.
+  - hung_commands: nao aplicavel — nenhum comando do fluxo e bloqueante;
+    o QA roda em segundos e o seeding e uma transacao curta (sem rede).
+  - repeated_interruptions: nao aplicavel — o trabalho e deterministico e
+    idempotente por construcao (UNIQUE(user_id,en) + chave da associacao);
+    uma repeticao nao muda o estado final.
+
+================================================================================
+3) RECEIPT DE CLEANUP
+================================================================================
+O QA rodou em: /tmp/qa-todo11-<aleatorio>/qa-srs.db (temporario)
+--- cleanup ---
+[OK  ] o diretorio temporario do QA foi removido — /tmp/qa-todo11-u7mk38_p
+[OK  ] o arquivo SQLite temporario foi removido — /tmp/qa-todo11-u7mk38_p/qa-srs.db
+RESULTADO: todas as checagens do manual-QA passaram.
+
+Verificacao independente: nao ha residuo do QA em /tmp:
+/tmp/qa-todo11-mew1ttz0
+
+O banco REAL nao foi tocado: DB_PATH do QA aponta para o temporario
+(criado por tempfile.mkdtemp) e o script remove o diretorio no fim.
+Nenhuma porta (3000 WAHA / 443 nginx / 8000), nenhum container Docker,
+nenhuma imagem/modelo baixado. A stack nao foi subida.
+
+================================================================================
+4) O QUE O TODO ENTREGA (resumo do artefato)
+================================================================================
+
+app/curriculum.py
+  + unit_vocab(unit_id): porta UNICA do seeding (a lista curada da unidade,
+    na ordem de exposicao, com o `en` normalizado e o `pt` curado).
+
+app/db.py
+  + SRS_SEED_WINDOW (8) e SRS_SEED_WINDOW_HOURS (24): os dois nomes, os dois
+    papeis (tamanho do lote x horas ate o vencimento da 1a exposicao).
+  + upsert_vocab_preserving(...): a regra UNICA de escrita em `vocab` — a
+    traducao curada sempre prevalece (nunca sobrescrita por NULL nem por texto
+    do LLM) e o historico de revisao (`repetitions`/`ease`/`interval_days`/
+    `due_at`/`state`) de uma palavra existente nunca e resetado. Chave: lower(en).
+    `upsert_vocab` (legado) passa a existir por ela.
+  + seed_unit_vocab(user_id, unit_id, limit=None, now=None, conn=None): semeia
+    o vocabulario curado em LOTES de 8 (agrupamento de escrita, NAO commit),
+    cria a oportunidade INICIAL da associacao (palavra x unidade) com
+    `review_due_at = now + 24h` (vencimento PROPRIO da exposicao, nunca o
+    `due_at` herdado da palavra) e NAO reescreve o `due_at` legado. A chave da
+    1a exposicao e `(user_id, vocab_id, unit_id)` — consultada na
+    `review_opportunities` (NUNCA no `vocab.unit_id`): re-semear nao cria uma
+    2a cadeia. Idempotente. `conn=` = transacao do chamador (regra 17).
+  + get_vocab_by_state(user_id, state='fresh'): a leitura NOVA do `fresh`.
+    O `get_due_vocab` NAO mudou de forma (continua uma LISTA) nem de filtro
+    (continua `due_at <= now`).
+  + review_vocab: o SM-2 agenda a palavra -> o `state` passa de 'fresh' para
+    'due' (o agendamento e o unico que muda o estado).
+  + get_review_opportunity / list_review_opportunities /
+    opportunity_ids_do_assignment / get_plan_session / get_active_plan_session /
+    assignment_do_plano / item_ativo_do_assignment: as leituras da rota do SRS.
+
+app/learning.py
+  + POST /api/vocab/{id}/review: DOIS canais explicitos.
+    (e1) autoteste (`revisado`): `{response, opportunity_id}` — valida dono,
+    `source='curated'`, pendencia, `vocab_id` e vencimento; compara com a
+    traducao CURADA (app.scoring.score_closed_item); grava a evidencia
+    `verificada` (app.scoring.record_autotest_result) e SO ENTao aplica o SM-2.
+    (e2) auto-relato (`autoavaliado`): `{grade}` — grava `review_source='auto'`,
+    NAO grava evidencia `verificada`, NAO resolve oportunidade e NAO conta para
+    `vocab_dominio`; mas CHAMA o `review_vocab` legado (SM-2 na palavra —
+    `tests/test_learning.py:167-203` e `tests/test_frontend.py:579` inalterados).
+    O `review_source` e gravado pela ROTA, NUNCA dentro do `db.review_vocab`.
+    Request sem `grade` e sem (`response` + `opportunity_id`) -> 422, nada
+    gravado (o corte e antes do handler).
+    `ReviewRequest.grade` ficou opcional (`int | None = Field(default=None,
+    ge=0, le=5)`) — o 0..5 continua valido quando o campo vem.
+  + GET /api/learning/review/opportunities (novo): as oportunidades curadas
+    VENCIDAS fora do plano, com `{opportunity_id, vocab_id, en, unit_id,
+    review_due_at}` e SEM a traducao (regra 19).
+
+tests/test_srs_seeding.py (novo) — os 40 testes do aceite do briefing.
+tests/test_srs_canais.py (novo) — os guardas de canal (409 item_nao_ativo /
+  oportunidade_reservada / sessao_encerrada) e a prova da corrida.
+
+================================================================================

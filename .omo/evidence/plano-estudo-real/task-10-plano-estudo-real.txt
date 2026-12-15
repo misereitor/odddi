@@ -1,0 +1,137 @@
+
+==============================================================================
+(a) HAPPY PATH — goal='viagem' vs 'trabalho' vs NULL
+==============================================================================
+[PASS] (a1) goal='viagem' entra no prompt com a chave do mapa curado
+[PASS] (a2) goal='viagem' produz a ENFASE de viagem
+         trecho: LEARNER GOAL (viagem): the learner wants practical travel English: useful phrases for transport, accommodation, restaurants and asking for directions. Shape the topic and the useful phrases around this goal.
+[PASS] (a3) goal='trabalho' entra no prompt
+[PASS] (a4) goal='trabalho' produz a ENFASE de trabalho
+         trecho: LEARNER GOAL (trabalho): the learner wants professional English for work: introductions, explaining their routine, meetings and polite requests. Shape the topic and the useful phrases around this goal.
+[PASS] (a5) as ENFASES são DIFERENTES entre os dois objetivos
+[PASS] (a6) goal NULL cai em 'sem afinidade' (entrada padrão do GOAL_TASK_AFFINITY)
+         trecho: LEARNER GOAL (sem_afinidade): the learner has no stated goal yet, so practise the task of the current unit in a generic, everyday way. Shape the topic and the useful phrases around this goal.
+[PASS] (a7) misleading_success_output: chamadas contadas no proprio mock
+         request_count=3
+
+==============================================================================
+(b) META DIÁRIA no prompt
+==============================================================================
+[PASS] (b1) meta_dia_min=25 entra como orçamento de tempo
+         trecho: DAILY TIME BUDGET: keep this session within about 25 minutes of study time (the learner's daily target). Keep the exchange short enough to fit that budget.
+[PASS] (b2) a meta customizada substitui o default (15)
+
+==============================================================================
+(c) CONTEÚDO CURADO da unidade no prompt (com teto)
+==============================================================================
+[PASS] (c1) >=8 pares en/pt do vocabulário de A1-U1 no prompt
+         achados=8 de 12
+[PASS] (c2) >=2 frases-modelo no prompt
+         frases=3 de 3
+[PASS] (c3) o prompt NÃO passa de 8 itens de vocabulário
+         itens=8 teto=8
+[PASS] (c4) o prompt inteiro cabe no contexto (janela de 8192)
+         tokens_aprox=658
+[PASS] (c5) os tópicos de conversa da unidade chegam ao prompt
+         topicos=2
+
+==============================================================================
+(d) FAMÍLIA-ALVO ativa no prompt
+==============================================================================
+[PASS] (d1) o prompt instrui o foco na família ativa
+         trecho: TARGET ERROR FAMILY (preposicao): this session's active family is 'preposicao'. Focus the correction on THIS family only — one family per session, never a list of different mistakes. If the student made no mistake of this family, say nothing about it and keep the conversation going.
+[PASS] (d2) a instrução é de UMA família por vez (nunca uma lista)
+[PASS] (d3) o schema JSON aceita correction.family / correction.rung_achieved
+[PASS] (d4) o prompt proíbe a IA de dar nota
+
+==============================================================================
+(e) PARSE TOLERANTE — correction sem explanation_pt
+==============================================================================
+[PASS] (e1) a reply do aluno é PRESERVADA (o turno não é perdido)
+         reply_en='I went yesterday.'
+[PASS] (e2) a correction incompleta NÃO derruba o payload (explicação preenchida)
+         explicacao='Revise esta parte da frase: ajuste o uso das palavras e a ordem para deixar a frase mais natural em ingles.'
+[PASS] (e3) o mock foi chamado 1 vez (sem retry)
+         chamadas=1
+[PASS] (e4) a reply foi PERSISTIDA na mensagem da tutora
+
+==============================================================================
+(f) PARSE TOLERANTE — correction não-objeto (string)
+==============================================================================
+[PASS] (f1) correction string: a reply é preservada e a correção DESCARTADA
+         reply_en='I went yesterday.' correction=None
+[PASS] (f2) sem retry (o payload foi aceito)
+         chamadas=1
+
+==============================================================================
+(g) REJEIÇÃO — payload sem reply -> fallback AMIGÁVEL
+==============================================================================
+[PASS] (g1) o turno responde 200 (nunca 500 por saída inválida)
+[PASS] (g2) o mock foi chamado 2 vezes (tentou + 1 retry)
+         request_count=2
+[PASS] (g3) a resposta é o texto AMIGÁVEL (não JSON cru)
+         reply_en='Sorry, I did not catch that. Could you say it again in English?'
+[PASS] (g4) o JSON cru do modelo NÃO chega ao aluno
+[PASS] (g5) no fallback: correction is None e new_vocab == []
+[PASS] (g6) o texto amigável é o que fica PERSISTIDO
+
+==============================================================================
+(h) malformed_input — variantes de payload malformado
+==============================================================================
+[PASS] (h) correction vazia: payload ACEITO com a reply preservada
+[PASS] (h) correction lista: payload ACEITO com a reply preservada
+[PASS] (h) correction numero: payload ACEITO com a reply preservada
+[PASS] (h) reply_en vazio: payload ACEITO com o reply_pt preservado
+[PASS] (h) reply ausente: payload REJEITADO (único caso que derruba)
+[PASS] (h) campos extras: payload ACEITO com a reply preservada
+[PASS] (h) JSON inválido: payload REJEITADO
+[PASS] (h) resposta vazia: payload REJEITADO
+
+==============================================================================
+(i) stale_state — 2 payloads consecutivos não se contaminam
+==============================================================================
+[PASS] (i1) a 2a chamada não herda `family` da 1a
+[PASS] (i2) a 2a chamada não herda a `explanation_pt` da 1a
+[PASS] (i3) as replies não se misturam
+
+==============================================================================
+(j) dirty_worktree — o prompt monta com o currículo real
+==============================================================================
+[PASS] (j1) o currículo real tem 34 unidades
+         unidades=34
+[PASS] (j2) TODAS as 34 unidades têm conteúdo curado para o prompt
+         com_conteudo=34
+[PASS] (j3) worktree sujo no momento do QA (informativo)
+         arquivos_alterados=12
+
+==============================================================================
+(k) misleading_success_output — a prova vem das chamadas
+==============================================================================
+[PASS] (k1) um turno = 1 chamada ao LLM (contada no mock)
+         antes=0 depois=1
+[PASS] (k2) o prompt capturado pelo mock tem objetivo e meta
+
+==============================================================================
+(l) flaky_tests — 2 execuções do pytest do todo 10
+==============================================================================
+[PASS] (l1) pytest do todo 10 verde na execução 1
+         24 passed in 11.21s
+[PASS] (l2) pytest do todo 10 verde na execução 2
+         24 passed in 14.07s
+
+==============================================================================
+RECEIPT DE CLEANUP
+==============================================================================
+[PASS] (cleanup1) o DB do QA é o temporário (DB_PATH)
+[PASS] (cleanup2) DB_PATH aponta para o diretório temporário
+         /tmp/qa-task10-k68e5oo3/qa.db
+[PASS] (cleanup3) o diretório temporário do QA foi removido
+         /tmp/qa-task10-k68e5oo3
+[PASS] (cleanup4) nenhum resíduo de qa-task10-* em /tmp
+         residuos=[]
+
+==============================================================================
+RESUMO
+==============================================================================
+total de verificações: 52
+falhas: 0

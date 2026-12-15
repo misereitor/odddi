@@ -1,0 +1,1053 @@
+==============================================================================
+MANUAL-QA — todo 12: backup verificado e gate de deploy da migracao v10
+worktree: /opt/odddi-wt/plano-estudo-real-wave2
+branch:   feature/plano-estudo-real-wave2
+base:     main @ 3a3c792
+data:     2026-12-14T22:49:02Z
+==============================================================================
+
+## 0. Escopo e proibicoes
+
+Arquivos tocados por este todo (git diff vs 3a3c792):
+ .../task-12-plano-estudo-real.txt                  |  944 ++++++++++++++++
+ scripts/audit_prod.sh                              |  496 +++++++--
+ scripts/backup-db.sh                               | 1147 +++++++++++++++++++-
+ tests/test_backup_gate.py                          |  396 +++++++
+ 4 files changed, 2864 insertions(+), 119 deletions(-)
+
+grep de operacoes proibidas nos scripts (aceite 6b):
+  $ grep -nE "compose (up|start)|docker compose -v|down -v|system prune" scripts/backup-db.sh scripts/audit_prod.sh
+  (backup-db.sh: 0 ocorrencias)
+  (audit_prod.sh: o 'compose up -d' so existe no MODO PADRAO, e ele RECUSA o up em v9 — ver secao 6)
+
+Nenhuma rota HTTP de backup em app/ (aceite 5f):
+  (0 ocorrencias)
+
+## 1. Suite de testes (regressao + testes novos do todo 12)
+
+$ docker run --rm -v $PWD:/app -w /app --entrypoint python3 ingles-ia-local-app:latest -m pytest tests/ -q
+.......................................................s.........s...... [ 72%]
+..............s.........ss.............................................. [ 84%]
+........................................................................ [ 96%]
+...................                                                      [100%]
+586 passed, 9 skipped in 91.60s (0:01:31)
+
+$ ... -m pytest tests/test_backup_gate.py -q
+.......................                                                  [100%]
+23 passed in 0.66s
+
+## 2. Roteiro de QA contra projeto Compose DESCARTAVEL (backuptest-<ts>)
+
+O projeto descartavel e SEMPRE recem-criado com -p backuptest-<ts> e o
+volume proprio <proj>_dados_db. O projeto padrao (ingles-ia-local) so e
+LIDO no cenario 5d e o auditor --read-only roda nele em modo leitura.
+
+QA do todo 12 — backup verificado e gate de migracao
+worktree: /opt/odddi-wt/plano-estudo-real-wave2
+projeto descartavel: backuptest-1797288636 (segundo: backuptest2-1797288636)
+QA_DIR: /tmp/opencode/task12-qa-1797288636
+BACKUP_DIR: /tmp/opencode/task12-qa-1797288636/backups
+EVIDENCE_DIR: /tmp/opencode/task12-qa-1797288636/evidence
+
+==============================================================
+C1 — grep de proibicoes no scripts/backup-db.sh (aceite 6b/6c)
+==============================================================
+grep -nE 'compose (up|start)|docker compose -v|down -v|system prune' => []
+PASS: 6b: zero ocorrencias proibidas no backup-db.sh (valor=0)
+grep -nE 'compose (up|start|stop|down|exec)' em audit_prod.sh => [22:#                 So executa `compose up -d` se o `user_version` do DB_PATH
+29:#                 o `compose up` do projeto padrao executa db.init_db() no
+326:        die 2 "projeto padrao ($DEFAULT_PROJECT) exige --allow-default-project (o modo padrao pode executar 'compose up', que roda db.init_db() no startup = migracao)."
+348:    log "docker compose up -d (somente este projeto, idempotente)..."
+349:    if ! compose up -d; then
+350:        die 2 "docker compose up -d falhou"]
+(o audit_prod.sh tem 'compose up -d' NO MODO PADRAO por design — o gate; ver C9)
+
+rotas HTTP de backup em app/ (5f):
+
+PASS: 5f: nenhuma rota HTTP de backup em app/ (valor=0)
+
+==============================================================
+C2 — projeto descartavel de pe (stack up)
+==============================================================
+ Container backuptest-1797288636-app-1  Created
+ Container backuptest-1797288636-app-1  Starting
+ Container backuptest-1797288636-app-1  Started
+health: {"status":"ok","llm":"down","stt_provider":"local","provider":"local","provider_api_available":false,"tts_enabled":true,"tts_voices":{"en":"af_heart","pt":"pf_dora"}}
+DB alvo: /var/lib/docker/volumes/backuptest-1797288636_dados_db/_data/app.db
+user_version na origem: 9
+PASS: C2: stack descartavel de pe (valor=0)
+
+==============================================================
+C3 — 5d: projeto padrao exige --allow-default-project
+==============================================================
+rc=1 stderr: [backup-db] ERRO: projeto padrao (ingles-ia-local) exige --allow-default-project: o volume de producao so e lido com autorizacao explicita
+PASS: 5d: projeto padrao sem --allow-default-project aborta (valor=1)
+PASS: 5d: mensagem cita --allow-default-project (contagem=1 >= 1)
+
+==============================================================
+C4 — 5c: o caminho offline resolve o volume do PROJETO (nunca o padrao)
+==============================================================
+{"DB_PATH_alvo": "/data/db/app.db", "db_path_host": "/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data/app.db", "mountpoint": "/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data", "projeto": "backuptest-1797288636", "volume_logico": "dados_db", "volume_real": "backuptest-1797288636_dados_db"}
+resolvido contem 'backuptest-'? 1
+PASS: 5c: volume resolvido contem 'backuptest-' (contagem=1 >= 1)
+o volume padrao NAO foi inspecionado (o script so inspeciona o volume do projeto resolvido)
+
+==============================================================
+C5 — --check-offline com a app DE PE deve recusar (exige app parada)
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899338240 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: caminho offline exige a app PARADA (o container 'app' do projeto backuptest-1797288636 esta DE PE). Use --check para o backup rotineiro com a app no ar.
+PASS: 5b/5e: --check-offline recusa com a app de pe (rc != 0) (valor=0)
+
+==============================================================
+C6 — 6c: --check com a stack PARADA aborta e NAO sobe o container
+==============================================================
+ Container backuptest-1797288636-app-1  Stopping
+ Container backuptest-1797288636-app-1  Stopped
+compose ps (deve estar vazio/parado):
+NAME                          IMAGE                        COMMAND                  SERVICE   CREATED         STATUS                     PORTS
+backuptest-1797288636-app-1   ingles-ia-local-app:latest   "uvicorn app.main:ap…"   app       6 seconds ago   Exited (0) 2 seconds ago   
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899330048 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: app parado: suba a stack explicitamente (o script NUNCA sobe nada — subir a stack implicitamente migraria o app.db no startup) ou use o caminho offline (--check-offline) com a app parada.
+PASS: 6c: --check aborta com a stack parada (rc != 0) (valor=0)
+compose ps DEPOIS (o script nao pode ter subido nada):
+NAME                          IMAGE                        COMMAND                  SERVICE   CREATED         STATUS                     PORTS
+backuptest-1797288636-app-1   ingles-ia-local-app:latest   "uvicorn app.main:ap…"   app       6 seconds ago   Exited (0) 2 seconds ago   
+PASS: 6c: nenhum container de pe depois do --check (valor=0)
+
+==============================================================
+C7 — 5g: --verify-gate SEM marcador de quiesce recusa
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899325952 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: quiesce nao vigente: nenhum marcador (/tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json). Parar a app, por si so, nao produz artefato nenhum — use --mark-quiesced.
+PASS: 5g: sem marcador de quiesce o gate recusa (rc != 0) (valor=0)
+PASS: 5g: user_version continua 9 (o gate nao sobe nada) (valor=9)
+
+==============================================================
+C8 — 3: gate de disco (MIN_FREE_GIB=999999) — --mark-quiesced NAO emite marcador
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] ERRO: gate de disco: 72899317760 bytes livres < 1073740750258176 bytes (999999 GiB) — sem espaco, nada e feito
+PASS: 3: gate de disco recusa com MIN_FREE_GIB=999999 (rc != 0) (valor=0)
+mensagem cita o gate de disco? 1
+PASS: 3: mensagem cita o gate de disco (contagem=1 >= 1)
+PASS: 3: nenhum marcador emitido com o disco insuficiente (valor=0)
+
+==============================================================
+C9 — 3 (bytes exatos): 25 GiB - 1 byte recusa
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] ERRO: gate de disco: 26843545599 bytes livres < 26843545600 bytes (25 GiB) — sem espaco, nada e feito
+PASS: 5g: 25GiB-1 bytes recusa (comparacao em bytes exatos) (valor=0)
+rc com exatamente 25 GiB (= 26843545600 bytes): 0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 26843545600 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce marcado: /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json
+[backup-db] quiesce: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db user_version=9 geracao=2026-12-14T22:50:36.848579265Z|0|2026-12-14T22:50:40.022845229Z id=a368f89e1904d3934d148cb8e161517a84cb61e84547cd74c8144c8d6dd6dc45
+[backup-db] quiesce: mtime_check=ok(mtime<=finished_at)
+marca com exatamente 25 GiB passa do gate de disco (rc esperado 0 ou falha de uv)
+
+==============================================================
+C10 — --mark-quiesced com a app DE PE recusa (o script nunca para nada)
+==============================================================
+ Container backuptest-1797288636-app-1  Starting
+ Container backuptest-1797288636-app-1  Started
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901357568 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: quiesce nao confirmado: o container 'app' do projeto backuptest-1797288636 esta DE PE. O script NUNCA para nada: pare a stack explicitamente e tente de novo.
+PASS: 5g: --mark-quiesced recusa com a app de pe (rc != 0) (valor=0)
+PASS: 5g: a app continua de pe (o script nao parou nada) (valor=1)
+
+==============================================================
+C11 — snapshot PRE-quiesce (backup online) + gate recusa
+==============================================================
+rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901353472 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] backup online: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225050.db
+[backup-db] integrity_check=ok
+[backup-db] sha256: de2171e893b91ccd04db215c917fde266853da326f89e7f957c9cad184df6a40
+[backup-db] sha256_file: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225050.db.sha256
+PASS: 1: --check (online) termina com 0 e imprime integrity_check=ok (valor=0)
+imprime 'integrity_check=ok'? 1
+PASS: 1: imprime 'integrity_check=ok' (contagem=1 >= 1)
+imprime o caminho do .sha256? 1
+PASS: 1: imprime o caminho do .sha256 (contagem=1 >= 1)
+snapshot pre-quiesce: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225050.db
+ Container backuptest-1797288636-app-1  Stopped
+--mark-quiesced rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901255168 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce marcado: /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json
+[backup-db] quiesce: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db user_version=9 geracao=2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z id=a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+[backup-db] quiesce: mtime_check=ok(mtime<=finished_at)
+marcador: /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json
+{
+  "DB_PATH_alvo": "/data/db/app.db",
+  "app_container_id": "82a90ca85431",
+  "geracao_quiesce": "2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z",
+  "mtime_check": "ok(mtime<=finished_at)",
+  "mtime_db": 1797288644,
+  "mtimes": {
+    "db": 1797288644
+  },
+  "operador": "root@server",
+  "projeto": "backuptest-1797288636",
+  "quiesce_id": "a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0",
+  "timestamp": "2026-12-14T22:50:54Z",
+  "user_version_origem": 9,
+  "volume_real": "backuptest-1797288636_dados_db"
+}
+PASS: 5g: marcador de quiesce emitido com a app parada (valor=0)
+gate com snapshot PRE-quiesce: rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901251072 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z id=a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+[backup-db] ERRO: snapshot sem quiesce de referencia (foi tirado antes do quiesce) — recusa
+PASS: 5e: snapshot anterior ao quiesce -> gate recusa (rc != 0) (valor=0)
+PASS: 5g: user_version continua 9 (valor=9)
+
+==============================================================
+C12 — 5b: --check-offline (app parada) produz snapshot integro
+==============================================================
+rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901242880 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] snapshot offline: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225055.db
+[backup-db] integrity_check=ok user_version_origem=9 digest_logico=e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c
+[backup-db] sha256: 3a637621b318bab2ed0568da8159166fec32fbd76cf482e6be0a3418ba228b65
+[backup-db] sha256_file: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225055.db.sha256
+[backup-db] meta: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225055.db.meta.json
+[backup-db] quiesce de referencia: a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+PASS: 5b: --check-offline termina com 0 (valor=0)
+snapshot pos-quiesce: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225055.db
+meta: /tmp/opencode/task12-qa-1797288636/backups/backup-20261214225055.db.meta.json
+{
+  "DB_PATH_alvo": "/data/db/app.db",
+  "arquivo": "backup-20261214225055.db",
+  "bytes": 81920,
+  "contagem_linhas": {
+    "api_usage": {
+      "digest": "5b23f897ff72467708a19a57cc5e39efa7e9650c74f8f15397cf9bd81c7edc33",
+      "linhas": 0
+    },
+    "attempts": {
+      "digest": "6c4f6e86c8fd61af310d0c59190596450df55e849d78c510024b3b27fef3a449",
+      "linhas": 0
+    },
+    "learning_sessions": {
+      "digest": "79eb745e9d5fa89ca3d897338c0fb1d2eed4a9c88cd641a505ca7ba17e6cd700",
+      "linhas": 0
+    },
+    "messages": {
+      "digest": "cd2edc101a23d490655715415947f2f4b1e73857136255b51e2d87f617910490",
+      "linhas": 0
+    },
+    "sessions": {
+      "digest": "77e0533c8c53adf2d2d3be09293b6b54a63b5fd0c23e518754bfb9f584abe4d6",
+      "linhas": 0
+    },
+    "user_learning": {
+      "digest": "00145dc2e65683aeacf3a944ffe594b68ef69b07306e4d6a49d309aca447eea6",
+      "linhas": 0
+    },
+    "user_prefs": {
+      "digest": "368cb26e6bb2768fb75d88df7c11483b3fc3d602e7b7eaadddbaa86f2bb3c459",
+      "linhas": 0
+    },
+    "users": {
+      "digest": "d701bc5b1456982ca0f93b93b7c3006011ad8827e3a391faa53ae240755d7d61",
+      "linhas": 0
+    },
+    "vocab": {
+      "digest": "5b8b85da64adbb44fd4bd38dbf44719e3673d5cf6bfaa5e1e0e94b22a46a300c",
+      "linhas": 0
+    }
+  },
+  "criado_em": "2026-12-14T22:50:55Z",
+  "db_path_host": "/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data/app.db",
+  "digest_logico": "e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c",
+  "geracao_quiesce": "2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z",
+  "mtime_origem": 1797288644,
+  "origem": "check-offline",
+  "projeto": "backuptest-1797288636",
+  "quiesce_id": "a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0",
+  "quiesce_timestamp": "2026-12-14T22:50:54Z",
+  "sha256": "3a637621b318bab2ed0568da8159166fec32fbd76cf482e6be0a3418ba228b65",
+  "user_version_origem": 9,
+  "volume_real": "backuptest-1797288636_dados_db"
+}
+sha256 confere? backup-20261214225055.db: OK
+
+==============================================================
+C13 — 5g: gate SEM --allow-migration recusa; COM --allow-migration passa
+==============================================================
+sem --allow-migration: rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901140480 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z id=a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+[backup-db] ERRO: falta a autorizacao explicita: use --verify-gate --project backuptest-1797288636 --allow-migration (o gate e a pre-condicao do unico caminho de deploy)
+PASS: 5g: sem --allow-migration o gate recusa (rc != 0) (valor=0)
+com --allow-migration: rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901132288 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z id=a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+[backup-db] GATE PASS: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db
+[backup-db] GATE PASS: user_version=9 digest_logico=e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c quiesce=a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+[backup-db] GATE PASS: snapshot=/tmp/opencode/task12-qa-1797288636/backups/backup-20261214225055.db sha256=3a637621b318bab2ed0568da8159166fec32fbd76cf482e6be0a3418ba228b65
+[backup-db] GATE PASS: caminho autorizado -- a migracao pode ser executada (--allow-migration)
+[backup-db] GATE PASS: origem nao foi alterada (user_version segue 9)
+PASS: 5g: a sequencia valida passa (exit 0) (valor=0)
+PASS: 5g: user_version continua 9 apos o gate (valor=9)
+
+==============================================================
+C14 — flaky_tests: 2 execucoes do gate (estabilidade)
+==============================================================
+execucao 1: rc=0 | execucao 2: rc=0
+PASS: flaky_tests: 2 execucoes do gate dao o mesmo rc (0) (valor=0)
+PASS: flaky_tests: 2a execucao rc=0 (valor=0)
+
+==============================================================
+C15 — 5g: escrita que preserva contagem e user_version (via WAL) -> digest diverge
+==============================================================
+digest antes: e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c
+digest depois: 9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+user_version depois: 9
+contagem de users (count+sum nao bastam, mas conferimos):
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901107712 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z id=a886aa77cf94ecebe6305369dbfbbe27517fafd9ffea6bd150937cfd46d0d7e0
+[backup-db] ERRO: a origem mudou depois do snapshot: digest logico divergente (origem=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61, snapshot=e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c) — recusa (o sha256 sozinho nao detectaria isto)
+PASS: 5g: escrita preservando contagem/uv diverge no digest -> recusa (rc != 0) (valor=0)
+a recusa cita o digest? 1
+PASS: 5g: a recusa cita o digest logico (contagem=1 >= 1)
+
+==============================================================
+C16 — 5g: app REINICIADA depois do quiesce -> snapshot E marcador invalidados
+==============================================================
+ Container backuptest-1797288636-app-1  Started
+ Container backuptest-1797288636-app-1  Stopped
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901091328 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: quiesce INVALIDADO: a geracao de parada do container mudou (marcador=2026-12-14T22:50:43.650701166Z|0|2026-12-14T22:50:51.017142154Z, atual=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z) — o app foi reiniciado depois do quiesce; snapshot e marcador invalidados
+PASS: 5g: reinicio depois do quiesce invalida o gate (rc != 0) (valor=0)
+a recusa cita a geracao de parada? 1
+PASS: 5g: a recusa cita a geracao de parada (contagem=1 >= 1)
+PASS: 5g: user_version continua 9 (o gate nao migra) (valor=9)
+
+==============================================================
+C17 — 5g: disco cai para 25 GiB - 1 depois do marcador -> gate recusa
+==============================================================
+--mark-quiesced rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901083136 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce marcado: /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json
+[backup-db] quiesce: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db user_version=9 geracao=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z id=2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a
+[backup-db] quiesce: mtime_check=ok(mtime<=finished_at)
+PASS: C17: novo marcador emitido (valor=0)
+--check-offline rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72901074944 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] snapshot offline: /tmp/opencode/task12-qa-1797288636/backups2/backup-20261214225113.db
+[backup-db] integrity_check=ok user_version_origem=9 digest_logico=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+[backup-db] sha256: d19f5497f6b1127ed6c240bd69d453d2065347e3890bd4c3491a76c8018c3f4f
+[backup-db] sha256_file: /tmp/opencode/task12-qa-1797288636/backups2/backup-20261214225113.db.sha256
+[backup-db] meta: /tmp/opencode/task12-qa-1797288636/backups2/backup-20261214225113.db.meta.json
+[backup-db] quiesce de referencia: 2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a
+novo snapshot: /tmp/opencode/task12-qa-1797288636/backups2/backup-20261214225113.db
+gate com 25GiB-1 bytes: rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] ERRO: gate de disco: 26843545599 bytes livres < 26843545600 bytes (25 GiB) — sem espaco, nada e feito
+PASS: 5g: gate revalida o disco em bytes exatos -> recusa (rc != 0) (valor=0)
+
+==============================================================
+C18 — 5g: snapshot de OUTRO projeto -> recusa
+==============================================================
+ Container backuptest2-1797288636-app-1  Starting
+ Container backuptest2-1797288636-app-1  Started
+DB2: /var/lib/docker/volumes/backuptest2-1797288636_dados_db/_data/app.db uv=9
+ Container backuptest2-1797288636-app-1  Stopped
+--mark-quiesced PROJ2 rc=0
+[backup-db] alvo: projeto=backuptest2-1797288636 volume=backuptest2-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest2-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900698112 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce marcado: /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest2-1797288636.json
+[backup-db] quiesce: projeto=backuptest2-1797288636 volume=backuptest2-1797288636_dados_db user_version=9 geracao=2026-12-14T22:51:13.669767295Z|0|2026-12-14T22:51:16.447300492Z id=208fc723efab1d3ce689aad036b53d65c50ef2d8b2b6e1c065a9edbb9ad16f35
+[backup-db] quiesce: mtime_check=ok(mtime<=finished_at)
+PASS: C18: marcador do PROJ2 emitido (valor=0)
+--check-offline PROJ2 rc=0
+[backup-db] alvo: projeto=backuptest2-1797288636 volume=backuptest2-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest2-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900681728 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] snapshot offline: /tmp/opencode/task12-qa-1797288636/backups3/backup-20261214225120.db
+[backup-db] integrity_check=ok user_version_origem=9 digest_logico=e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c
+[backup-db] sha256: 3a637621b318bab2ed0568da8159166fec32fbd76cf482e6be0a3418ba228b65
+[backup-db] sha256_file: /tmp/opencode/task12-qa-1797288636/backups3/backup-20261214225120.db.sha256
+[backup-db] meta: /tmp/opencode/task12-qa-1797288636/backups3/backup-20261214225120.db.meta.json
+[backup-db] quiesce de referencia: 208fc723efab1d3ce689aad036b53d65c50ef2d8b2b6e1c065a9edbb9ad16f35
+SNAP2: /tmp/opencode/task12-qa-1797288636/backups3/backup-20261214225120.db
+gate do PROJ com o snapshot do PROJ2: rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900587520 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z id=2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a
+[backup-db] ERRO: snapshot de outro projeto (meta=backuptest2-1797288636, destino=backuptest-1797288636) — recusa (o sha256 prova a integridade da copia, nao a pertencia ao destino)
+PASS: 5g: snapshot de outro projeto -> recusa (rc != 0) (valor=0)
+a recusa cita 'outro projeto'? 1
+PASS: 5g: a recusa cita 'outro projeto' (contagem=1 >= 1)
+
+==============================================================
+C19 — malformed_input: .meta.json corrompido -> recusa
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900575232 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z id=2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a
+[backup-db] ERRO: metadado inconsistente: sha256 do .meta.json (0000000000000000000000000000000000000000000000000000000000000000) != sha256 da copia (d19f5497f6b1127ed6c240bd69d453d2065347e3890bd4c3491a76c8018c3f4f)
+PASS: malformed_input: .meta.json com sha256 divergente -> recusa (rc != 0) (valor=0)
+rc com .meta.json invalido: 1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900571136 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z id=2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a
+[backup-db] ERRO: metadado inconsistente: sha256 do .meta.json () != sha256 da copia (d19f5497f6b1127ed6c240bd69d453d2065347e3890bd4c3491a76c8018c3f4f)
+PASS: malformed_input: .meta.json nao-JSON -> recusa (rc != 0) (valor=0)
+
+==============================================================
+C20 — malformed_input: marcador corrompido / --project ausente ou inexistente
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900554752 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: marcador de quiesce invalido (sem geracao_quiesce): /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json
+PASS: malformed_input: marcador sem geracao_quiesce -> recusa (rc != 0) (valor=0)
+rc sem --project: 2
+[backup-db] ERRO: --project <proj> e obrigatorio
+PASS: malformed_input: --project ausente -> recusa (rc != 0) (valor=0)
+rc com projeto inexistente: 1
+[backup-db] ERRO: volume nao-existe-xyz_dados_db nao existe (projeto nao-existe-xyz): nada a fazer
+PASS: malformed_input: projeto inexistente -> recusa (rc != 0) (valor=0)
+o volume do projeto inexistente NAO foi criado:
+0
+
+==============================================================
+C21 — stale_state: marcador de um ciclo ANTERIOR -> recusa
+==============================================================
+marca o quiesce de novo (ciclo 2) e tenta com o snapshot do ciclo 1
+quiesce_id atual (ciclo 2): ccebda1598c2cc143a39bac6dcc4af113457941a32f268cb660440373875db93
+quiesce_id do snapshot (ciclo 1): 2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900538368 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z id=ccebda1598c2cc143a39bac6dcc4af113457941a32f268cb660440373875db93
+[backup-db] ERRO: snapshot de um quiesce ANTERIOR (meta=2c46c7769bd66496380911aaadba4b7f9a13bbc0fc1be4b4652d4d2bdbd3484a, vigente=ccebda1598c2cc143a39bac6dcc4af113457941a32f268cb660440373875db93) — recusa
+PASS: stale_state: snapshot de um quiesce anterior -> recusa (rc != 0) (valor=0)
+a recusa cita 'quiesce ANTERIOR'? 1
+PASS: stale_state: a recusa cita 'quiesce ANTERIOR' (contagem=1 >= 1)
+
+==============================================================
+C22 — 0: --restore-real sem ALLOW_RESTORE=1 nao escreve nada
+==============================================================
+rc=1
+[backup-db] ERRO: restauracao real exige ALLOW_RESTORE=1 no ambiente (autorizacao 1 de 2) — nada foi escrito
+PASS: 0: --restore-real sem ALLOW_RESTORE=1 aborta (rc != 0) (valor=0)
+PASS: 0: o banco alvo nao foi alterado (uv) (valor=9)
+PASS: 0: o banco alvo nao foi alterado (digest) (valor=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61)
+rc=1 (so --confirm-restore)
+[backup-db] ERRO: restauracao real exige ALLOW_RESTORE=1 no ambiente (autorizacao 1 de 2) — nada foi escrito
+PASS: 0: --restore-real so com --confirm-restore tambem aborta (rc != 0) (valor=0)
+PASS: 0: o banco alvo segue intacto (valor=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61)
+
+==============================================================
+C23 — 6d: --restore-real com escritor ativo (app no ar) recusa sem alterar nada
+==============================================================
+ Container backuptest-1797288636-app-1  Started
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] ERRO: quiesce nao vigente: o container 'app' do projeto backuptest-1797288636 esta DE PE (escritor ativo)
+PASS: 6d: --restore-real recusa com escritor ativo (rc != 0) (valor=0)
+PASS: 6d: o .db mantem o user_version original (valor=9)
+PASS: 6d: o .db mantem o digest logico original (valor=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61)
+ Container backuptest-1797288636-app-1  Stopped
+
+==============================================================
+C24 — 6d2: --restore-real RECUSA snapshot de outro alvo (PROJ2 -> PROJ)
+==============================================================
+total 92
+drwxr-xr-x 2 root root  4096 Dec 14 22:51 .
+drwx-----x 3 root root  4096 Dec 14 22:50 ..
+-rw-r--r-- 1 root root 81920 Dec 14 22:51 app.db
+rc=1
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] ERRO: quiesce INVALIDADO: a geracao de parada do container mudou (marcador=2026-12-14T22:51:00.273897997Z|0|2026-12-14T22:51:08.852962192Z, atual=2026-12-14T22:51:24.839698322Z|0|2026-12-14T22:51:33.756489923Z) — o app foi reiniciado depois do quiesce; snapshot e marcador invalidados
+PASS: 6d2: snapshot de outro projeto -> --restore-real recusa (rc != 0) (valor=0)
+PASS: 6d2: o banco de PROJ ficou intacto (uv) (valor=9)
+PASS: 6d2: o banco de PROJ ficou intacto (digest) (valor=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61)
+sidecars -wal/-shm de PROJ (nao podem ter sido tocados):
+total 92
+drwxr-xr-x 2 root root  4096 Dec 14 22:51 .
+drwx-----x 3 root root  4096 Dec 14 22:50 ..
+-rw-r--r-- 1 root root 81920 Dec 14 22:51 app.db
+
+==============================================================
+C24b — 6d2: o MESMO snapshot no projeto DE ORIGEM -> passa (swap atomico)
+==============================================================
+estado antes: uv=9 digest=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+total 92
+drwxr-xr-x 2 root root  4096 Dec 14 22:51 .
+drwx-----x 3 root root  4096 Dec 14 22:50 ..
+-rw-r--r-- 1 root root 81920 Dec 14 22:51 app.db
+--mark-quiesced rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900485120 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce marcado: /tmp/opencode/task12-qa-1797288636/evidence/quiesce-backuptest-1797288636.json
+[backup-db] quiesce: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db user_version=9 geracao=2026-12-14T22:51:24.839698322Z|0|2026-12-14T22:51:33.756489923Z id=128248e5e18baced9d35d164131621f6aced8e79012eed04630ab7df39c06ad2
+[backup-db] quiesce: mtime_check=ok(mtime<=finished_at)
+PASS: C24b: marcador vigente para o restore (valor=0)
+--check-offline rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72900472832 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] snapshot offline: /tmp/opencode/task12-qa-1797288636/backups4/backup-20261214225138.db
+[backup-db] integrity_check=ok user_version_origem=9 digest_logico=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+[backup-db] sha256: d19f5497f6b1127ed6c240bd69d453d2065347e3890bd4c3491a76c8018c3f4f
+[backup-db] sha256_file: /tmp/opencode/task12-qa-1797288636/backups4/backup-20261214225138.db.sha256
+[backup-db] meta: /tmp/opencode/task12-qa-1797288636/backups4/backup-20261214225138.db.meta.json
+[backup-db] quiesce de referencia: 128248e5e18baced9d35d164131621f6aced8e79012eed04630ab7df39c06ad2
+PASS: C24b: snapshot v9 do quiesce corrente (valor=0)
+snapshot a restaurar: /tmp/opencode/task12-qa-1797288636/backups4/backup-20261214225138.db
+o snapshot a restaurar tem digest: 9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+o snapshot tem user_version: 9
+/tmp/opencode/task12-qa.sh: line 516: 658176 Killed                  python3 - "$DB" "$QA_DIR/wal-holder.log" <<'PY'
+import sqlite3, sys, time
+db, log = sys.argv[1], sys.argv[2]
+c = sqlite3.connect(db, isolation_level=None)
+c.execute("PRAGMA journal_mode=WAL")
+c.execute("PRAGMA wal_autocheckpoint=0")
+c.execute("INSERT INTO users(email, nome, senha_hash, criado_em) VALUES('wal@local','WAL','x','2026-12-14')")
+c.execute("PRAGMA user_version=10")
+open(log, "w").write("WAL gravado, conexao viva\n")
+time.sleep(600)
+PY
+
+estado com WAL (escritor encerrado): uv=10 digest=74714b422822decf774ff9942bffd8c629fdabbcb9baf7cd0a8abf965d15f004
+total 140
+drwxr-xr-x 2 root root  4096 Dec 14 22:51 .
+drwx-----x 3 root root  4096 Dec 14 22:50 ..
+-rw-r--r-- 1 root root 81920 Dec 14 22:51 app.db
+-rw-r--r-- 1 root root 32768 Dec 14 22:51 app.db-shm
+-rw-r--r-- 1 root root 12392 Dec 14 22:51 app.db-wal
+PASS: C24b: o WAL vivo criou o sidecar -wal (valor=0)
+rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] quiesce vigente: geracao=2026-12-14T22:51:24.839698322Z|0|2026-12-14T22:51:33.756489923Z id=128248e5e18baced9d35d164131621f6aced8e79012eed04630ab7df39c06ad2
+{"db": "/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data/app.db", "ok": true, "stamp": "20261214225144"}
+[backup-db] restauracao real concluida: /var/lib/docker/volumes/backuptest-1797288636_dados_db/_data/app.db
+[backup-db] restauracao: user_version=9 integrity_check=ok digest_logico=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+[backup-db] restauracao: sidecars -wal/-shm do banco substituido foram removidos
+PASS: 6d2: o mesmo snapshot no projeto de origem -> restaura (rc=0) (valor=0)
+estado depois: uv=9 digest=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+PASS: 6d2: pos-restauracao o user_version == o do snapshot (9) (valor=9)
+PASS: 6d2: pos-restauracao o conteudo logico == o do snapshot (valor=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61)
+integrity_check pos-restauracao: ok
+PASS: 6d2: integrity_check pos-restauracao = ok (valor=ok)
+sidecars -wal/-shm do banco substituido (nao podem sobrar):
+total 88
+drwxr-xr-x 2 root root  4096 Dec 14 22:51 .
+drwx-----x 3 root root  4096 Dec 14 22:50 ..
+-rw-r--r-- 1 root root 81920 Dec 14 22:51 app.db
+PASS: 6d2: o -wal antigo nao existe mais no diretorio (valor=0)
+PASS: 6d2: o -shm antigo nao existe mais no diretorio (valor=0)
+estado final do C24b: uv=9 digest=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61
+PASS: C24b: o volume ficou em v9 (o restore funcionou) (valor=9)
+
+==============================================================
+C24c — 5g: apos o restore, o gate revalida a origem (o digest voltou ao do snapshot)
+==============================================================
+rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899870720 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:51:24.839698322Z|0|2026-12-14T22:51:33.756489923Z id=128248e5e18baced9d35d164131621f6aced8e79012eed04630ab7df39c06ad2
+[backup-db] aviso: mtime da origem mudou (1797288693 -> 1797288704) sem mudanca de conteudo logico
+[backup-db] GATE PASS: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db
+[backup-db] GATE PASS: user_version=9 digest_logico=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61 quiesce=128248e5e18baced9d35d164131621f6aced8e79012eed04630ab7df39c06ad2
+[backup-db] GATE PASS: snapshot=/tmp/opencode/task12-qa-1797288636/backups4/backup-20261214225138.db sha256=d19f5497f6b1127ed6c240bd69d453d2065347e3890bd4c3491a76c8018c3f4f
+[backup-db] GATE PASS: caminho autorizado -- a migracao pode ser executada (--allow-migration)
+[backup-db] GATE PASS: origem nao foi alterada (user_version segue 9)
+o gate deve passar (a origem voltou a ser a imagem do snapshot)
+PASS: C24c: o gate volta a passar apos o restore (valor=0)
+
+==============================================================
+C25 — 4: --restore-drill roda sobre COPIA e confere COUNT(*) FROM users
+==============================================================
+rc=0
+[backup-db] alvo: projeto=backuptest-1797288636 volume=backuptest-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899866624 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ensaio de restore (em COPIA): /tmp/opencode/task12-qa-1797288636/backups2/backup-20261214225113.db
+[backup-db] integrity_check=ok
+[backup-db] COUNT(*) FROM users: backup=1 original=1
+[backup-db] digest logico: copia=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61 original=9c64b9dd11c4e49d8e0093afa5edfd94b9699436c5f4a9c21bdb9bcedd1d8d61 (iguais)
+[backup-db] ensaio OK: o backup e restauravel (nada foi escrito no volume real)
+PASS: 4: --restore-drill termina com 0 (valor=0)
+imprime COUNT(*) FROM users? 1
+PASS: 4: o ensaio imprime COUNT(*) FROM users (contagem=1 >= 1)
+o ensaio diz 'COPIA'? 1
+PASS: 4: o ensaio deixa claro que roda em COPIA (contagem=1 >= 1)
+
+==============================================================
+C26 — 2: volume vazio (sem banco) -> erro claro, sem backup
+==============================================================
+volume vazio: /var/lib/docker/volumes/backuptest-empty-1797288636_dados_db/_data
+conteudo: 
+rc=1
+[backup-db] alvo: projeto=backuptest-empty-1797288636 volume=backuptest-empty-1797288636_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-empty-1797288636_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899846144 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: banco alvo ausente: /var/lib/docker/volumes/backuptest-empty-1797288636_dados_db/_data/app.db (volume vazio) — nada a copiar
+PASS: 2: volume vazio -> erro claro (rc != 0) (valor=0)
+a mensagem cita o banco ausente? 1
+PASS: 2: a mensagem cita o banco ausente (contagem=1 >= 1)
+backups criados? 0
+PASS: 2: nenhum backup criado no volume vazio (valor=0)
+
+==============================================================
+C27 — 5d (--project padrao com --allow-default-project): so LE, nao escreve
+==============================================================
+o volume padrao esta PARADO (sem container)?
+arquivos no volume padrao antes: app.db 
+user_version do volume padrao antes: 9
+rc=0
+[backup-db] alvo: projeto=ingles-ia-local volume=ingles-ia-local_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/ingles-ia-local_dados_db/_data DB_PATH_alvo=/data/db/app.db
+{"DB_PATH_alvo": "/data/db/app.db", "db_path_host": "/var/lib/docker/volumes/ingles-ia-local_dados_db/_data/app.db", "mountpoint": "/var/lib/docker/volumes/ingles-ia-local_dados_db/_data", "projeto": "ingles-ia-local", "volume_logico": "dados_db", "volume_real": "ingles-ia-local_dados_db"}
+PASS: 5d: com --allow-default-project resolve o alvo padrao (valor=0)
+arquivos no volume padrao depois: app.db 
+PASS: 5d: o volume padrao NAO foi tocado (mesmos arquivos) (valor=app.db )
+PASS: 5d: o user_version do volume padrao nao mudou (valor=9)
+
+==============================================================
+C28 — audit_prod.sh --read-only: NENHUMA operacao de Compose (binario docker falso)
+==============================================================
+rc=0
+[audit_prod] modo --read-only: NENHUMA operacao de Compose (up/stop/down/exec).
+[audit_prod] projeto resolvido: backuptest-1797288636 (volume=backuptest-1797288636_dados_db) DB_PATH=/data/db/app.db
+[audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
+[audit_prod] relatorio -> /tmp/opencode/task12-qa-1797288636/prod-audit-readonly.json
+[audit_prod] modo=read-only projeto=backuptest-1797288636 stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=67.89 (>= 25) verdict_pass=True
+[audit_prod] PASS: producao inalterada, bind 127.0.0.1:3199, disco ok.
+chamadas registradas no log do docker falso:
+docker compose -p backuptest-1797288636 --env-file .env.example config --format json
+docker volume inspect backuptest-1797288636_dados_db --format {{ .Mountpoint }}
+docker ps --format {{.Names}} {{.Ports}}
+docker ps -a --format {{.Names}} {{.Status}}
+docker ps --filter label=com.docker.compose.project=backuptest-1797288636 --filter label=com.docker.compose.service=app --filter status=running --format {{.ID}}
+docker ps --format {{.Names}} {{.Ports}}
+docker ps -a --format {{.Names}} {{.Status}}
+operacoes de Compose registradas: 0
+PASS: e2: zero operacoes de Compose no --read-only (valor=0)
+o relatorio JSON:
+{
+  "modo": "read-only",
+  "projeto": "backuptest-1797288636",
+  "stack_running": false,
+  "probe_health": "SKIPPED (stack parada)",
+  "skipped": [
+    {
+      "check": "app_port_bind_ok",
+      "motivo": "SKIPPED (stack parada)"
+    },
+    {
+      "check": "app_port_bind_before_ok",
+      "motivo": "SKIPPED (stack parada)"
+    },
+    {
+      "check": "app_port_mapping_ok",
+      "motivo": "SKIPPED (stack parada)"
+    }
+  ],
+  "checks": {
+    "prod_ports_unchanged": true,
+    "app_port_bind_ok": null,
+    "app_port_bind_before_ok": null,
+    "foreign_containers_unchanged": true,
+    "app_port_mapping_ok": null,
+    "llm_no_published_port": true,
+    "no_extra_app_port_mapping": true,
+    "disk_headroom_ok": true,
+    "hashes_recorded_and_stable": true
+  },
+  "verdict": {
+    "pass": true
+  }
+}
+
+==============================================================
+C29 — audit_prod.sh --read-only com a stack DE PE (exit 0 nos DOIS estados)
+==============================================================
+ Container backuptest-1797288636-app-1  Started
+rc=0
+[audit_prod] modo --read-only: NENHUMA operacao de Compose (up/stop/down/exec).
+[audit_prod] projeto resolvido: backuptest-1797288636 (volume=backuptest-1797288636_dados_db) DB_PATH=/data/db/app.db
+[audit_prod] stack de pe: probe completo em http://127.0.0.1:3199/health ...
+[audit_prod] relatorio -> /tmp/opencode/task12-qa-1797288636/prod-audit-readonly-up.json
+[audit_prod] modo=read-only projeto=backuptest-1797288636 stack_running=True probe=ok prod_ports_unchanged=True bind_ok=True foreign_unchanged=True app_mapping_ok=True llm_no_publish=True no_extra_mapping=True disk_gib=67.89 (>= 25) verdict_pass=True
+[audit_prod] PASS: producao inalterada, bind 127.0.0.1:3199, disco ok.
+PASS: e2: --read-only com a stack de pe termina com 0 (valor=0)
+operacoes de Compose registradas (stack de pe): 0
+PASS: e2: zero operacoes de Compose com a stack de pe (valor=0)
+o relatorio JSON:
+{
+  "modo": "read-only",
+  "projeto": "backuptest-1797288636",
+  "stack_running": true,
+  "probe_health": "ok",
+  "checks": {
+    "prod_ports_unchanged": true,
+    "app_port_bind_ok": true,
+    "app_port_bind_before_ok": true,
+    "foreign_containers_unchanged": true,
+    "app_port_mapping_ok": true,
+    "llm_no_published_port": true,
+    "no_extra_app_port_mapping": true,
+    "disk_headroom_ok": true,
+    "hashes_recorded_and_stable": true
+  },
+  "verdict": {
+    "pass": true
+  }
+}
+
+==============================================================
+C30 — e2: modo PADRAO do auditor em v9 RECUSA o 'up' (nao sobe, nao migra)
+==============================================================
+ Container backuptest-1797288636-app-1  Stopped
+user_version do banco de PROJ (deve ser 9): 9
+PASS: C30: pre-condicao v9 para o teste do modo padrao (valor=9)
+rc=1
+[audit_prod] modo padrao: checagens estaticas + gate do 'up' (projeto=backuptest-1797288636).
+[audit_prod] RECUSA: user_version do banco do projeto backuptest-1797288636 = 9, versao corrente = 10.
+[audit_prod] RECUSA: o modo padrao NAO e um caminho de deploy (o startup executa db.init_db() = migracao). Nada foi subido, nada foi migrado.
+[audit_prod] Unico caminho de deploy (docs/runbook.md):
+[audit_prod]   1) scripts/backup-db.sh --mark-quiesced --project backuptest-1797288636   (disco >= 25 GiB + app parada)
+[audit_prod]   2) scripts/backup-db.sh --check-offline --project backuptest-1797288636   (snapshot offline verificado)
+[audit_prod]   3) scripts/backup-db.sh --verify-gate --project backuptest-1797288636 --allow-migration
+[audit_prod]   4) docker compose -p backuptest-1797288636 up -d
+PASS: e2: modo padrao em v9 recusa (rc != 0) (valor=0)
+operacoes de Compose 'up' registradas: 0
+PASS: e2: modo padrao em v9 NAO chama compose up (valor=0)
+PASS: e2: user_version continua 9 (nada migrou) (valor=9)
+o relatorio aponta o caminho do runbook? 1
+PASS: e2: o relatorio aponta o unico caminho de deploy (contagem=1 >= 1)
+
+==============================================================
+C31 — dirty_worktree: o script nao depende do estado do git
+==============================================================
+git status do worktree:
+ M .omo/evidence/plano-estudo-real/task-12-plano-estudo-real.txt
+?? .omo/briefs/
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+PASS: dirty_worktree: o script funciona com o worktree sujo (valor=0)
+
+==============================================================
+C32 — misleading_success_output: confirmacao por PRAGMA/SELECT proprios
+==============================================================
+user_version lido direto do arquivo do volume (sqlite3 CLI do host):
+9
+users no banco (SELECT COUNT(*)):
+1
+o --verify-gate NAO imprime 'GATE PASS' quando recusa:
+rc=1; 'GATE PASS' no output? 0
+PASS: misleading_success_output: recusa nao imprime GATE PASS (valor=0)
+
+==============================================================
+RESUMO
+==============================================================
+PASS=87 FAIL=0
+QA_DIR=/tmp/opencode/task12-qa-1797288636
+PROJ=backuptest-1797288636 PROJ2=backuptest2-1797288636
+
+==============================================================
+C33 — cleanup: o projeto descartavel e o volume nomeado sao removidos
+==============================================================
+containers antes: backuptest2-1797288636-app-1 backuptest-1797288636-app-1 
+ Container backuptest-1797288636-app-1  Removed
+ Network backuptest-1797288636_default  Removing
+ Network backuptest-1797288636_default  Removed
+ Container backuptest2-1797288636-app-1  Removed
+ Network backuptest2-1797288636_default  Removing
+ Network backuptest2-1797288636_default  Removed
+backuptest-1797288636_dados_db
+backuptest-1797288636_modelos_voz
+backuptest2-1797288636_dados_db
+backuptest2-1797288636_modelos_voz
+volumes remanescentes: 0
+containers remanescentes: 0
+PASS: cleanup: nenhum volume do projeto de teste sobrou (valor=0)
+PASS: cleanup: nenhum container do projeto de teste sobrou (valor=0)
+
+PASS=89 FAIL=0
+
+## 3. Classes adversariais adicionais (hung_commands, cancel/resume, prompt_injection)
+
+
+==============================================================
+A0 — preparo: projeto descartavel de pe
+==============================================================
+ Container backuptest-adv-1797288722-app-1  Created
+ Container backuptest-adv-1797288722-app-1  Starting
+ Container backuptest-adv-1797288722-app-1  Started
+health: {"status":"ok","llm":"down","stt_provider":"local","provider":"local","provider_
+DB: /var/lib/docker/volumes/backuptest-adv-1797288722_dados_db/_data/app.db
+
+==============================================================
+A1 — hung_commands: o script NAO fica pendurado (timeout proprio, sem espera infinita)
+==============================================================
+rc=124 elapsed=45s
+PASS: hung_commands: o comando nao rodou ate o fim (rc != 0) (valor=0)
+PASS: hung_commands: a execucao foi interrompida dentro do timeout (elapsed < 60s) (valor=0)
+
+==============================================================
+A2 — repeated_interruptions: SIGINT/SIGTERM no meio nao deixa lixo no volume
+==============================================================
+ Container backuptest-adv-1797288722-app-1  Stopped
+arquivos antes: app.db 
+interrupcao 1: rc=0
+interrupcao 2: rc=0
+interrupcao 3: rc=0
+arquivos depois: app.db 
+PASS: repeated_interruptions: o volume nao ganhou arquivo novo (valor=app.db )
+PASS: repeated_interruptions: o .db continua la (valor=0)
+
+==============================================================
+A3 — cancel/resume: retomar uma execucao interrompida NAO deixa estado parcial
+==============================================================
+backups possiveis: backup-20261214225254.db backup-20261214225254.db.meta.json backup-20261214225254.db.sha256 backup-20261214225255.db backup-20261214225255.db.meta.json backup-20261214225255.db.sha256 backup-20261214225256.db backup-20261214225256.db.meta.json backup-20261214225256.db.sha256 
+checksum ok: backup-20261214225254.db
+checksum ok: backup-20261214225255.db
+checksum ok: backup-20261214225256.db
+PASS: cancel/resume: nenhum snapshot parcial sem .sha256 (valor=0)
+
+==============================================================
+A4 — prompt_injection: conteudo de arquivo NAO pode virar comando do script
+==============================================================
+rc=1
+[backup-db] alvo: projeto=backuptest-adv-1797288722 volume=backuptest-adv-1797288722_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-adv-1797288722_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899436544 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:52:02.653206018Z|0|2026-12-14T22:52:50.399077342Z id=182fe6fe76c366a34023ee80121dee7fc62a512edf059abd4256e207a31ec6bb
+[backup-db] ERRO: snapshot de outro projeto (meta=x'; touch /tmp/opencode/task12-adv-1797288722/INJECTED; echo ', destino=backuptest-adv-1797288722) — recusa (o sha256 prova a integridade da copia, nao a pertencia ao destino)
+PASS: prompt_injection: o gate recusa o metadado com injecao (valor=0)
+PASS: prompt_injection: NENHUM comando foi executado (canary ausente) (valor=0)
+PASS: prompt_injection: a recusa cita 'outro projeto' (contagem=1 >= 1)
+
+==============================================================
+A5 — dirty_worktree: o script funciona com o worktree sujo
+==============================================================
+ M .omo/evidence/plano-estudo-real/task-12-plano-estudo-real.txt
+?? .omo/briefs/
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+PASS: dirty_worktree: --resolve-target funciona (valor=0)
+
+==============================================================
+A6 — cleanup: o projeto descartavel e o volume sao removidos
+==============================================================
+ Container backuptest-adv-1797288722-app-1  Removed
+ Network backuptest-adv-1797288722_default  Removing
+ Network backuptest-adv-1797288722_default  Removed
+backuptest-adv-1797288722_dados_db
+backuptest-adv-1797288722_modelos_voz
+volumes remanescentes do projeto de teste: 0
+PASS: cleanup: nenhum volume do projeto de teste sobrou (valor=0)
+PASS: cleanup: nenhum container do projeto de teste sobrou (valor=0)
+
+==============================================================
+RESUMO adversarial
+==============================================================
+PASS=11 FAIL=0
+
+## 3b. Recusas isoladas do --verify-gate (DB_PATH/volume divergentes, app de pe, checksum)
+
+ Container backuptest-x-1797288778-app-1  Starting
+ Container backuptest-x-1797288778-app-1  Started
+DB: /var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data/app.db
+
+==============================
+X1 — preparo: quiesce + snapshot com o gate valendo
+==============================
+ Container backuptest-x-1797288778-app-1  Stopped
+mark-quiesced rc=0
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899391488 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce marcado: /tmp/opencode/task12-x-1797288778/evidence/quiesce-backuptest-x-1797288778.json
+[backup-db] quiesce: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db user_version=9 geracao=2026-12-14T22:52:58.644995715Z|0|2026-12-14T22:53:01.294396495Z id=6df0d4f7b7fcf4371edc2a85e86fec97854d896d762819ed8fcc59e2cd9c2623
+[backup-db] quiesce: mtime_check=ok(mtime<=finished_at)
+PASS: X1: marcador emitido (valor=0)
+check-offline rc=0
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899383296 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] snapshot offline: /tmp/opencode/task12-x-1797288778/backups/backup-20261214225305.db
+[backup-db] integrity_check=ok user_version_origem=9 digest_logico=e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c
+[backup-db] sha256: 3a637621b318bab2ed0568da8159166fec32fbd76cf482e6be0a3418ba228b65
+[backup-db] sha256_file: /tmp/opencode/task12-x-1797288778/backups/backup-20261214225305.db.sha256
+[backup-db] meta: /tmp/opencode/task12-x-1797288778/backups/backup-20261214225305.db.meta.json
+[backup-db] quiesce de referencia: 6df0d4f7b7fcf4371edc2a85e86fec97854d896d762819ed8fcc59e2cd9c2623
+PASS: X1: snapshot emitido (valor=0)
+SNAP: /tmp/opencode/task12-x-1797288778/backups/backup-20261214225305.db
+gate rc=0 (deve passar)
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899284992 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:52:58.644995715Z|0|2026-12-14T22:53:01.294396495Z id=6df0d4f7b7fcf4371edc2a85e86fec97854d896d762819ed8fcc59e2cd9c2623
+[backup-db] GATE PASS: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db
+[backup-db] GATE PASS: user_version=9 digest_logico=e952ce1774a64e411ab6b0b1eaa3232c0a7c1f1384bf6c62097ed32c6e604e3c quiesce=6df0d4f7b7fcf4371edc2a85e86fec97854d896d762819ed8fcc59e2cd9c2623
+[backup-db] GATE PASS: snapshot=/tmp/opencode/task12-x-1797288778/backups/backup-20261214225305.db sha256=3a637621b318bab2ed0568da8159166fec32fbd76cf482e6be0a3418ba228b65
+[backup-db] GATE PASS: caminho autorizado -- a migracao pode ser executada (--allow-migration)
+[backup-db] GATE PASS: origem nao foi alterada (user_version segue 9)
+PASS: X1: o gate passa na sequencia valida (valor=0)
+
+==============================
+X2 — (i) DB_PATH divergente no .meta.json -> recusa
+==============================
+rc=1
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899276800 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:52:58.644995715Z|0|2026-12-14T22:53:01.294396495Z id=6df0d4f7b7fcf4371edc2a85e86fec97854d896d762819ed8fcc59e2cd9c2623
+[backup-db] ERRO: snapshot de outro DB_PATH (meta=/data/db/OUTRO.db, destino=/data/db/app.db) — recusa
+PASS: X2: DB_PATH divergente -> recusa (rc != 0) (valor=0)
+PASS: X2: a recusa cita 'DB_PATH' (contagem=2 >= 1)
+
+==============================
+X3 — (vi) volume divergente no .meta.json -> recusa
+==============================
+rc=1
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72899268608 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:52:58.644995715Z|0|2026-12-14T22:53:01.294396495Z id=6df0d4f7b7fcf4371edc2a85e86fec97854d896d762819ed8fcc59e2cd9c2623
+[backup-db] ERRO: snapshot de outro volume (meta=outro-projeto_dados_db, destino=backuptest-x-1797288778_dados_db) — recusa
+PASS: X3: volume divergente -> recusa (rc != 0) (valor=0)
+PASS: X3: a recusa cita 'outro volume' (contagem=1 >= 1)
+
+==============================
+X4 — (ii) app DE PE (escritor ativo) com marcador vigente -> recusa
+==============================
+ Container backuptest-x-1797288778-app-1  Started
+rc=1
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72896139264 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] ERRO: quiesce nao vigente: o container 'app' do projeto backuptest-x-1797288778 esta DE PE (escritor ativo)
+PASS: X4: app de pe -> recusa (rc != 0) (valor=0)
+PASS: X4: a recusa cita 'DE PE' (contagem=1 >= 1)
+
+==============================
+X5 — (iii) checksum quebrado -> recusa
+==============================
+ Container backuptest-x-1797288778-app-1  Stopped
+SNAP2: /tmp/opencode/task12-x-1797288778/backups/backup-20261214225320.db
+rc=1
+[backup-db] alvo: projeto=backuptest-x-1797288778 volume=backuptest-x-1797288778_dados_db (chave dados_db)
+[backup-db] alvo: mountpoint=/var/lib/docker/volumes/backuptest-x-1797288778_dados_db/_data DB_PATH_alvo=/data/db/app.db
+[backup-db] gate de disco: 72895647744 bytes livres >= 26843545600 bytes (25 GiB)
+[backup-db] quiesce vigente: geracao=2026-12-14T22:53:07.804136316Z|0|2026-12-14T22:53:16.574141262Z id=b5e52b4d318840f7524ffd369dc064cdf4157b1c9e0352a56dde357b9126ae7b
+[backup-db] ERRO: checksum do snapshot nao confere com /tmp/opencode/task12-x-1797288778/backups/backup-20261214225320.db.sha256
+PASS: X5: checksum quebrado -> recusa (rc != 0) (valor=0)
+PASS: X5: a recusa cita o checksum (contagem=1 >= 1)
+
+==============================
+X6 — cleanup
+==============================
+ Network backuptest-x-1797288778_default  Removing
+ Network backuptest-x-1797288778_default  Removed
+backuptest-x-1797288778_dados_db
+backuptest-x-1797288778_modelos_voz
+volumes remanescentes: 0
+PASS: X6: cleanup completo (valor=0)
+
+==============================
+RESUMO
+==============================
+PASS=12 FAIL=0
+
+## 4. Cleanup
+
+Projetos descartaveis usados nesta execucao e o que sobrou:
+  volumes com 'backuptest':
+    (nenhum)
+  containers com 'backuptest':
+    (nenhum)
+  volumes do projeto PADRAO (nao podem ter sido tocados):
+local     ingles-ia-local_dados_db
+local     ingles-ia-local_modelos_voz
+  conteudo do volume do projeto padrao:
+total 248
+drwxr-xr-x 2 root root   4096 Dec 12 02:06 .
+drwx-----x 3 root root   4096 Dec 11 15:55 ..
+-rw-r--r-- 1 root root 245760 Dec 12 02:06 app.db
+  user_version do banco de PRODUCAO (nao pode ter mudado):
+9
+  containers de PRODUCAO (waha/mockbird) — devem estar intactos:
+mockbird_v2_prod_api Up 10 days
+mockbird_v2_prod_db Up 2 weeks (healthy)
+mockbird_v2_api Up 10 days
+mockbird_v2_db Up 3 weeks (healthy)
+waha-waha-1 Up 3 weeks
+
+## 5. Estado do repo
+
+db47378 chore(omo): evidencia do manual-QA do todo 12 (backup verificado e gate de migracao)
+6b9c9e1 test(backup): cobre o gate de deploy e o digest logico do backup
+5a61307 chore(scripts): backup verificado do SQLite e gate de deploy da migracao
+
+ M .omo/evidence/plano-estudo-real/task-12-plano-estudo-real.txt
+?? .omo/briefs/
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+
+FIM DA EVIDENCIA — 2026-12-14T22:53:21Z

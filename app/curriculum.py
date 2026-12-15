@@ -350,6 +350,33 @@ def placement_tasks() -> list[dict[str, Any]]:
 # ---------------------------------------------------------------------------
 
 
+def unit_vocab(unit_id: str) -> list[dict[str, str]]:
+    """`vocabulario` CURADO da unidade, na ordem de exposure (todo 11).
+
+    Porta ÚNICA do seeding do SRS: `app/db.seed_unit_vocab` consome
+    esta lista e nada mais (nenhum outro módulo lê o JSON).
+
+    A ORDEM é a ordem CURADA do JSON (a ordem em que o aluno vê a
+    palavra na unidade) — determinística e estável. A lista tem
+    `{"en", "pt"}` por item, com o `en` normalizado em minúsculas
+    (a chave de comparação do dedup) e o `pt` curado intacto (é a
+    CHAVE do autoteste: nunca a do LLM).
+
+    Levanta `UnknownUnitError` para uma unidade inexistente.
+    """
+    unit = get_unit(unit_id)
+    saida: list[dict[str, str]] = []
+    for w in unit.get("vocabulario") or []:
+        en = str(w.get("en", "")).strip()
+        pt = str(w.get("pt", "")).strip()
+        if not en or not pt:
+            # Item sem palavra ou sem tradução curada não é exposto:
+            # o seeding precisa da chave (o `pt`) para o autoteste.
+            continue
+        saida.append({"en": en.casefold(), "pt": pt})
+    return saida
+
+
 def _sorted_vocab(unit: dict[str, Any]) -> list[dict[str, Any]]:
     """`vocabulario` ordenado por `en` (determinístico, estável)."""
     return sorted(
