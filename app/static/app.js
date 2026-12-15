@@ -2934,11 +2934,19 @@ async function initChat() {
        * turno (`submission_id` = `client_turn_id`), o `session_id` e o
        * `stt_proof_id` — no MESMO request (regra 16). */
       if (runnerSessaoId && runnerEstado && runnerEstado.item_ativo) {
-        var identidade = transcricaoTurnoId || runnerNovoTurnoId();
+        /* A transcricao editavel e a RESPOSTA DO PASSO: ela leva a
+         * identidade do TURNO (o `client_turn_id` do STT — que e o
+         * `submission_id`), o `session_id` e o `stt_proof_id` — no
+         * MESMO request (regra 16). A identidade do TURNO e a do
+         * STT: ela e unica por turno de fala e NUNCA e compartilhada
+         * com o envio por texto (o `submission_id` e unico por
+         * tentativa de envio). */
+        var identidade = transcricaoTurnoId || runnerNovoEnvioId();
         var dados = await runnerEnviarResposta(
           textoDoEstado(transcriptState), "transcricao", runnerProvaId, false, identidade
         );
         if (dados) {
+          runnerEnvioPendente = null;
           limparTranscricao();
           var campo = $("runner-resposta");
           if (campo) campo.value = "";
@@ -3585,8 +3593,47 @@ var runnerPasso = null;      /* o `kind` do passo (`s1`..`s4` ou `srs`) */
 var runnerSessaoId = null;    /* a sessao de PLANO (a `session_id`) */
 var runnerUnidadeId = null;   /* a unidade REAL (do servidor) */
 var runnerOcupado = false;    /* um envio esta em andamento */
-var runnerUltimoTurnoId = null; /* o `client_turn_id` do ultimo envio */
 var runnerProvaId = null;     /* o `stt_proof_id` da ultima transcricao */
+
+/* A IDENTIDADE do envio pendente (o `submission_id` = `client_turn_id`).
+ *
+ * A identidade e UNICA POR TENTATIVA DE ENVIO: ela e gerada no
+ * momento do envio e vale SO para ele. O RETRY da MESMA mensagem (o
+ * mesmo payload) e que reusa a identidade — e o unico reuso legitimo
+ * (o reenvio com o mesmo payload e idempotente no servidor).
+ *
+ * Ela NAO pode ser compartilhada entre os caminhos de cliente (voz,
+ * transcricao editavel e texto): com o mesmo `submission_id` e
+ * payloads diferentes o servidor responde 409
+ * `submission_id_conflitante` e a entrega do aluno e PERDIDA. */
+var runnerEnvioPendente = null; /* {submission_id, response, action} */
+
+/* O `submission_id` de um envio novo (unico por tentativa). */
+function runnerNovoEnvioId() {
+  return novoClientTurnId();
+}
+
+/* A identidade do envio em curso (a gerada agora, ou a do envio
+ * pendente QUANDO o payload e o mesmo — o retry). */
+function runnerIdentidadeDoEnvio(response, action) {
+  if (
+    runnerEnvioPendente
+    && runnerEnvioPendente.submission_id
+    && runnerEnvioPendente.response === response
+    && runnerEnvioPendente.action === action
+  ) {
+    /* O RETRY da MESMA mensagem: a identidade se mantém (o servidor
+     * devolve a tentativa existente — uma evidencia so). */
+    return runnerEnvioPendente.submission_id;
+  }
+  var novo = runnerNovoEnvioId();
+  runnerEnvioPendente = {
+    submission_id: novo,
+    response: response,
+    action: action,
+  };
+  return novo;
+}
 
 /* O rotulo do item ATIVO (`kind` do item do plano). */
 function runnerRotuloDoItem(item) {
@@ -3619,14 +3666,70 @@ function runnerPassoDoItem(item) {
   return "";
 }
 
-/* O `can_do` do passo: o do ITEM (o servidor o coloca la). O passo
- * `s3` NAO carrega `can_do` (o gabarito esta escondido no branco) —
- * nesse caso o runner usa o `can_do` da UNIDADE, lido da escada. */
+/* O `can_do` do PASSO — o texto que diz o que se espera do aluno.
+ *
+ * REGRA 19 (o vazamento do `can_do`): o `can_do` da UNIDADE **NUNCA**
+ * pode ser o texto do item — ele carrega a TRADUCAO CURADA da
+ * resposta em 12/34 unidades no `s1` (ex.: A1-U5 -> "corpo" para o
+ * item "body"), em 3/34 no `s3` (ex.: A1-U8 -> "fim de semana" para
+ * "weekend") e em 1/34 na variante curta do `s2` (o plateau).
+ *
+ * O SERVIDOR ja controla isso: ele remove o `can_do` do passo `s3`
+ * (`app/curriculum.py`) justamente por isso. O runner NUNCA
+ * reintroduz o texto removido:
+ *
+ * - item de PRODUCAO com `can_do` proprio (`s4`): mostra o `can_do`
+ *   (o server o vetorizou e a producao livre nao tem gabarito);
+ * - item FECHADO (`s1`/`s2`): mostra um texto NEUTRO derivado do TIPO
+ *   do passo (o `tipo` vem do `/steps` — um nome de categoria, nunca
+ *   a traducao curada);
+ * - item de PRODUCAO sem `can_do` proprio (`s3`): o mesmo texto
+ *   NEUTRO (o `s3` mostra o APOIO — a frase com o branco e o banco —
+ *   que e o apoio legitimo do passo).
+ *
+ * NUNCA a traducao curada, NUNCA a frase-modelo do `s4`, NUNCA o
+ * gabarito. */
 function runnerCanDoDoItem(item, escada) {
   if (!item) return "";
-  var proprio = String(item.can_do || "").trim();
-  if (proprio) return proprio;
-  if (escada && escada.can_do) return String(escada.can_do).trim();
+  /* O `can_do` PROPRIO do item: so um item de PRODUCAO o carrega
+   * (o `s2`/`s4`; o `s1`/`s3` nao). Para um item FECHADO o
+   * `can_do` da unidade e justamente o texto que entrega a traducao
+   * curada da resposta — ele NUNCA e usado. */
+  if (!runnerItemFechado(item)) {
+    var proprio = String(item.can_do || "").trim();
+    if (proprio) return proprio;
+  }
+  return runnerCanDoNeutro(item, escada);
+}
+
+/* O texto NEUTRO do "o que se espera": vem do TIPO do passo (o
+ * `tipo` do `/steps` — "reconhecer"/"construir"/"produzir_apoiado"/
+ * "produzir_livre"), com o `kind` do item como reserva. NUNCA contem
+ * a resposta, a frase-modelo ou a traducao curada. */
+function runnerCanDoNeutro(item, escada) {
+  if (!item) return "";
+  var tipo = runnerTipoDoPasso(item, escada);
+  if (tipo === "reconhecer") return "Identifique a palavra correspondente.";
+  if (tipo === "construir") return "Construa uma frase em inglês com as palavras da unidade.";
+  if (tipo === "produzir_apoiado") return "Produza uma frase usando o vocabulário desta unidade.";
+  if (tipo === "produzir_livre") return "Produza uma resposta em inglês sobre o tema da unidade.";
+  var kind = String(item.item_kind || "");
+  if (kind === "praticada") return "Produza uma frase usando o vocabulário desta unidade.";
+  if (kind === "verificada") return "Identifique a palavra correspondente.";
+  return "Responda ao pedido do passo.";
+}
+
+/* O TIPO do passo ("reconhecer"/"construir"/...) — vem do
+ * `/units/{id}/steps` (o `kind` do detalhe nao existe). */
+function runnerTipoDoPasso(item, escada) {
+  if (!item) return "";
+  var passo = runnerPassoDoItem(item);
+  var steps = (escada && escada.steps) || [];
+  for (var i = 0; i < steps.length; i++) {
+    if (runnerRotuloDoPasso(steps[i].step_id) === passo) {
+      return String(steps[i].tipo || "");
+    }
+  }
   return "";
 }
 
@@ -3669,12 +3772,23 @@ function runnerRotuloDaSegundaAcao(repairState) {
   return "Seguir sem corrigir";
 }
 
-/* O runner mostra as DUAS saidas depois de um erro? O `repair_state`
- * `pendente`/`resolvido` e o que habilita a 2a acao. */
-function runnerTemErroPendente(item) {
-  if (!item) return false;
+/* O ESTADO DE REPARO do item ativo — ele e LIDO do `plan/current`
+ * (o `repair_state` do `item_ativo`). O JS NUNCA o decide: um item
+ * sem `repair_state` (ou com `nenhum`) NAO tem erro pendente, e as
+ * DUAS saidas do erro so aparecem em item FECHADO (o `s3`/`s4` e
+ * producao aberta — nenhuma das duas acoes do plateau se manifesta
+ * no `s4`, briefing (b0)(v)). */
+function runnerEstadoDeReparo(item) {
+  if (!item) return "nenhum";
   var estado = String(item.repair_state || "");
-  return estado === "pendente" || estado === "resolvido";
+  if (estado === "pendente" || estado === "resolvido") return estado;
+  return "nenhum";
+}
+
+/* O runner mostra as DUAS saidas depois de um erro? O `repair_state`
+ * `pendente`/`resolvido` (do SERVIDOR) e o que habilita a 2a acao. */
+function runnerTemErroPendente(item) {
+  return runnerEstadoDeReparo(item) !== "nenhum";
 }
 
 /* O item ATIVO e um item FECHADO (o `s1`/`s2`)? O erro que trava o
@@ -3690,7 +3804,9 @@ function runnerItemIdAtivo(item) {
   return String(item.item_id || "");
 }
 
-/* A identidade do turno: o `client_turn_id` (o `submission_id`). */
+/* A identidade do turno de FALA (o `client_turn_id` do STT) — ela
+ * viaja como `submission_id` quando a fala e a resposta do passo.
+ * (A identidade do ENVIO e a `runnerNovoEnvioId`.) */
 function runnerNovoTurnoId() {
   return novoClientTurnId();
 }
@@ -3704,6 +3820,8 @@ function runnerLimpar() {
     "runner-srs-aviso", "runner-erro", "runner-feedback",
     "runner-aviso-unidade", "runner-unidade", "runner-tipo",
     "runner-estado", "runner-sessao-status", "runner-degrau",
+    "runner-derivado-status", "runner-derivado-motivo",
+    "runner-derivado-passos",
   ];
   for (var i = 0; i < ids.length; i++) {
     var el = $(ids[i]);
@@ -3715,26 +3833,110 @@ function runnerLimpar() {
   mostrarOculto("runner-aviso-unidade", true);
   mostrarOculto("runner-unidade", true);
   mostrarOculto("runner-tipo", true);
+  mostrarOculto("runner-derivado", true);
   var btnTrocar = $("btn-trocar-unidade");
   if (btnTrocar) btnTrocar.classList.add("oculto");
   var caixa = $("runner-resposta");
   if (caixa) caixa.value = "";
 }
 
-/* Desenha o item ATIVO (o `item_ativo` do `plan/current`). */
-function runnerDesenharItem(item, escada) {
+/* (D3) A CONCLUSAO DERIVADA — o "o que falta" do SERVIDOR.
+ *
+ * O derive e do backend (`GET /api/learning/units/{id}` -> `status`,
+ * `motivo` e o `estado` de cada passo; o `faltam` da unidade). O
+ * runner NUNCA recalcula nada: ele mostra o texto do servidor.
+ *
+ * Sem sessao de plano (ou sem o detalhe da unidade) o bloco some —
+ * o runner nao inventa um "o que falta". */
+function runnerDesenharDerivado(escada) {
+  var bloco = $("runner-derivado");
+  if (!bloco) return;
+  if (!escada || !escada.status) {
+    bloco.classList.add("oculto");
+    return;
+  }
+  var status = String(escada.status || "");
+  var motivo = String(escada.motivo || "");
+  if (!status && !motivo) {
+    bloco.classList.add("oculto");
+    return;
+  }
+  bloco.classList.remove("oculto");
+  var elStatus = $("runner-derivado-status");
+  if (elStatus) {
+    elStatus.textContent = "Situação da unidade: " + runnerRotuloDoStatusDerivado(status);
+  }
+  var elMotivo = $("runner-derivado-motivo");
+  if (elMotivo) {
+    elMotivo.textContent = motivo ? ("O que falta: " + motivo) : "";
+  }
+  /* O ESTADO POR PASSO (o derive do servidor — nunca recalculado). */
+  var elPassos = $("runner-derivado-passos");
+  if (elPassos) {
+    var partes = [];
+    var steps = (escada && escada.steps) || [];
+    for (var i = 0; i < steps.length; i++) {
+      var passo = steps[i];
+      if (!passo || !passo.estado) continue;
+      partes.push(
+        (passo.step_id || "") + ": " + runnerRotuloDoEstadoDerivado(passo.estado)
+      );
+    }
+    elPassos.textContent = partes.length ? ("Passos: " + partes.join(" · ")) : "";
+  }
+}
+
+/* O rotulo do STATUS derivado (a leitura do servidor — o cliente
+ * nunca decide `dominada`). */
+function runnerRotuloDoStatusDerivado(status) {
+  var mapa = {
+    nao_iniciada: "ainda não começada",
+    em_andamento: "em andamento",
+    dominada: "dominada",
+  };
+  return mapa[status] || String(status || "");
+}
+
+/* O rotulo do ESTADO de um passo (o derive do servidor). */
+function runnerRotuloDoEstadoDerivado(estado) {
+  var mapa = {
+    pendente: "pendente",
+    em_andamento: "em andamento",
+    concluido_verificado: "concluído (verificado)",
+    concluido_praticado: "concluído (praticado)",
+    nao_verificavel: "ainda não verificável",
+  };
+  return mapa[estado] || String(estado || "");
+}
+
+/* Desenha o item ATIVO (o `item_ativo` do `plan/current`).
+ *
+ * `haSessao`: o runner so anuncia "percorreu tudo" quando a sessao de
+ * PLANO existe e o cursor chegou ao fim (sem sessao, o texto e
+ * neutro — o aluno nao percorreu nada). */
+function runnerDesenharItem(item, escada, haSessao) {
   var painel = $("runner-passo");
   if (!painel) return;
   runnerLimpar();
+  /* (D3) A CONCLUSAO DERIVADA ("o que falta") vem do SERVIDOR
+   * (`GET /api/learning/units/{id}` -> `status`/`motivo` + o estado
+   * por passo). NUNCA e recalculada no JS. */
+  runnerDesenharDerivado(escada);
   if (!item) {
-    /* O plano ACABOU (o cursor chegou ao fim da lista). */
-    painel.classList.remove("oculto");
-    var enunciado = $("runner-enunciado");
-    if (enunciado) {
-      enunciado.textContent = "Você percorreu todos os itens de hoje.";
+    if (haSessao) {
+      /* O plano ACABOU (o cursor chegou ao fim da lista). */
+      painel.classList.remove("oculto");
+      var enunciado = $("runner-enunciado");
+      if (enunciado) {
+        enunciado.textContent = "Você percorreu todos os itens de hoje.";
+      }
+      var estado = $("runner-estado");
+      if (estado) estado.textContent = "Passo concluído";
+    } else {
+      /* (D5) SEM sessao de plano: o runner NAO se anuncia como
+       * "percorreu tudo" (o aluno nao começou nada) — ele some. */
+      painel.classList.add("oculto");
     }
-    var estado = $("runner-estado");
-    if (estado) estado.textContent = "Passo concluído";
     var btn = $("btn-enviar-passo");
     if (btn) btn.disabled = true;
     return;
@@ -3848,6 +4050,10 @@ async function runnerCarregar() {
   runnerUnidadeId = (sessao && sessao.unit_id)
     || (atual && atual.item_ativo && atual.item_ativo.unit_id)
     || null;
+  /* Ha sessao de PLANO? (o `plan/current` devolve `sessao: null`
+   * quando nao ha plano aberto — o runner nao se anuncia como
+   * "percorreu tudo" nesse caso, D5). */
+  var haSessao = !!(sessao && sessao.session_id);
   /* A ESCADA da unidade (o `kind`/`prompt_pt`/`can_do` do PASSO): a
    * combinacao das DUAS rotas (o `/steps` da escada + o `/units/{id}`
    * do detalhe com o `estado`). */
@@ -3856,7 +4062,7 @@ async function runnerCarregar() {
     escada = await runnerCarregarEscada(runnerUnidadeId);
   }
   var item = (atual && atual.item_ativo) || null;
-  runnerDesenharItem(item, escada);
+  runnerDesenharItem(item, escada, haSessao);
   return atual;
 }
 
@@ -3884,6 +4090,8 @@ async function runnerCarregarEscada(unitId) {
     can_do: (escada && escada.can_do) || "",
     status: (escada && escada.status) || "",
     motivo: (escada && escada.motivo) || "",
+    /* O `faltam` do derive do servidor (os `item_id` que faltam). */
+    faltam: (escada && escada.faltam) || [],
     steps: passos.map(function (passo) {
       var detalhe = null;
       for (var i = 0; i < ((escada && escada.steps) || []).length; i++) {
@@ -3940,11 +4148,16 @@ function runnerPayloadDeSrs(resposta) {
 
 /* Envia a resposta do passo ATUAL.
  *
- * `submissionId`: a identidade do turno. O REENVIO com a MESMA
+ * `submissionId`: a identidade do envio. O REENVIO com a MESMA
  * identidade e o MESMO payload e idempotente (o servidor devolve a
  * tentativa existente — uma evidencia so); com payload DIFERENTE e
- * 409 `submission_id_conflitante`. Sem `submissionId` o runner gera
- * um novo (`client_turn_id`). */
+ * 409 `submission_id_conflitante`.
+ *
+ * SEM `submissionId` o runner GERA uma identidade NOVA (unica por
+ * tentativa de envio): e o que impede a colisao entre os caminhos de
+ * cliente (a voz, a transcricao editavel e o texto nunca compartilham
+ * a mesma identidade). O RETRY da MESMA mensagem reusa a identidade
+ * (o `runnerIdentidadeDoEnvio`). */
 async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionId) {
   var limpo = String(resposta || "").trim();
   if (!limpo) {
@@ -3961,8 +4174,11 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionI
   mostrarErro("runner-erro", "");
   var feedback = $("runner-feedback");
   if (feedback) feedback.textContent = "";
-  var identidade = submissionId || runnerNovoTurnoId();
-  runnerUltimoTurnoId = identidade;
+  var acaoEnvio = acao || "texto";
+  /* A IDENTIDADE do envio: a que o chamador passou (a do turno de
+   * voz/transcricao, que ja tem o seu `client_turn_id`) ou uma NOVA
+   * (unica por tentativa). */
+  var identidade = submissionId || runnerIdentidadeDoEnvio(limpo, acaoEnvio);
   try {
     if (runnerPassoDoItem(item) === "srs") {
       /* O BRANCH PROPRIO DO SRS: `vocab/{id}/review` (o
@@ -3977,13 +4193,17 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionI
           ? "Acertou! A evidência verificada foi gravada."
           : "Não é essa a tradução. A evidência foi gravada como errada — ela conta no denominador.";
       }
+      runnerEnvioPendente = null;
       await runnerCarregar();
       await runnerEncerrarSeChegouAoFim();
       return dadosSrs;
     }
-    var corpo = runnerPayloadDeItem(limpo, identidade, acao || "texto", provaId, repair);
+    var corpo = runnerPayloadDeItem(limpo, identidade, acaoEnvio, provaId, repair);
     var dados = await apiJson("/api/learning/attempts/v2", "POST", corpo);
     runnerMostrarResultado(dados);
+    /* O envio foi aceito: a identidade pendente e liberada (o proximo
+     * envio do aluno comeca uma tentativa NOVA). */
+    runnerEnvioPendente = null;
     await runnerCarregar();
     await runnerEncerrarSeChegouAoFim();
     return dados;
@@ -4054,13 +4274,14 @@ function runnerGuardarProva(provaId) {
 
 /* "Tentar de novo": o reparo (repair: true) com uma `submission_id`
  * NOVA (a identidade do reparo e diferente da tentativa comum — o
- * `repair` faz parte do digest do servidor). */
+ * `repair` faz parte do digest do servidor, e reusar a identidade
+ * da tentativa comum daria 409 `submission_id_conflitante`). */
 async function runnerTentarDeNovo() {
   var item = (runnerEstado && runnerEstado.item_ativo) || null;
   if (!item) return;
   var campo = $("runner-resposta");
   var resposta = campo ? campo.value : "";
-  await runnerEnviarResposta(resposta, "texto", null, true, runnerNovoTurnoId());
+  await runnerEnviarResposta(resposta, "texto", null, true, runnerNovoEnvioId());
 }
 
 /* "Seguir sem corrigir" / "Continuar": o `plan/skip` avanca o cursor
@@ -4248,12 +4469,13 @@ function initRunner() {
     btnEnviar.addEventListener("click", async function () {
       var campo = $("runner-resposta");
       var resposta = campo ? campo.value : "";
-      /* O `client_turn_id` do turno: o MESMO texto reenviado com a
-       * MESMA identidade e idempotente (uma evidencia so). */
-      var identidade = runnerUltimoTurnoId || runnerNovoTurnoId();
+      /* A IDENTIDADE do envio: o `runnerIdentidadeDoEnvio` gera uma
+       * NOVA para cada tentativa e reusa a anterior SO no retry da
+       * MESMA mensagem (o mesmo payload). O envio por TEXTO nunca
+       * compartilha a identidade com o turno de voz/transcricao. */
+      var identidade = runnerIdentidadeDoEnvio(String(resposta || "").trim(), "texto");
       var dados = await runnerEnviarResposta(resposta, "texto", null, false, identidade);
       if (dados) {
-        runnerUltimoTurnoId = null;
         var campo2 = $("runner-resposta");
         if (campo2) campo2.value = "";
       }

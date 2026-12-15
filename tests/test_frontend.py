@@ -3360,3 +3360,351 @@ def test_todo15_conversa_js_nao_decide_o_estado_dos_reparos():
     assert "correction.rung_achieved" not in codigo
     # O `unit_mastery` (o derive do servidor) NUNCA e recalculado no JS.
     assert "unit_mastery" not in js
+
+
+# ===================================================================
+# TODO 15 — RODADA DE REPARO (D1..D5) — o verificador REJEITOU a
+# entrega anterior: 1 defeito GRAVE (vazamento de gabarito), 2 MEDIO
+# e 2 MENOR.
+# ===================================================================
+#
+# - D1 (GRAVE): o runner usava o `can_do` da UNIDADE quando o item nao
+#   trazia um — e ele carrega a TRADUCAO CURADA da resposta (12/34
+#   unidades no `s1`, 3/34 no `s3`, 1/34 na variante curta do `s2`).
+#   O teste VARRE as 34 unidades com o payload REAL do backend.
+# - D2 (MEDIO): o `submission_id` era compartilhado entre o turno de
+#   VOZ e o envio de TEXTO -> 409 `submission_id_conflitante` e a
+#   entrega por texto era perdida.
+# - D3 (MEDIO): o "o que falta" (o derive do servidor) era BUSCADO e
+#   nunca RENDERIZADO.
+# - D4 (MENOR): o `repair_state` era lido mas nao gateado; o reparo
+#   reusava a `submission_id` da tentativa comum.
+# - D5 (MENOR): sem sessao de plano o runner dizia "Você percorreu
+#   todos os itens de hoje".
+
+import shutil as _shutil3  # noqa: F401
+
+
+# ---------------------------------------------------------------------------
+# D1 — a varredura das 34 unidades (o payload REAL do backend)
+# ---------------------------------------------------------------------------
+
+# O HARNESS da varredura: ele recebe o payload REAL de cada unidade
+# (do `/units/{id}/steps` e do `/units/{id}`) e devolve o texto que o
+# runner RENDERIZARIA para cada um dos 4 passos.
+_T15_SWEEP_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const PAYLOADS = JSON.parse(fs.readFileSync(process.argv[3], "utf8"));
+const src = fs.readFileSync(APP_JS, "utf8");
+
+function makeEl(id) {
+  const el = {
+    id: id, value: "", textContent: "", innerText: "", className: "",
+    attrs: {}, _classes: new Set(), _children: [], listeners: {},
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { this._children.push(c); return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [], focus: function () {}, scrollIntoView: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+const els = {};
+[
+  "runner-passo", "runner-unidade", "runner-tipo", "runner-can-do",
+  "runner-enunciado", "runner-modelo", "runner-modelo-frase",
+  "runner-modelo-banco", "runner-modelo-dica", "runner-srs",
+  "runner-srs-palavra", "runner-srs-aviso", "runner-resposta",
+  "btn-enviar-passo", "runner-estado", "runner-degrau", "runner-erro",
+  "runner-feedback", "runner-acoes", "btn-tentar-de-novo",
+  "btn-seguir-sem-corrigir", "btn-encerrar-sessao", "runner-sessao-status",
+  "runner-aviso-unidade", "btn-trocar-unidade", "runner-unidade-select",
+  "runner-derivado", "runner-derivado-status", "runner-derivado-motivo",
+  "runner-derivado-passos",
+].forEach(function (id) { els[id] = makeEl(id); });
+
+const ctx = {
+  console: console,
+  document: {
+    readyState: "loading",
+    addEventListener: function () {},
+    getElementById: function (id) { return els[id] || null; },
+    createElement: function (tag) { return makeEl(tag); },
+    querySelectorAll: function () { return []; },
+    activeElement: null,
+  },
+  window: {
+    location: { hash: "", search: "" }, localStorage: null,
+    isSecureContext: false, addEventListener: function () {},
+  },
+  navigator: {},
+  setTimeout: setTimeout, clearTimeout: clearTimeout,
+  setInterval: setInterval, clearInterval: clearInterval,
+  fetch: function () {
+    return Promise.resolve({
+      ok: true, status: 200,
+      json: function () { return Promise.resolve({}); },
+    });
+  },
+};
+vm.createContext(ctx);
+vm.runInContext(src, ctx);
+
+/* O texto que o runner RENDERIZARIA para o item de um passo. O item
+ * e construido a partir do payload REAL do servidor (o item do passo
+ * + a `occurrence_id` que o `plan/start` daria). */
+function itemDoPasso(passo, indice) {
+  const item = passo.items[indice] || passo.items[0];
+  const copia = JSON.parse(JSON.stringify(item));
+  copia.occurrence_id = "occ-" + passo.step_id;
+  copia.repair_state = "nenhum";
+  copia.rung = 0;
+  if (!copia.kind) copia.kind = "new";
+  if (!copia.item_kind) copia.item_kind = passo.kind;
+  return copia;
+}
+
+/* O `can_do` que o runner USA (a saida da funcao pura) — e o TEXTO
+ * QUE O RUNNER ESCOLHE (o texto que ele ADICIONA ao card). */
+function canDoRenderizado(passo, indice, escada) {
+  const item = itemDoPasso(passo, indice);
+  return ctx.runnerCanDoDoItem(item, escada);
+}
+
+/* O texto INTEIRO do card (o que o aluno leria). */
+function cardRenderizado(passo, indice, escada) {
+  const item = itemDoPasso(passo, indice);
+  ctx.runnerDesenharItem(item, escada, true);
+  const partes = [
+    els["runner-can-do"].textContent,
+    els["runner-enunciado"].textContent,
+    els["runner-modelo-frase"].textContent,
+    els["runner-modelo-banco"].textContent,
+    els["runner-modelo-dica"].textContent,
+  ];
+  return partes.join(" | ");
+}
+
+/* O texto que o SERVIDOR mandou para o item (o enunciado, o apoio, as
+ * opcoes): o que o runner pode MOSTRAR sem culpa (a decisao do
+ * servidor, nao do cliente). */
+function textoDoServidor(item) {
+  const partes = [
+    item.prompt_pt || "", item.prompt_en || "", item.en || "",
+    item.support ? (item.support.phrase || "") : "",
+    item.support ? (item.support.hint_pt || "") : "",
+  ];
+  if (Array.isArray(item.support && item.support.word_bank)) {
+    item.support.word_bank.forEach(function (p) { partes.push(String(p)); });
+  }
+  if (Array.isArray(item.options)) {
+    item.options.forEach(function (p) { partes.push(String(p)); });
+  }
+  return partes.join(" | ");
+}
+
+const vazamentos = [];
+const linhas = [];
+
+PAYLOADS.units.forEach(function (u) {
+  const escada = u.escada;      /* o /units/{id} (o detalhe) */
+  const passos = u.passos;      /* o /units/{id}/steps */
+  passos.forEach(function (passo) {
+    const n = (passo.items || []).length || 1;
+    for (let i = 0; i < n; i++) {
+      const item = passo.items[i];
+      if (!item) continue;
+      const rotulo = passo.step_id.slice(passo.step_id.lastIndexOf("-") + 1);
+      /* A RESPOSTA do item: a chave curada (o gabarito) — ela e
+       * montada pelo TESTE, a partir do payload do servidor. */
+      const gabarito = u.gabaritos[passo.step_id + "|" + item.item_id] || "";
+      const card = cardRenderizado(passo, i, escada);
+      const canDo = canDoRenderizado(passo, i, escada);
+      const gab = normalizar(gabarito);
+      /* (1) O TEXTO QUE O RUNNER ESCOLHE (o `can_do` que ele renderiza)
+       * NUNCA pode conter a resposta do item. */
+      if (gab && gab.length >= 3 && normalizar(canDo).indexOf(gab) >= 0) {
+        vazamentos.push({
+          unit_id: u.unit_id, step_id: passo.step_id, item_id: item.item_id,
+          gabarito: gabarito, onde: "can_do do runner",
+          texto: canDo.slice(0, 240),
+        });
+      }
+      /* (2) O CARD INTEIRO nao pode conter a resposta — A MENOS que o
+       * proprio servidor a tenha mandado no item (o `s2` mostra as
+       * palavras-chave no enunciado: e a decisao do servidor). */
+      if (
+        gab && gab.length >= 3
+        && normalizar(card).indexOf(gab) >= 0
+        && normalizar(textoDoServidor(item)).indexOf(gab) < 0
+      ) {
+        vazamentos.push({
+          unit_id: u.unit_id, step_id: passo.step_id, item_id: item.item_id,
+          gabarito: gabarito, onde: "card do runner",
+          texto: card.slice(0, 240),
+        });
+      }
+      linhas.push({
+        unit_id: u.unit_id, step_id: passo.step_id, item_id: item.item_id,
+        rotulo: rotulo, can_do: canDo, gabarito: gabarito,
+      });
+    }
+  });
+});
+
+function normalizar(t) {
+  return String(t || "")
+    .toLowerCase()
+    .normalize("NFD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^a-z0-9 ]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/* O RELATORIO (o python le). */
+fs.writeFileSync(
+  process.argv[4],
+  JSON.stringify({ vazamentos: vazamentos, linhas: linhas }, null, 2)
+);
+
+if (vazamentos.length) {
+  console.error("VAZAMENTOS: " + JSON.stringify(vazamentos.slice(0, 10), null, 2));
+  process.exit(1);
+}
+console.log("NODE_TODO15_SWEEP_OK unidades=" + PAYLOADS.units.length);
+"""
+
+
+def _t15_payloads_reais(client):
+    """Os payloads REAIS do backend (as 34 unidades) + os gabaritos.
+
+    O `gabarito` de cada item vem do CURRICULO (o servidor o esconde do
+    aluno — e o teste que o usa para provar que o runner nao o vaza).
+    """
+    from app import curriculum
+
+    unidades = []
+    for unidade in curriculum.all_units():
+        uid = unidade["id"]
+        resp_steps = client.get(f"/api/learning/units/{uid}/steps")
+        assert resp_steps.status_code == 200, resp_steps.text
+        resp_detalhe = client.get(f"/api/learning/units/{uid}")
+        assert resp_detalhe.status_code == 200, resp_detalhe.text
+        passos = resp_steps.json()["steps"]
+        escada = resp_detalhe.json()
+        gabaritos = {}
+        for passo in passos:
+            for item in passo.get("items") or []:
+                # A CHAVE curada do item (o que o servidor esconde).
+                cru = curriculum.get_item(item["item_id"]) or {}
+                chave = cru.get("answer_key") or ""
+                if not chave and cru.get("keywords"):
+                    chave = " ".join(cru["keywords"])
+                if not chave and cru.get("expected_word"):
+                    # O `s3`: a resposta e a PALAVRA em branco (a traducao
+                    # curada dela e o que vaza — o `can_do` da unidade).
+                    for palavra in unidade.get("vocabulario") or []:
+                        if str(palavra.get("en", "")).lower() == str(
+                            cru["expected_word"]
+                        ).lower():
+                            chave = str(palavra.get("pt") or "")
+                            break
+                if chave:
+                    gabaritos[passo["step_id"] + "|" + item["item_id"]] = chave
+        unidades.append({
+            "unit_id": uid,
+            "passos": passos,
+            "escada": escada,
+            "gabaritos": gabaritos,
+        })
+    return {"units": unidades}
+
+
+def test_todo15_conversa_runner_nao_vaza_o_gabarito_em_nenhuma_unidade(client):
+    """(D1) O runner NUNCA mostra a resposta de um item antes da resposta.
+
+    A VARREDURA das **34 unidades** (com o payload REAL do backend):
+    para cada item de cada passo, o texto que o runner renderizaria
+    (`can_do` + enunciado + apoio) nao pode conter a RESPOSTA do item.
+
+    A resposta vem do CURRICULO (o servidor a esconde do aluno — regra
+    19). A lista NAO e hardcoded: ela e montada em tempo de teste a
+    partir das 34 unidades do curriculo e das rotas reais.
+    """
+    resp = client.post("/api/auth/register", json={
+        "nome": "Ana", "email": "ana15d1@example.com", "senha": "senha-forte-1",
+    })
+    assert resp.status_code == 201, resp.text
+    payloads = _t15_payloads_reais(client)
+    assert len(payloads["units"]) == 34, len(payloads["units"])
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with _tempfile.TemporaryDirectory() as tmp:
+        arq_payloads = Path(tmp) / "payloads.json"
+        arq_relatorio = Path(tmp) / "relatorio.json"
+        arq_payloads.write_text(
+            json.dumps(payloads, ensure_ascii=False), encoding="utf-8"
+        )
+        harness = Path(tmp) / "harness_sweep.js"
+        harness.write_text(_T15_SWEEP_JS, encoding="utf-8")
+        run = _subprocess.run(
+            [node, str(harness), str(STATIC_DIR / "app.js"),
+             str(arq_payloads), str(arq_relatorio)],
+            capture_output=True, text=True, timeout=180,
+        )
+        relatorio = (
+            json.loads(arq_relatorio.read_text(encoding="utf-8"))
+            if arq_relatorio.exists() else {"vazamentos": [], "linhas": []}
+        )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO15_SWEEP_OK" in run.stdout
+    assert relatorio["vazamentos"] == [], relatorio["vazamentos"][:5]
+    # A varredura realmente cobriu as 34 unidades e os 4 passos.
+    ids = {linha["unit_id"] for linha in relatorio["linhas"]}
+    assert len(ids) == 34, len(ids)
+    rotulos = {linha["rotulo"] for linha in relatorio["linhas"]}
+    assert {"s1", "s2", "s3", "s4"} <= rotulos, rotulos
+
+
+def test_todo15_conversa_o_can_do_do_item_fechado_e_neutro():
+    """(D1) O `can_do` de um item FECHADO e o texto NEUTRO.
+
+    O `can_do` da UNIDADE carrega a traducao curada da resposta (o
+    servidor remove o do `s3` justamente por isso) — o runner nao pode
+    usa-lo como texto do item.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function runnerCanDoDoItem(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    # O fallback para o `can_do` da UNIDADE nao existe mais.
+    assert "escada.can_do" not in bloco, bloco
+    assert "runnerCanDoNeutro" in bloco
+    # O texto neutro por tipo de passo.
+    inicio2 = js.index("function runnerCanDoNeutro(")
+    bloco2 = js[inicio2:js.index("\n}\n", inicio2)]
+    for texto in (
+        "Identifique a palavra correspondente.",
+        "Construa uma frase em inglês com as palavras da unidade.",
+        "Produza uma frase usando o vocabulário desta unidade.",
+        "Produza uma resposta em inglês sobre o tema da unidade.",
+    ):
+        assert texto in bloco2, texto
