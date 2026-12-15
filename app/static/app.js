@@ -3867,14 +3867,11 @@ async function initHome() {
       : "Não carregado";
   }
 
-  var recTexto = $("home-recomendado-texto");
-  var recLink = $("home-recomendado-link");
   var due = progresso ? Number(pickProgress(progresso).due) || 0 : 0;
   /* A contagem de palavras vencidas entra com o ROTULO CORRETO
-   * ("palavras", nunca "frases") e nao substitui o CTA do plano. */
-  if (recTexto && !planoAtualDaHome) {
-    recTexto.textContent = rotuloPalavrasVencidas(due);
-  }
+   * ("palavras", nunca "frases") — e NAO substitui o CTA do plano. */
+  var dueEl = $("home-palavras-vencidas");
+  if (dueEl) dueEl.textContent = rotuloPalavrasVencidas(due);
 
   /* O CTA do plano de hoje (Todo 13) — a fonte publica do plano. */
   var btnCta = $("home-recomendado-link");
@@ -3886,9 +3883,6 @@ async function initHome() {
     btnRetryPlano.addEventListener("click", function () { carregarPlanoNaHome(); });
   }
   await carregarPlanoNaHome();
-  if (recTexto && !planoAtualDaHome) {
-    recTexto.textContent = rotuloPalavrasVencidas(due);
-  }
 
   if (Array.isArray(sessoes) && sessoes.length > 0) {
     var ultima = sessoes[0];

@@ -665,6 +665,10 @@ def test_home_cta_um_unico_cta_e_sem_os_dois_ramos_antigos():
             assert rotulo not in texto, f"{rotulo!r} ainda em {arquivo}"
     # O "frases" (plural) nao aparece como rotulo de contagem do SRS.
     assert "para revisar hoje" not in js
+    # A contagem de palavras vencidas tem lugar PROPRIO (rotulo correto).
+    assert 'id="home-palavras-vencidas"' in home
+    assert "rotuloPalavrasVencidas(due)" in js
+    assert 'campo(["vocab_due", "due"], 0)' in js  # o dado e `vocab_due`
 
 
 def test_home_cta_consome_as_apis_do_plano_e_nao_cria_rota_nova():
@@ -774,3 +778,27 @@ def test_home_cta_html_renderizado_nao_diz_frases_para_revisar(client):
     assert "frases para revisar" not in html
     assert "Revisar frases de hoje" not in html
     assert "Fazer uma conversa curta" not in html
+
+
+def test_home_cta_rotulo_da_contagem_de_palavras_vencidas():
+    """(d) A contagem do SRS usa PALAVRAS (o dado e `vocab_due`)."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+assert.strictEqual(m.rotuloPalavrasVencidas(5), "5 palavras a revisar");
+assert.strictEqual(m.rotuloPalavrasVencidas(1), "1 palavra a revisar");
+assert.strictEqual(m.rotuloPalavrasVencidas(0), "Nenhuma palavra a revisar hoje.");
+for (const n of [0, 1, 2, 5, 17]) {
+  assert.ok(!m.rotuloPalavrasVencidas(n).includes("frase"), "rotulo com 'frase'");
+}
+console.log("NODE_HOME_ROTULO_OK");
+"""
+    run = subprocess.run(
+        [node, "-e", script, app_js], capture_output=True, text=True, timeout=60
+    )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_HOME_ROTULO_OK" in run.stdout
