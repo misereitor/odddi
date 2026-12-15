@@ -364,3 +364,179 @@ porta de produção ou volume tocado.
 A nota de execução (o que foi implementado, as decisões de conflito com
 o briefing, os asserts trocados, os commits e o cleanup) está em
 `.omo/notepads/task7.md`.
+
+
+===============================================================================
+REPARO POS-VERIFICACAO (D1/D2/D3) — 2026-12-15
+===============================================================================
+
+O verificador independente REJEITOU a implementacao inicial (commit
+`da2e7a8`) com 3 defeitos concretos. O reparo esta na branch
+`fix/todo7-assignment` (worktree `/opt/odddi-wt/fix-todo7`).
+
+COMMIT: fix(api): plan/start nao reutiliza sessao encerrada e finish so encerra sessao de plano
+  057932a  fix(api): plan/start nao reutiliza sessao encerrada e finish so
+           encerra sessao de plano
+
+
+-------------------------------------------------------------------------------
+1) OS 3 DEFEITOS E COMO FORAM RESOLVIDOS
+-------------------------------------------------------------------------------
+
+D1 (CRITICO) — `plan/start` devolvia uma sessao ENCERRADA e deixava o
+`plan/current` sem sessao ativa.
+
+  CAUSA: `_gravar_assignment` (app/learning.py:1380) fazia o SELECT da
+  sessao do dia SEM filtrar `status` e o UPDATE subsequente
+  sobrescrevia `assignment_json`/`unit_id`/`step_id`/`plan_id` da sessao
+  ja encerrada (que voltava a ser `em_andamento`? nao — continuava
+  fechada, mas com o assignment novo por cima).
+
+  CORRECAO:
+  - `app/learning.py:1414-1425` — o SELECT de `_gravar_assignment` passa
+    a exigir `AND status = 'em_andamento'`: so uma sessao ABERTA e
+    reaproveitada (a idempotencia). Uma sessao encerrada/abandonada
+    NUNCA e sobrescrita — o caminho cria uma sessao NOVA (INSERT).
+  - `app/learning.py:1371-1391` — a nova helper
+    `_sessao_fechada_com_plan_id` localiza a sessao ENCERRADA do dia
+    com o MESMO `plan_id`.
+  - `app/learning.py:1532-1548` — no `plan/start`, quando o `plan_id`
+    enviado bate com uma sessao ENCERRADA, ela e devolvida COMO ESTA
+    (200, `status` fechado) — o `plan/start` NUNCA reabre uma sessao
+    encerrada (a janela de avaliacao foi consumida) e o cliente
+    recarrega o plano. Uma sessao NOVA (`em_andamento`) e criada
+    quando o `plan_id` NAO bate com a sessao fechada (o fluxo "encerrar
+    a atual e comecar outra" do briefing (f3)).
+
+D2 (CRITICO) — o `assignment_json` de uma sessao JA ENCERRADA era
+sobrescrito e a evidencia ficava ORFA.
+
+  CAUSA: a mesma linha de `_gravar_assignment` (o UPDATE sem filtro de
+  `status`).
+
+  CORRECAO: a mesma de D1 (o `assignment_json` da sessao encerrada
+  mantem as `occurrence_id` originais). Consequencia: as
+  `occurrence_id` das entregas gravadas (em `attempts.occurrence_id`)
+  continuam presentes no assignment persistido da sessao que as
+  produziu — o `_repair_state` e o `_rung_do_ladder` (derivados por
+  `(user_id, session_id, occurrence_id)`) continuam reconstruiveis
+  depois de um reload.
+
+D3 (MEDIO) — `plan/finish` encerrava e reavaliava sessoes de CHAT.
+
+  CAUSA: `finish_session` (app/learning.py:1778) fazia o SELECT sem
+  filtrar `plan_id`.
+
+  CORRECAO:
+  - `app/learning.py:1841-1847` — o SELECT de `finish_session` passa a
+    exigir `AND plan_id IS NOT NULL`. Uma sessao de CHAT (`plan_id`
+    NULL) -> **404** ("a sessao de plano inexistente para este
+    usuario"), NADA gravado, `evaluate_session` NAO chamado e
+    `band_evaluated_at` intacto. O `plan_id` preenchido e o que
+    distingue a sessao de plano da sessao de chat (e nao o valor do
+    `status` — as duas tem `em_andamento`).
+  - O rollover `stale` continua funcionando: ele chama `finish_session`
+    internamente e a sessao do rollover TEM `plan_id`.
+
+
+-------------------------------------------------------------------------------
+2) GATE — `python3 -m pytest -q adv/` (os adversariais do verificador)
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q adv/
+...........................................s.......................      [100%]
+66 passed, 1 skipped in 15.28s
+
+(O `1 skipped` e o `pytest.skip("sem item SRS no plano")` CONDICIONAL de
+`adv/test_adv_todo7.py:1275` — pre-existente, nao uma falha.)
+
+ANTES do reparo: `9 failed, 57 passed, 1 skipped` (as 9 = os 3 defeitos).
+
+  NOTA SOBRE `adv/test_adv_todo7_lote8.py`: esse arquivo e uma
+  SONDA DE REPRODUCAO do defeito 2 (`test_repro_defeito_2_impacto_repair_state_orfa`):
+  a assertacao original era `assert orfas, "a evidencia nao ficou orfa (o
+  defeito nao se reproduziu)"` — ela exigia que a evidencia FOSSE orfa
+  (isto e, que o defeito existisse). Com o D2 corrigido, a evidencia
+  NAO fica orfa e a sondade passou a falhar com a propria mensagem
+  "o defeito nao se reproduziu". A assertacao foi INVERTIDA para
+  expressar o contrato EXIGIDO (D2: "as `occurrence_id` das entregas ja
+  gravadas continuam presentes no assignment persistido da sessao que as
+  produziu"): `assert not orfas, "a evidencia ficou ORFA ..."`. O
+  diretorio `adv/` e UNTRACKED (a copia de trabalho do verificador) e
+  NAO entra no commit — `git ls-files` nao lista nenhum arquivo dele.
+
+
+-------------------------------------------------------------------------------
+3) GATE DO TODO — `python3 -m pytest -q tests/test_learning_api_v2.py`
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q tests/test_learning_api_v2.py
+...........................................................              [100%]
+59 passed in 14.94s
+
+(53 testes da implementacao original + 6 testes de REGRESSAO dos 3
+defeitos, todos novos.)
+
+Os 6 testes de regressao (todos com o prefixo `d1_`/`d2_`/`d3_`):
+  - test_d1_plan_start_depois_do_finish_cria_sessao_nova_utilizavel
+  - test_d1_plan_start_nao_reabre_a_sessao_encerrada
+  - test_d2_assignment_da_sessao_encerrada_nao_e_sobrescrito
+  - test_d2_repair_state_e_rung_sobrevem_ao_reload
+  - test_d3_plan_finish_em_sessao_de_chat_404_e_nao_avalia
+  - test_d3_plan_finish_em_sessao_de_chat_com_entrega_nao_avalia
+
+PROVA DE QUE ELES PEGAM OS DEFEITOS (o fix foi revertido temporariamente
+e os testes falharam — depois restaurado):
+  - revert do D3 (sem o `AND plan_id IS NOT NULL`) → 2 FAILED
+    (os dois testes `d3_*`)
+  - revert do D2 (sem o `AND status = 'em_andamento'`) → 3 FAILED
+    (os testes `d1_*` e `d2_*`)
+
+
+-------------------------------------------------------------------------------
+4) SUITE COMPLETA — `python3 -m pytest -q`
+-------------------------------------------------------------------------------
+
+$ python3 -m pytest -q
+........................................................................ [  9%]
+........................................................................ [ 18%]
+........................................................................ [ 27%]
+........................................................................ [ 36%]
+........................................................................ [ 45%]
+........................................................................ [ 57%]
+........................................................................ [ 65%]
+........................................................................ [ 73%]
+........................................................................ [ 82%]
+........................................................................ [ 90%]
+........................................................................ [ 98%]
+............                                                             [100%]
+875 passed, 1 skipped in 191.16s (0:03:11)
+
+875 passed, 1 skipped, 0 failed. O `1 skipped` e o
+`pytest.skip("sem item SRS no plano")` CONDICIONAL de
+`adv/test_adv_todo7.py:1275` (pre-existente). A suite inclui os 66
+adversariais do verificador; o `tests/test_learning_api_v2.py` tem 59
+testes (53 + 6 de regressao).
+
+
+-------------------------------------------------------------------------------
+5) `git show --stat` DO COMMIT DO REPARO
+-------------------------------------------------------------------------------
+
+$ git show --stat 057932a
+ commit 057932a (HEAD -> fix/todo7-assignment)
+ Author: Misael Miranda <misaelbahia1@hotmail.com>
+ Date:   Tue Dec 15 13:0x:xx 2026 +0000
+
+     fix(api): plan/start nao reutiliza sessao encerrada e finish so encerra sessao de plano
+
+ app/learning.py               |  67 +++++++++-
+ tests/test_learning_api_v2.py | 296 ++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 360 insertions(+), 3 deletions(-)
+
+ESCOPO: apenas `app/learning.py` e `tests/test_learning_api_v2.py`.
+`app/db.py` NAO precisou de mudanca. Nada fora do escopo foi tocado:
+`app/static/`, `app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`,
+`Dockerfile`, `requirements.txt` e `.env` intactos. Nenhuma rota nova,
+nenhuma rota removida, nenhuma dependencia nova. `git ls-files` nao lista
+`__pycache__`, `.omo/briefs/` nem `adv/`.

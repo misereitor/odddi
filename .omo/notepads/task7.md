@@ -145,3 +145,81 @@ está rastreado no repo.
 - Nenhum container/porta de produção tocado.
 - O `DB_PATH` dos testes é temporário (`tmp_path` + `monkeypatch`).
 - Nenhum dado real de aluno em log/fixture/evidência.
+
+
+## Reparo pós-verificação (D1/D2/D3)
+
+O verificador independente REJEITOU a implementação inicial (commit
+`da2e7a8`) com 3 defeitos concretos. O reparo está na branch
+`fix/todo7-assignment` (worktree `/opt/odddi-wt/fix-todo7`).
+
+### O que mudou (só `app/learning.py`)
+
+- **D1/D2 — `_gravar_assignment`**: o SELECT passou a exigir
+  `AND status = 'em_andamento'`. Só uma sessão ABERTA é reaproveitada
+  (a idempotência); uma sessão encerrada/abandonada NUNCA é sobrescrita
+  — o caminho faz INSERT de uma sessão NOVA. É a causa raiz dos dois
+  defeitos: sem o filtro, o UPDATE sobrescrevia o `assignment_json` da
+  sessão encerrada (a evidência ficava órfã) e o `plan/start` devolvia
+  uma sessão que o `plan/current` não enxergava.
+- **D1 — `plan/start`**: nova helper `_sessao_fechada_com_plan_id` e um
+  passo novo no fluxo: quando o `plan_id` enviado bate com uma sessão
+  ENCERRADA do dia, ela é devolvida COMO ESTA (200, `status` fechado) —
+  o `plan/start` nunca reabre uma sessão encerrada (a janela de
+  avaliação foi consumida, regra 17) e nunca sobrescreve o registro do
+  dia. Quando o `plan_id` NÃO bate (o plano mudou depois do `finish`),
+  a sessão NOVA é criada — é o fluxo "encerrar a atual e começar outra"
+  do briefing (f3).
+- **D3 — `finish_session`**: o SELECT passou a exigir
+  `AND plan_id IS NOT NULL`. Uma sessão de CHAT (`plan_id` NULL) → 404,
+  nada gravado, `evaluate_session` NÃO chamado, `band_evaluated_at`
+  intacto. O `plan_id` preenchido é o que distingue a sessão de plano da
+  sessão de chat — não o valor do `status` (as duas têm
+  `em_andamento`).
+
+### Decisões
+
+- **`app/db.py` não precisou de mudança** — o filtro de `status` e o de
+  `plan_id` são do dono do dado (a rota), e não do helper.
+- **A ordem do rollover foi preservada**: (1) rollover `stale` COMMITADO
+  ANTES de validar o `plan_id`; (2) validação do `plan_id`; (3) 409 +
+  `plan_id` novo. O 409 `plano_desatualizado` continua preservando o
+  encerramento + a reavaliação já consumidos da sessão velha, sem criar
+  sessão nova, e o `plan/current` seguinte devolve `null`.
+- **A idempotência aprovada continua intacta**: re-POST com o MESMO
+  `plan_id` (e mesma `unit_id`) → mesma `session_id`, nenhuma linha nova.
+  Re-POST com `plan_id`/`unit_id` divergente → 409 (`plano_desatualizado`
+  / `unidade_conflitante`), sessão existente intacta.
+
+### Asserts trocados
+
+- **NENHUM** assert de um arquivo de teste do projeto foi trocado. Os 6
+  testes novos (prefixo `d1_`/`d2_`/`d3_`) foram ACRESCENTADOS em
+  `tests/test_learning_api_v2.py` (53 → 59).
+- **EXCEÇÃO FORA DO REPO**: `adv/test_adv_todo7_lote8.py` (a cópia de
+  trabalho do verificador, UNTRACKED) era uma *sonda de reprodução* do
+  D2 — a assertação original exigia que a evidência FOSSE órfã
+  (`assert orfas, "... o defeito nao se reproduziu"`). Com o D2
+  corrigido, a sonda passou a falhar com a própria mensagem de que o
+  defeito não reproduziu. A asserção foi INVERTIDA para expressar o
+  contrato exigido (`assert not orfas`). O `adv/` NÃO entra no commit.
+
+### Commits
+
+- `057932a` — `fix(api): plan/start nao reutiliza sessao encerrada e finish
+  so encerra sessao de plano` (app/learning.py + tests/test_learning_api_v2.py).
+
+### Comandos de verificação
+
+- `python3 -m pytest -q adv/` → 66 passed, 1 skipped (antes: 9 failed).
+- `python3 -m pytest -q tests/test_learning_api_v2.py` → 59 passed.
+- `python3 -m pytest -q` → suite completa verde.
+- Prova de que os testes novos PEGAM os defeitos: revertendo cada fix
+  temporariamente, os testes falham (D3 → 2 failed; D2 → 3 failed) e
+  voltam a passar com o fix restaurado.
+
+### Cleanup
+
+- Nenhum container/porta de produção tocado. QA só em DB temporário
+  (`tmp_path` + `monkeypatch` de `DB_PATH`). Nenhum dado real de aluno
+  em log/fixture/evidência.
