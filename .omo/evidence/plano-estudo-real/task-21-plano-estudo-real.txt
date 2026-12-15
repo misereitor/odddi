@@ -1617,7 +1617,7 @@ autoritativo novo.
 | D6 (MEDIO) — roteiro `--run` inoperante | FECHADO | harness LOCAL: as 14 etapas HTTP passam (exit 0) |
 | D6b (MENOR) — prompt da telemetria diferente do da app | FECHADO | `prompt_origem=app.tutor.build_system_prompt`, 3.739 chars, `num_ctx=8192` |
 | D7 (MENOR) — descricao do D1 factualmente errada | FECHADO | secao 16 (APPEND; o trecho antigo nao foi apagado) |
-| D8 (INFO) — nota editada no lugar na rodada 2 | FECHADO | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+| D8 (INFO) — nota editada no lugar na rodada 2 | FECHADO | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |  **[CORRIGIDO na secao 23: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido na secao 23]** |
 
 O desfecho **CONTINUA SKIPPED** com o motivo EXATO:
 
@@ -1814,7 +1814,7 @@ O desfecho **CONTINUA SKIPPED** e **nao mudou**:
 | D6 | ABERTO (inoperante) | **FECHADO** | harness local: 14/14 etapas, exit 0 |
 | D6b | ABERTO | **FECHADO** | `prompt_origem=app.tutor.build_system_prompt`, 3.739 chars, num_ctx=8192 |
 | D7 | ABERTO | **FECHADO** | secao 16 (APPEND; historico preservado) |
-| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |  **[CORRIGIDO na secao 23: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido na secao 23]** |
 
 Controles negativos: **17/17 mordem**. Nenhum `up`, nenhum build, nenhum
 pull, nenhum `down -v`, nenhum `system prune`, nenhum Ollama real
@@ -2017,7 +2017,7 @@ HASH UNICO DO DESFECHO: 46faab36ff678004012ecba98c5e9de1122be0bb
 | D6 | ABERTO (inoperante) | **FECHADO** | harness local: 14/14 etapas, exit 0 |
 | D6b | ABERTO | **FECHADO** | `prompt_origem=app.tutor.build_system_prompt`, num_ctx=8192 |
 | D7 | ABERTO | **FECHADO** | secao 16 (APPEND; historico preservado) |
-| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |  **[CORRIGIDO na secao 23: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido na secao 23]** |
 
 O desfecho **CONTINUA SKIPPED** e **nao mudou**:
 
@@ -2063,7 +2063,7 @@ tocaram o bloco da nota: `8801f50`, `677678c`, `dfd0fda`, `8b38845`,
 **A AFIRMAÇÃO QUE ERA FALSA** (secao 16 desta evidencia, linha ~1598):
 
   | D8 (INFO) — nota editada no lugar na rodada 2 | **FECHADO** | rodada 3 = APPEND;
-      o bloco `## Desfecho` nao foi tocado |
+      o bloco `## Desfecho` nao foi tocado |  **[CORRIGIDO na secao 23: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido na secao 23]** |
 
 **ESSA AFIRMAÇÃO ESTAVA ERRADA.** A rodada 3 editou o bloco in-place e
 declara�� que nao editou. A correcao e este **APPEND**: o bloco de desfecho
