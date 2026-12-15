@@ -688,6 +688,7 @@ def persist_ladder_state(
     rung,
     family,
     now=None,
+    conn=None,
 ) -> dict:
     """Grava o degrau do ladder na tabela `ladder_state` (regra 18).
 
@@ -699,6 +700,13 @@ def persist_ladder_state(
     a linha (é assim que o degrau avança). Nada é gravado em
     `messages` (a coluna `details_json` não existe no schema) e nenhum
     áudio/transcrição é duplicado.
+
+    `conn=` (todo 8 (D2)): com a conexão do CHAMADOR, a gravação entra
+    na TRANSAÇÃO dele (o mesmo contrato de `app/level.py:evaluate_session`
+    e de `app/scoring.py:record_evidence`) — a evidência, o cursor e o
+    degrau do ladder de uma submissão passam a ser uma operação
+    ATÔMICA (regra 17): uma falha do degrau desfaz TUDO. Sem `conn`, o
+    helper abre a própria transação (o comportamento anterior).
     """
     user_id = _valida_user_id(user_id)
     session_id = _valida_session_id(session_id)
@@ -708,63 +716,89 @@ def persist_ladder_state(
     family = _valida_family(family)
     agora = _now_arg(now).isoformat()
 
-    conn = _conexao()
-    try:
-        with conn:
-            conn.execute(
-                "INSERT INTO ladder_state (user_id, session_id, occurrence_id,"
-                " item_id, family, rung, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
-                " ON CONFLICT(user_id, session_id, occurrence_id) DO UPDATE SET"
-                " item_id = excluded.item_id, family = excluded.family,"
-                " rung = excluded.rung, updated_at = excluded.updated_at",
-                (user_id, session_id, occurrence_id, item_id, family, rung, agora),
-            )
+    sql_insert = (
+        "INSERT INTO ladder_state (user_id, session_id, occurrence_id,"
+        " item_id, family, rung, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+        " ON CONFLICT(user_id, session_id, occurrence_id) DO UPDATE SET"
+        " item_id = excluded.item_id, family = excluded.family,"
+        " rung = excluded.rung, updated_at = excluded.updated_at"
+    )
+    sql_leitura = (
+        "SELECT user_id, session_id, occurrence_id, item_id, family, rung,"
+        " updated_at FROM ladder_state"
+        " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?"
+    )
+    params = (user_id, session_id, occurrence_id, item_id, family, rung, agora)
+    if conn is not None:
+        # A transacao e do CHAMADOR: grava e le na MESMA conexao (sem
+        # commit — quem commit e o chamador).
+        conn.execute(sql_insert, params)
         linha = conn.execute(
-            "SELECT user_id, session_id, occurrence_id, item_id, family, rung,"
-            " updated_at FROM ladder_state"
-            " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?",
-            (user_id, session_id, occurrence_id),
+            sql_leitura, (user_id, session_id, occurrence_id)
+        ).fetchone()
+        return dict(linha)
+
+    c = _conexao()
+    try:
+        with c:
+            c.execute(sql_insert, params)
+        linha = c.execute(
+            sql_leitura, (user_id, session_id, occurrence_id)
         ).fetchone()
     finally:
-        conn.close()
+        c.close()
     return dict(linha)
 
 
-def get_ladder_state(user_id, session_id, occurrence_id) -> dict | None:
+def get_ladder_state(user_id, session_id, occurrence_id, conn=None) -> dict | None:
     """Estado do ladder de UMA ocorrência (lida do banco, sem cache em
-    memória) — `None` quando a ocorrência ainda não tem degrau gravado."""
+    memória) — `None` quando a ocorrência ainda não tem degrau gravado.
+
+    `conn=` (todo 8 (D2)): com a conexão do CHAMADOR, a leitura sai da
+    MESMA transação da escrita (o degrau lido e o gravado na mesma
+    operação).
+    """
     user_id = _valida_user_id(user_id)
     session_id = _valida_session_id(session_id)
     occurrence_id = _valida_occurrence_id(occurrence_id)
-    conn = _conexao()
+    sql = (
+        "SELECT user_id, session_id, occurrence_id, item_id, family, rung,"
+        " updated_at FROM ladder_state"
+        " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?"
+    )
+    if conn is not None:
+        linha = conn.execute(sql, (user_id, session_id, occurrence_id)).fetchone()
+        return dict(linha) if linha is not None else None
+    c = _conexao()
     try:
-        linha = conn.execute(
-            "SELECT user_id, session_id, occurrence_id, item_id, family, rung,"
-            " updated_at FROM ladder_state"
-            " WHERE user_id = ? AND session_id = ? AND occurrence_id = ?",
-            (user_id, session_id, occurrence_id),
-        ).fetchone()
+        linha = c.execute(sql, (user_id, session_id, occurrence_id)).fetchone()
     finally:
-        conn.close()
+        c.close()
     return dict(linha) if linha is not None else None
 
 
-def _linha_familia_ativa(user_id: int, session_id: int) -> dict | None:
+def _linha_familia_ativa(user_id: int, session_id: int, conn=None) -> dict | None:
     """Linha da família ativa da sessão: a PRIMEIRA gravada (ordem de
     inserção — `rowid`), entre as que declaram família."""
-    conn = _conexao()
+    sql = (
+        "SELECT rowid, user_id, session_id, occurrence_id, item_id, family,"
+        " rung, updated_at FROM ladder_state"
+        " WHERE user_id = ? AND session_id = ? AND family IS NOT NULL"
+        " ORDER BY rowid ASC LIMIT 1"
+    )
+    if conn is not None:
+        try:
+            linha = conn.execute(sql, (user_id, session_id)).fetchone()
+        except sqlite3.OperationalError:
+            return None
+        return dict(linha) if linha is not None else None
+    c = _conexao()
     try:
-        linha = conn.execute(
-            "SELECT rowid, user_id, session_id, occurrence_id, item_id, family,"
-            " rung, updated_at FROM ladder_state"
-            " WHERE user_id = ? AND session_id = ? AND family IS NOT NULL"
-            " ORDER BY rowid ASC LIMIT 1",
-            (user_id, session_id),
-        ).fetchone()
+        linha = c.execute(sql, (user_id, session_id)).fetchone()
     except sqlite3.OperationalError:
         return None
     finally:
-        conn.close()
+        c.close()
     return dict(linha) if linha is not None else None
 
 
@@ -781,10 +815,16 @@ def _familia_ativa_da_sessao(contexto: dict[str, Any]) -> str | None:
     return linha["family"] if linha else None
 
 
-def session_family(user_id, session_id) -> str | None:
-    """Família de erro ATIVA na sessão (a primeira ativada), ou `None`."""
+def session_family(user_id, session_id, conn=None) -> str | None:
+    """Família de erro ATIVA na sessão (a primeira ativada), ou `None`.
+
+    `conn=` (todo 8 (D2)): com a conexão do CHAMADOR, a leitura sai da
+    MESMA transação da escrita.
+    """
     linha = _linha_familia_ativa(
-        _valida_user_id(user_id), _valida_session_id(session_id)
+        _valida_user_id(user_id),
+        _valida_session_id(session_id),
+        conn=conn,
     )
     return linha["family"] if linha else None
 

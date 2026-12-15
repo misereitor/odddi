@@ -254,7 +254,14 @@ def test_full_flags_routes_to_mock_and_logs(logged_client, fake_engine, mock_url
     body = resp.json()
     # Mesmo formato de resposta do provider local (Todo 6) + campo aditivo
     # `device` do Todo 10 (contrato antigo intacto, chave nova permitida).
-    assert set(body) == {"transcript", "lang_detected", "confidence", "needs_confirmation", "device"}
+    # O todo 8 (g3) adiciona `stt_proof_id`/`text_hash` — as chaves sao
+    # OMITIDAS (nunca `None`) quando NAO ha comprovante emitido (sem
+    # `session_id`), entao o shape legado continua byte-a-byte igual.
+    assert set(body) - {"stt_proof_id", "text_hash"} == {
+        "transcript", "lang_detected", "confidence", "needs_confirmation", "device",
+    }
+    assert "stt_proof_id" not in body
+    assert "text_hash" not in body
     assert body["device"] == "api"
     assert body["transcript"] == "Hello from the API mock."
     assert body["lang_detected"] == "en"
