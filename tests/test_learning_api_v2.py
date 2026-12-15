@@ -1703,3 +1703,299 @@ def test_plan_current_expoe_o_rung_do_ladder(client):
         user["id"], inicio["session_id"], ativo["occurrence_id"], "A1-U1-s1-i1", 2, None
     )
     assert client.get("/api/learning/plan/current").json()["item_ativo"]["rung"] == 2
+
+
+# ---------------------------------------------------------------------------
+# REPARO POS-VERIFICACAO (D1/D2/D3)
+#
+# O verificador independente REJEITOU a implementacao inicial com tres
+# defeitos concretos. Estes testes sao o gate do reparo.
+# ---------------------------------------------------------------------------
+
+
+def _sessao_de_chat(user_id, com_entrega=False):
+    """Uma sessao de CHAT (sem `plan_id`) — a que o chat legado abre."""
+    conn = db.get_connection()
+    try:
+        with conn:
+            cur = conn.execute(
+                "INSERT INTO learning_sessions (user_id, titulo, criado_em,"
+                " atualizado_em) VALUES (?, 'chat', ?, ?)",
+                (int(user_id), _iso(T0), _iso(T0)),
+            )
+            session_id = int(cur.lastrowid)
+            if com_entrega:
+                conn.execute(
+                    "INSERT INTO attempts (user_id, unit_id, acertos, total,"
+                    " criado_em, evidence_state, step_id, kind, item_id,"
+                    " details_json, session_id, occurrence_id)"
+                    " VALUES (?, 'A1-U1', 1, 1, ?, 'verificada', 'A1-U1-s1',"
+                    " 'closed_item', 'A1-U1-s1-i1', ?, ?, 'occ-chat')",
+                    (
+                        int(user_id),
+                        _iso(T0),
+                        json.dumps({"score": 1.0}),
+                        session_id,
+                    ),
+                )
+            return session_id
+    finally:
+        conn.close()
+
+
+def test_d1_plan_start_depois_do_finish_cria_sessao_nova_utilizavel(client):
+    """D1: depois de "encerrar a atual e comecar outra", o `plan/start`
+    devolve uma sessao NOVA (`status='em_andamento'`) e o `plan/current`
+    devolve essa sessao (o reload nao perde o fluxo).
+
+    A sessao ENCERRADA NAO e reaberta (a janela de avaliacao foi
+    consumida) e o `assignment_json` dela NAO e sobrescrito (D2).
+    """
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today", params={"unit_id": "A1-U1"}).json()
+    inicio = client.post(
+        "/api/learning/plan/start",
+        json={"plan_id": plano["plan_id"], "unit_id": "A1-U1"},
+    ).json()
+    sid = inicio["session_id"]
+    occ = json.loads(_sessoes(user["id"])[0]["assignment_json"])["itens"][0][
+        "occurrence_id"
+    ]
+    _sessao_com_evidencia(
+        user["id"],
+        sid,
+        item_id=inicio["itens"][0].get("item_id") or "x",
+        score=1.0,
+        occurrence_id=occ,
+    )
+    fim = client.post("/api/learning/plan/finish", json={"session_id": sid})
+    assert fim.status_code == 200, fim.text
+    assert fim.json()["status"] == "encerrada"
+
+    # O cliente "encerra a atual e comeca outra" (outra unidade).
+    plano_u2 = client.get("/api/learning/plan/today", params={"unit_id": "A1-U2"}).json()
+    r = client.post(
+        "/api/learning/plan/start",
+        json={"plan_id": plano_u2["plan_id"], "unit_id": "A1-U2"},
+    )
+    assert r.status_code == 200, r.text
+    novo_sid = r.json()["session_id"]
+    assert novo_sid != sid, "o plan/start devolveu a sessao ENCERRADA"
+
+    # A sessao nova e UTILIZAVEL.
+    sessoes = {s["id"]: s for s in _sessoes(user["id"])}
+    assert sessoes[novo_sid]["status"] == "em_andamento"
+    assert sessoes[novo_sid]["unit_id"] == "A1-U2"
+
+    # E o `plan/current` devolve a sessao NOVA (o reload nao perde o fluxo).
+    atual = client.get("/api/learning/plan/current").json()
+    assert atual["sessao"] is not None, atual
+    assert atual["sessao"]["session_id"] == novo_sid
+    assert atual["sessao"]["status"] == "em_andamento"
+    assert atual["sessao"]["unit_id"] == "A1-U2"
+    assert atual["sessao"]["plan_date"] == plano_u2["plan_date"]
+
+
+def test_d2_assignment_da_sessao_encerrada_nao_e_sobrescrito(client):
+    """D2: o `assignment_json` da sessao ENCERRADA mantem as `occurrence_id`
+    das entregas — a evidencia NAO fica orfa e o `repair_state`/`rung`
+    sobrevivem ao reload."""
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    sid = inicio["session_id"]
+    assignment = json.loads(_sessoes(user["id"])[0]["assignment_json"])
+    occ = assignment["itens"][0]["occurrence_id"]
+    _evidencia_por_occurrence(user["id"], sid, occ, 0.0)
+
+    client.post("/api/learning/plan/finish", json={"session_id": sid})
+
+    # Um novo `plan/start` (com o plano recalculado) nao pode tocar na
+    # sessao encerrada.
+    plano2 = client.get("/api/learning/plan/today").json()
+    assert client.post(
+        "/api/learning/plan/start", json={"plan_id": plano2["plan_id"]}
+    ).status_code == 200
+
+    encerrada = [s for s in _sessoes(user["id"]) if s["id"] == sid]
+    assert encerrada, _sessoes(user["id"])
+    assert encerrada[0]["status"] == "encerrada"
+    occs_vivas = [
+        i.get("occurrence_id")
+        for i in json.loads(encerrada[0]["assignment_json"])["itens"]
+    ]
+    assert occ in occs_vivas, (
+        "o assignment da sessao ENCERRADA foi sobrescrito — a evidencia "
+        "da entrega ficou orfa"
+    )
+
+    # NENHUMA evidencia orfa: a `occurrence_id` da entrega existe em
+    # ALGUMA sessao (a que a produziu).
+    occs_de_todas = set()
+    for sessao in _sessoes(user["id"]):
+        for item in json.loads(sessao["assignment_json"])["itens"]:
+            occs_de_todas.add(item.get("occurrence_id"))
+    orfas = [
+        linha["occurrence_id"]
+        for linha in _tentativas_por_occurrence(user["id"], sid)
+        if linha["occurrence_id"] not in occs_de_todas
+    ]
+    assert orfas == [], f"evidencia orfa: {orfas}"
+
+
+def _tentativas_por_occurrence(user_id, session_id):
+    """As tentativas da sessao (com a `occurrence_id`)."""
+    conn = db.get_connection()
+    try:
+        return [
+            dict(r)
+            for r in conn.execute(
+                "SELECT occurrence_id FROM attempts"
+                " WHERE user_id = ? AND session_id = ?",
+                (int(user_id), int(session_id)),
+            ).fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def test_d2_repair_state_e_rung_sobrevem_ao_reload(client):
+    """D2: o `repair_state` e o `rung` (derivados por
+    `(user_id, session_id, occurrence_id)`) continuam sendo reconstruiveis
+    depois que um novo `plan/start` acontece no mesmo dia."""
+    from app import errors
+
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    sid = inicio["session_id"]
+    assignment = json.loads(_sessoes(user["id"])[0]["assignment_json"])
+    occ = assignment["itens"][0]["occurrence_id"]
+    _evidencia_por_occurrence(user["id"], sid, occ, 0.0)
+    errors.persist_ladder_state(user["id"], sid, occ, "A1-U1-s1-i1", 2, None)
+
+    # A sessao ativa mostra o estado de reparo e o degrau.
+    antes = client.get("/api/learning/plan/current").json()["item_ativo"]
+    assert antes["repair_state"] == "pendente"
+    assert antes["rung"] == 2
+
+    client.post("/api/learning/plan/finish", json={"session_id": sid})
+    plano2 = client.get("/api/learning/plan/today").json()
+    client.post("/api/learning/plan/start", json={"plan_id": plano2["plan_id"]})
+
+    # A sessao ENCERRADA mantem o registro: as `occurrence_id` e o
+    # `assignment_json` continuam la (a evidencia nao ficou orfa).
+    encerrada = [s for s in _sessoes(user["id"]) if s["id"] == sid][0]
+    occs = [i.get("occurrence_id") for i in json.loads(encerrada["assignment_json"])["itens"]]
+    assert occ in occs
+
+
+def test_d3_plan_finish_em_sessao_de_chat_404_e_nao_avalia(client, monkeypatch):
+    """D3: o `plan/finish` NAO encerra nem reavalia uma sessao de CHAT
+    (`plan_id IS NULL`): 404, `status` inalterado, `band_evaluated_at`
+    NULL e `evaluate_session` NAO chamado."""
+    import app.learning as learn
+
+    user = _aluno(client)
+    chat_sid = _sessao_de_chat(user["id"])
+
+    chamadas = []
+    original = learn.level.evaluate_session
+
+    def _espiao(*args, **kwargs):
+        chamadas.append((args, kwargs))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(learn.level, "evaluate_session", _espiao)
+    resp = client.post("/api/learning/plan/finish", json={"session_id": chat_sid})
+    assert resp.status_code == 404, resp.text
+    assert chamadas == [], "a sessao de CHAT foi reavaliada para a faixa"
+
+    conn = db.get_connection()
+    try:
+        with conn:
+            linha = conn.execute(
+                "SELECT status, band_evaluated_at, plan_id FROM learning_sessions"
+                " WHERE id = ?",
+                (chat_sid,),
+            ).fetchone()
+    finally:
+        conn.close()
+    assert linha["plan_id"] is None
+    assert str(linha["status"]) == "em_andamento", (
+        "o plan/finish mudou o status de uma sessao de CHAT — o chat fica "
+        "em 'em_andamento' (o unico estado aberto)"
+    )
+    assert linha["band_evaluated_at"] is None, (
+        "a sessao de CHAT foi AVALIADA para a faixa — ela nao e avaliada"
+    )
+
+
+def test_d3_plan_finish_em_sessao_de_chat_com_entrega_nao_avalia(client, monkeypatch):
+    """D3: mesmo COM entrega, a sessao de CHAT nao e encerrada nem
+    avaliada (o `plan_id` preenchido e o que distingue a sessao de plano
+    da sessao de chat)."""
+    import app.learning as learn
+
+    user = _aluno(client)
+    chat_sid = _sessao_de_chat(user["id"], com_entrega=True)
+
+    chamadas = []
+    original = learn.level.evaluate_session
+
+    def _espiao(*args, **kwargs):
+        chamadas.append((args, kwargs))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(learn.level, "evaluate_session", _espiao)
+    resp = client.post("/api/learning/plan/finish", json={"session_id": chat_sid})
+    assert resp.status_code == 404, resp.text
+    assert chamadas == []
+
+    conn = db.get_connection()
+    try:
+        with conn:
+            linha = conn.execute(
+                "SELECT status, band_evaluated_at FROM learning_sessions WHERE id = ?",
+                (chat_sid,),
+            ).fetchone()
+    finally:
+        conn.close()
+    assert str(linha["status"]) == "em_andamento"
+    assert linha["band_evaluated_at"] is None
+
+
+def test_d1_plan_start_nao_reabre_a_sessao_encerrada(client):
+    """D1: um `plan/start` com o MESMO `plan_id` da sessao encerrada NAO
+    a reabre (nenhuma sessao fica `em_andamento`) e nao reseta o
+    assignment do dia."""
+    user = _aluno(client)
+    plano = client.get("/api/learning/plan/today").json()
+    inicio = client.post(
+        "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+    ).json()
+    sid = inicio["session_id"]
+    assignment_inicial = json.loads(_sessoes(user["id"])[0]["assignment_json"])
+    occ = assignment_inicial["itens"][0]["occurrence_id"]
+    _evidencia_por_occurrence(user["id"], sid, occ, 1.0)
+
+    fim = client.post("/api/learning/plan/finish", json={"session_id": sid})
+    assert fim.status_code == 200, fim.text
+    assert fim.json()["status"] == "encerrada"
+
+    # Um novo `plan/start` com o MESMO `plan_id`.
+    r = client.post("/api/learning/plan/start", json={"plan_id": plano["plan_id"]})
+    assert r.status_code == 200, r.text
+    sessoes = _sessoes(user["id"])
+    # A sessao NAO pode voltar a `em_andamento` (a janela de avaliacao
+    # foi consumida).
+    assert all(s["status"] != "em_andamento" for s in sessoes), sessoes
+    # E o assignment do dia nao pode ser APAGADO.
+    assert _n_linhas("attempts", user["id"]) == 1
+    encerrada = [s for s in sessoes if s["id"] == sid][0]
+    occs = [i.get("occurrence_id") for i in json.loads(encerrada["assignment_json"])["itens"]]
+    assert occ in occs

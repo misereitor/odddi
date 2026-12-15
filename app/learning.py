@@ -1367,6 +1367,27 @@ def _sessao_de_plano_do_dia(user_id: int, plan_date: str):
         ).fetchone()
 
 
+def _sessao_fechada_com_plan_id(user_id: int, plan_date: str, plan_id: str):
+    """A sessão ENCERRADA do dia com o MESMO `plan_id` (ou None).
+
+    É o caminho do "já fiz este plano hoje": o `plan/start` NUNCA a
+    reabre nem sobrescreve o `assignment_json` dela (o registro do dia
+    — com as `occurrence_id` das evidências — precisa sobreviver, todo 7
+    (g)).
+    """
+    if not plan_id:
+        return None
+    with db.get_connection() as conn:
+        return conn.execute(
+            "SELECT id, user_id, status, unit_id, step_id, assignment_json,"
+            " plan_date, plan_id FROM learning_sessions"
+            " WHERE user_id = ? AND plan_date = ? AND plan_id = ?"
+            " AND status IN ('encerrada', 'abandonada')"
+            " ORDER BY id DESC LIMIT 1",
+            (int(user_id), str(plan_date), str(plan_id)),
+        ).fetchone()
+
+
 def _sessao_de_plano_aberta(user_id: int):
     """A sessão de plano ABERTA (`em_andamento`) mais recente, ou None."""
     return db.get_active_plan_session(user_id)
@@ -1380,19 +1401,34 @@ def _assignment_da_sessao(sessao) -> dict:
 def _gravar_assignment(
     conn, user_id: int, plan_id: str, plan_date: str, assignment: dict, agora_iso: str
 ) -> int:
-    """Grava (ou atualiza) a sessão do dia com o assignment CONGELADO.
+    """Grava a sessão do dia com o assignment CONGELADO.
 
     O `plan_id` preenchido é o que DISTINGUE a sessão de plano da
     sessão de chat (regra 12/17).
+
+    REAPROVEITAÇÃO (reparo do D1/D2): a sessão existente só é
+    **reaproveitada** quando ela está ABERTA (`status='em_andamento'`) —
+    é o caso da idempotência (o re-POST com o MESMO `plan_id` devolve a
+    MESMA `session_id`). Uma sessão **encerrada**/`abandonada` NUNCA é
+    sobrescrita: o `plan/start` cria uma sessão NOVA (INSERT).
+
+    Por que: o `assignment_json` da sessão encerrada é o REGISTRO do
+    dia — as `occurrence_id` que as evidências gravadas referenciam. Se
+    ele fosse sobrescrito, a evidência ficaria ÓRFA (a `occurrence_id`
+    não existiria mais em nenhuma sessão) e o `repair_state`/`rung`,
+    derivados por `(user_id, session_id, occurrence_id)`, deixariam de
+    ser reconstruíveis depois de um reload (todo 7 (g)).
     """
     corpo = json.dumps(assignment, ensure_ascii=False, sort_keys=True)
     linha = conn.execute(
-        "SELECT id FROM learning_sessions"
+        "SELECT id, status FROM learning_sessions"
         " WHERE user_id = ? AND plan_date = ? AND plan_id IS NOT NULL"
+        " AND status = 'em_andamento'"
         " ORDER BY id DESC LIMIT 1",
         (int(user_id), str(plan_date)),
     ).fetchone()
     if linha is None:
+        # INSERT de uma sessão NOVA (nunca UPDATE de uma encerrada).
         cur = conn.execute(
             "INSERT INTO learning_sessions (user_id, titulo, criado_em,"
             " atualizado_em, status, unit_id, step_id, assignment_json,"
@@ -1492,6 +1528,23 @@ def learning_plan_start(
             # IDEMPOTENTE: o MESMO `plan_id` (e a MESMA `unit_id`) →
             # a MESMA `session_id`, sem criar outra linha.
             return _payload_da_sessao(sessao, assignment, agora)
+
+    # (3b) A MESMA sessao do dia, mas JA ENCERRADA (reparo do D1/D2).
+    #
+    # O `plan/start` NUNCA reabre uma sessao encerrada nem sobrescreve
+    # o `assignment_json` dela (o registro do dia — com as
+    # `occurrence_id` das evidencias — precisa sobreviver, todo 7 (g)).
+    # A sessao fechada e devolvida COMO ESTA (200, `status` fechado):
+    # o cliente recarrega o plano (`GET /api/learning/plan/today`) e
+    # so entao abre a sessao nova (que e o que o "encerrar a atual e
+    # comecar outra" do briefing (f3) faz).
+    sessao_fechada = _sessao_fechada_com_plan_id(
+        user_id, plan_date_do_dia, str(payload.plan_id or "")
+    )
+    if sessao_fechada is not None:
+        return _payload_da_sessao(
+            sessao_fechada, _assignment_da_sessao(sessao_fechada), agora
+        )
 
     # (4) O plan_id NAO bate com o plano recalculado → 409.
     if str(payload.plan_id or "") != plan_id_do_dia:
@@ -1772,13 +1825,21 @@ def finish_session(
     pode ser reexecutado.
 
     `abandonada` (sem nenhum item executado) NAO reavalia a faixa.
+
+    SESSAO DE CHAT (reparo do D3): o `plan/finish` só encerra uma
+    sessao DE PLANO — uma sessao com `plan_id IS NULL` (a que o chat
+    legado abre) NAO existe para o plano: **404**, nada gravado,
+    `evaluate_session` NAO chamado e `band_evaluated_at` intacto. E o
+    `plan_id` preenchido que distingue a sessao de plano da sessao de
+    chat — nao o valor do `status` (as duas tem `em_andamento`).
     """
     agora = db._now_arg(now)
     agora_iso = agora.isoformat()
     with _escrita(conn) as c:
         sessao = c.execute(
             "SELECT id, user_id, status, plan_id, band_evaluated_at"
-            " FROM learning_sessions WHERE id = ? AND user_id = ?",
+            " FROM learning_sessions"
+            " WHERE id = ? AND user_id = ? AND plan_id IS NOT NULL",
             (int(session_id), int(user_id)),
         ).fetchone()
         if sessao is None:
