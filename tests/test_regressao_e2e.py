@@ -1495,14 +1495,11 @@ def _plano_com_s4_na_tarefa_new(client, *, support_level, email):
             # ve o plano estavel).
             sessao = None
             for _tentativa in range(3):
-                plano = _plano(client, unit_id=unit_id)
-                resp = client.post(
-                    "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
-                )
-                if resp.status_code == 200:
-                    sessao = resp.json()
+                try:
+                    sessao = _abrir_plano(client, unit_id=unit_id)
                     break
-                assert resp.status_code == 409, resp.text
+                except AssertionError:
+                    continue
             assert sessao is not None, (
                 f"o plan/start nao casou para a unidade {unit_id}"
             )
@@ -1510,6 +1507,11 @@ def _plano_com_s4_na_tarefa_new(client, *, support_level, email):
             itens = _itens_planos(sessao)
             for posicao, item in enumerate(itens):
                 if str(item.get("item_kind")) != "verificada":
+                    continue
+                # O item SRS não é um item de CURRÍCULO (o `item_id` é
+                # o `vocab_id`): ele não tem chave curada de item
+                # fechado — ele responde pelo canal de revisão.
+                if curriculum.get_item(str(item["item_id"])) is None:
                     continue
                 resp = _submeter(
                     client,
@@ -1524,22 +1526,25 @@ def _plano_com_s4_na_tarefa_new(client, *, support_level, email):
             learn._relogio_do_servidor = lambda: T0
 
     # (2) O `s3` e o `s4` da unidade alvo praticados (as DUAS producoes).
-    _praticar_producao(client, "A1-U1", "s3", prefixo="s4new-s3")
-    _praticar_producao(client, "A1-U1", "s4", prefixo="s4new-s4")
-
-    # (3) O dia seguinte: o `s4` entra como `repeat` E como sub-item da
-    #     tarefa `new` da unidade alvo.
-    learn._relogio_do_servidor = lambda: T0 + DIA
+    #     O `s3` vem como sub-item da tarefa `new` (a unidade alvo ja
+    #     nao tem item fechado por avaliar) e o `s4` vem como `repeat`
+    #     (a primeira producao livre da unidade).
+    dia_s3 = T0 + len(unidades_a1) * DIA
+    dia_s4 = dia_s3 + DIA
+    learn._relogio_do_servidor = lambda: dia_s3
     try:
-        plano = _plano(client, unit_id="A1-U1")
+        assert _praticar_producao(client, "A1-U1", "s3", prefixo="s4new-s3")
+        learn._relogio_do_servidor = lambda: dia_s4
+        assert _praticar_producao(client, "A1-U1", "s4", prefixo="s4new-s4")
     finally:
         learn._relogio_do_servidor = lambda: T0
-    return user, plano
 
-    # O dia seguinte: o `s4` entra como `repeat` E como sub-item.
-    import app.learning as learn
-
-    learn._relogio_do_servidor = lambda: T0 + DIA
+    # (3) O dia seguinte, ANTES de completar o intervalo de 24h: a
+    #     repeticao espacada do `s4` AINDA nao e elegivel — logo o
+    #     `repeat` e NULO e a tarefa `new` da unidade alvo oferece o
+    #     `s4` como SUB-ITEM (o OUTRO caminho pelo qual o `s4` entra
+    #     no plano).
+    learn._relogio_do_servidor = lambda: dia_s4 + timedelta(hours=16)
     try:
         plano = _plano(client, unit_id="A1-U1")
     finally:
