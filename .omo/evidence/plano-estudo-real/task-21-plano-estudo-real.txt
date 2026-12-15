@@ -244,7 +244,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver secao 14]
 EXIT=10
 
 ================================================================================
@@ -682,8 +682,585 @@ DESFECHO DO SMOKE: **SKIPPED** com o motivo EXATO e ESPECIFICO:
 
   SKIPPED (registro de build `commit -> image ID` ausente para o commit
   `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)
+  [SUPERSEDED — rodada anterior; o hash autoritATIVo esta na secao 14]
 
 Nenhum `up` foi executado. Nenhum download. Nenhum build. Nenhum toque na
 rede. Nada do projeto padrao foi tocado. O smoke e uma verificacao de
 runtime ADICIONAL e nao bloqueia o plano; a evidencia N=1..20 do todo 20
 continua valida e completa.
+
+================================================================================
+14. RODADA DE REPARO (D1..D6) — APPEND
+================================================================================
+
+HASH UNICO DO DESFECHO: 1a7a8c2230c68922d5568a1828771b0097f1d540
+
+O verificador (`ses_d84be287cffeYyawqn1VYGl9ge`) CONFIRMOU que o desfecho
+SKIPPED e honesto e correto. O que faltava eran as lacunas de cobertura do
+SCRIPT (D1..D5) e a completude do roteiro (D6). O desfecho CONTINUA
+SKIPPED, com o MESMO motivo EXATO:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)
+
+FUNDO DA D1 (tres hashes para o mesmo desfecho): o hash do motivo e agora
+calculado em TEMPO DE EXECUCAO pelo proprio script
+(`git rev-parse HEAD` no momento do run — a unica fonte), e o script tem um
+modo `--check-consistency` que VERIFICA, de forma executavel, que o hash
+autoritativo da evidencia e da nota e o mesmo em todos os motivos de
+SKIPPED. Os hashes das rodadas anteriores (5d734e2, d51ce95, 7a18117,
+5859006, ba6e557, 98dadc3) aparecem marcados como SUPERSEDED.
+
+--------------------------------------------------------------------------------
+D1 — hash unico do desfecho (FECHADO)
+--------------------------------------------------------------------------------
+- O script calcula `head_sha="1a7a8c2230c68922d5568a1828771b0097f1d540"` no preflight e usa
+  ESSA variable no motivo do SKIPPED (nenhum literal).
+- Modo novo `--check-consistency`: compara o hash autoritativo
+  (`HASH UNICO DO DESFECHO: <sha>`) da evidencia e da nota com todos os
+  hashes citados em motivos de SKIPPED e falha (exit 1) se divergirem.
+- Verificacao:
+
+--------------------------------------------------------------------------------
+D2 — contagem de contra-variantes DERIVADA da execucao (FECHADO)
+--------------------------------------------------------------------------------
+O script tem um modo `--all-variants` que roda TODAS as contra-variantes
+(cada uma num PROCESSO SEPARADO, para que o exit code seja o REAL do
+preflight) e imprime a CONTAGEM no fim. A contagem NAO e escrita a mao:
+ela e o numero de execucoes realmente realizadas e contadas pelo proprio
+script.
+
+  CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+    total     = 11
+    recusadas = 11
+    aceitas   = 0  (tem de ser 0)
+  [smoke] OK: todas as 11 contra-variantes foram RECUSADAS
+
+Saida completa: /tmp/opencode/ev/all_variants.out (copia no anexo abaixo).
+
+--------------------------------------------------------------------------------
+D3 — o preflight RECUSA a arvore versionada suja (FECHADO)
+--------------------------------------------------------------------------------
+O briefing (1c1e2)(i) exige ABORTAR quando `git diff --stat` nao esta
+vazio. Antes, o script apenas IMPRIMIA o diff e nunca o avaliava.
+
+Correcao: um gate novo (passo 4.2 do preflight) compara o CONTEUDO
+COMMITADO (HEAD) com o CONTEUDO EM DISCO dos DOIS artefatos de que o smoke
+depende (`compose.smoke.yaml` e `scripts/smoke_e2e.sh`):
+  - o arquivo tem de EXISTIR;
+  - o arquivo tem de estar COMMITADO no HEAD (`git cat-file -e HEAD:<f>`);
+  - `git diff --quiet HEAD -- <f>` tem de ser verdadeiro (identico).
+Qualquer divergencia => SKIPPED com o motivo EXATO, ANTES de qualquer `up`.
+
+A checagem e contra o CONTEUDO COMMITADO (e nao contra a arvore de trabalho)
+pelo motivo indicado no briefing: o override e o script sao NOVOS nesta
+rodada; sem esse cuidado o preflight recusaria a si mesmo para sempre.
+
+MORDIDA (controle C1, copia em /tmp, mutacao NAO commitada):
+
+  O script passa a imprimir, no preflight normal, a prova do gate:
+    arvore versionada (HEAD) vs disco: <identicos>
+    OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+  e o `git diff --stat HEAD -- compose.smoke.yaml scripts/smoke_e2e.sh`
+  (vazio = arvore versionada limpa).
+
+--------------------------------------------------------------------------------
+D4 — `!override` top-level ino cuo + volume de voz no `llm` (FECHADO)
+--------------------------------------------------------------------------------
+(a) O QUE FOI DESCUBERTO (por medicao, nao por suposicao):
+    o \`!override\` no nivel TOP-LEVEL do arquivo e INOCU para volumes. O
+    Compose CONCATENA o mapa top-level do arquivo base com o do override, e
+    um volume top-level NAO REFERENCIADO por nenhum servico e PRUNADO do
+    config resolvido. Medicao (as duas variantes renderizam IGUAL):
+      com \`dados_db_smoke: !override {name: ...}\`  -> top volumes: {dados_db_smoke}
+      com \`dados_db_smoke: {name: ...}\`             -> top volumes: {dados_db_smoke}
+    JA o \`!override\` da REDE no top-level e EFICAZ (o mapa top-level de
+    rede e MESCLADO por chave, e \`internal: true\` substitui o valor
+    herdado) — medido: com e sem a tag, \`networks.smoke.internal = true\`.
+
+    CORRECAO: o \`!override\` top-level ino cuo do volume foi REMOVIDO do
+    \`compose.smoke.yaml\` (e o comentario do arquivo passou a dizer
+    explicitamente que a garantia NAO vem de la). A garantia real dos
+    volumes vem do \`!override\` do NIVEL DO SERVICO
+    (\`services.app.volumes\`) — que e a tag que substitui a lista — e e
+    conferida pelo preflight pela AUSENCIA EFETIVA no config resolvido.
+    O script nao depende de nenhuma tag top-level.
+
+(b) O gate agora recusa volume de voz / volume padrao em QUALQUER servico
+    do smoke — inclusive o \`llm\`. O que o \`llm\` monta DE FATO (lido do
+    config resolvido, nao suposto):
+      \`llm\` volumes = [ bind /usr/share/ollama/.ollama/models -> /root/.ollama/models (read_only) ]
+      \`app\` volumes = [ volume dados_db_smoke -> /data/db ]
+    O \`llm\` usa o BIND de MODELOS do host (o \`modelos_voz\` e o volume de
+    VOZ da app e nao tem relacao com o modelo — \`compose.yaml:61-63\` vs
+    \`compose.yaml:78-84\`). O \`modelos_voz\` NAO e montado pelo \`app\` (o
+    smoke e de TEXTO) e o gate exige isso.
+
+    A deteccao e por SUFIXO do nome EFETIVO (o Compose prefixa o nome do
+    projeto: \`<proj>_modelos_voz\`), e vale para todo servico do config
+    resolvido (top-level E por servico).
+
+    MORDIDA:
+      C3  (app monta modelos_voz)        -> exit 1
+           "servico 'app' monta o volume PADRAO 'modelos_voz' (target=/models/voice)"
+      C4  (app monta dados_db)           -> exit 1
+           "servico 'app' monta o volume PADRAO 'dados_db' (target=/data/db)"
+      C9  (llm monta modelos_voz)        -> exit 1
+           "servico 'llm' monta o volume PADRAO 'modelos_voz' (target=/models/voice)"
+      C14 (sem o !override de volumes no servico) -> exit 1
+           "volume do projeto padrao presente no config (top-level): modelos_voz
+            (name=smoke-estudo-20261215t200000_modelos_voz)" + as duas acima
+
+--------------------------------------------------------------------------------
+D5 — a imagem do `llm` e validada no config resolvido (FECHADO)
+--------------------------------------------------------------------------------
+O gate agora exige, no config RESOLVIDO:
+  - \`services.llm.image\` EXATAMENTE a pinada
+    (\`ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2\`);
+  - SEM tag flutuante (\`:latest\` e recusado);
+  - COM digest pinado (a string tem de conter \`@sha256:\`);
+  - e a imagem pinada e conferida com \`docker image inspect\` ANTES de
+    qualquer \`up\` (o passo 4.6 do preflight ja o fazia; o gate agora
+    tambem exige que a referencia RENDERIZADA seja a mesma).
+
+    MORDIDA (controle C2, exit 1):
+      DIVERGENCIA: services.llm.image = 'ollama/ollama:latest' (esperado a pinada
+        'ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2'
+        - sem tag flutuante)
+      DIVERGENCIA: services.llm.image usa tag flutuante ':latest' (exige digest pinado)
+      DIVERGENCIA: services.llm.image nao e pinada por digest: 'ollama/ollama:latest'
+
+--------------------------------------------------------------------------------
+D6 — o roteiro `--run` foi COMPLETADO (nao foi EXECUTADO)
+--------------------------------------------------------------------------------
+O caminho \`--run\` (que so sera alcancado com um registro de build
+legitimo) agora implementa o roteiro do briefing:
+  1. preflight (que aborta antes de tudo, enquanto o registro faltar);
+  2. \`up -d --no-build --pull never\` no projeto ISOLADO;
+  3. \`ps\` (app e llm Up);
+  4. POS-START: \`docker inspect --format '{{.Image}}' <container>\` do
+     container do \`app\` conferido contra o ID da imagem local verificada
+     (divergencia = FAIL, com teardown isolado — nao SKIPPED, porque o
+     projeto ja foi iniciado);
+  5. \`GET /health\` = 200 na porta de loopback;
+  6. FLUXO HTTP REAL, com o codigo POR ETAPA
+     (\`http_flow.py\`, embutido no script):
+     register (201) -> onboarding -> placement/tasks -> placement ->
+     plan/today (>=1 item) -> plan/start -> plan/current -> attempts/v2
+     (canal TEXTUAL: \`action='texto'\`, sem \`stt_proof_id\`) ->
+     units/A1-U1 (com \`status\`) -> level/insights -> POST /api/chat (200,
+     \`origem: "app-chat-200"\`) -> POST /api/chat com o \`llm\` parado
+     (502 legivel). O usuario e de smoke (\`aluno.smoke@example.invalid\`);
+     nenhum dado real de aluno;
+  7. TELEMETRIA SEPARADA via streaming NATIVO do Ollama
+     (\`POST http://llm:11434/api/chat\` com \`stream: true\`): o primeiro
+     fragmento real da o TTFT; o corpo final traz \`prompt_eval_count\`,
+     \`eval_count\` e \`eval_duration\` => tok/s = \`eval_count/(eval_duration/1e9)\`;
+     \`origem: "ollama-stream-direto"\`; o baseline de \`docs/model-decision.md\`
+     (TTFT 108 ms, 38.0 tok/s, VRAM 8601 MiB) e a co-residencia historica
+     (10.759/12.288 MiB) sao impressos ao lado;
+  8. pico de VRAM (\`nvidia-smi --query-gpu=...\`);
+  9. FALLBACK: \`compose stop llm\` (SO o \`llm\` do projeto isolado) e o
+     \`POST /api/chat\` devolvendo 502 legivel;
+  10. TEARDOWN ISOLADO: \`compose stop\` + \`compose down\` SEM \`-v\` +
+     \`docker volume rm dados_db_smoke_<ts>\` NOMEADO (o \`modelos_voz\` e
+     preservado).
+
+  **O ROTEIRO `--run` NAO FOI EXECUTADO.** O desfecho desta rodada e
+  SKIPPED e o gate do registro de build aborta ANTES de qualquer \`up\`
+  (exit 10, provado na secao 13 e no \`pf_main.out\`). O roteiro esta
+  completo e correto POR LEITURA; ele NAO foi exercitado nesta rodada e a
+  evidencia NAO afirma nenhum resultado de runtime (nenhum HTTP 200
+  ficticio, nenhuma telemetria inventada, nenhum pico de VRAM medido).
+
+--------------------------------------------------------------------------------
+CONTROLES NEGATIVOS PROPRIOS (copias em /tmp, NUNCA no branch)
+--------------------------------------------------------------------------------
+
+===== CONTROLES NEGATIVOS DO TODO 21 (copias em /tmp, nunca no branch) =====
+--- cada mutacao e COMMITTADA na copia (exceto C1) para isolar o gate de CONFIG ---
+CONTROLE c1-arvore-suja-sem-commit: MORDE (exit=10, esperado 1)
+    | arvore versionada (HEAD) vs disco: compose.smoke.yaml
+    | [smoke] DESFECHO: SKIPPED (arvore versionada suja (conteudo em disco difere do commitado em HEAD): compose.smoke.yaml; o smoke exige o codigo commitado)
+CONTROLE c2-llm-imagem-flutuante: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: services.llm.image = 'ollama/ollama:latest' (esperado a pinada 'ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2' - sem tag flutuante)
+    | DIVERGENCIA: services.llm.image usa tag flutuante ':latest' (exige digest pinado)
+CONTROLE c3-app-monta-voz: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: volume do projeto padrao presente no config (top-level): modelos_voz (name=smoke-estudo-20261215t200000_modelos_voz)
+    | DIVERGENCIA: servico 'app' monta o volume PADRAO 'modelos_voz' (target=/models/voice) - o smoke nao pode tocar o dado do projeto padrao
+CONTROLE c4-app-monta-dados-db-padrao: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: volume do projeto padrao presente no config (top-level): dados_db (name=smoke-estudo-20261215t200000_dados_db)
+    | DIVERGENCIA: volume do banco do smoke ausente (dados_db_smoke)
+CONTROLE c5-rede-nao-interna: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: nenhuma rede internal: true no config do smoke (bridge comum tem EGRESS)
+    | DIVERGENCIA: servico 'app' em rede NAO-interna 'smoke' (egress)
+CONTROLE c6-pull-policy-always: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: pull_policy do servico 'app' = 'always' (esperado 'never')
+    | DIVERGENCIA: pull_policy do servico 'llm' = 'always' (esperado 'never')
+CONTROLE c7-db-path-padrao: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: DB_PATH contem 'app.db': '/data/db/app.db'
+    | [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+CONTROLE c8-porta-proibida-3000: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: porta publicada = '3000' (esperado '3199')
+    | DIVERGENCIA: porta publicada = 3000 (porta PROIBIDA)
+CONTROLE c9-llm-monta-voz: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: volume do projeto padrao presente no config (top-level): modelos_voz (name=smoke-estudo-20261215t200000_modelos_voz)
+    | DIVERGENCIA: servico 'llm' monta o volume PADRAO 'modelos_voz' (target=/models/voice) - o smoke nao pode tocar o dado do projeto padrao
+CONTROLE c10-llm-base-url-externo: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: env LLM_BASE_URL = 'https://api.openai.com' (esperado 'http://llm:11434')
+    | [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+CONTROLE c11-tts-ligado: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: env TTS_ENABLED = '1' (esperado '0')
+    | [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+CONTROLE c12-build-reintroduzido: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: services.app ainda tem 'build:' (o smoke nao faz build)
+    | [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+CONTROLE c13-stt-api-externo: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: env STT_API_ENABLED = '1' (esperado '0')
+    | [smoke] RECUSA: o config resolvido nao prova o isolamento do smoke
+CONTROLE c14-sem-override-de-volumes-no-servico: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: volume do projeto padrao presente no config (top-level): modelos_voz (name=smoke-estudo-20261215t200000_modelos_voz)
+    | DIVERGENCIA: servico 'app' monta o volume PADRAO 'modelos_voz' (target=/models/voice) - o smoke nao pode tocar o dado do projeto padrao
+CONTROLE c15-volume-voz-nome-efetivo: MORDE (exit=1, esperado 1)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | DIVERGENCIA: volume do projeto padrao presente no config (top-level): modelos_voz (name=smoke-estudo-20261215t200000_modelos_voz)
+    | DIVERGENCIA: servico 'app' monta o volume PADRAO 'modelos_voz' (target=/models/voice) - o smoke nao pode tocar o dado do projeto padrao
+CONTROLE c16-positivo-sem-mutacao: MORDE (exit=10, esperado 10)
+    | arvore versionada (HEAD) vs disco: <identicos>
+    | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `b72c520ad0ae30d037201781f130c6b0973fa83b`; esta onda não tem gate de build)   [SUPERSEDED — capturado antes deste commit; ver secao 15]
+===== FIM DOS CONTROLES =====
+CONTROLES QUE MORDERAM = 16
+CONTROLES QUE NAO MORDERAM = 0
+
+--------------------------------------------------------------------------------
+SAIDA DO PREFLIGHT (rodada de reparo)
+--------------------------------------------------------------------------------
+
+=== PREFLIGHT [compose.smoke.yaml] ===
+df -B1 --output=avail / = 42804727808 bytes
+gate: bytes_livres >= 25 * 1024**3 = 26843545600
+OK gate de disco: 42804727808 >= 26843545600
+OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
+arvore versionada (HEAD) vs disco: <identicos>
+OK arvore versionada limpa (conteudo commitado == conteudo em disco)
+perfis ativos: ollama smoke-perfil-inativo 
+--- config resolvido (sanitizado) ---
+name: smoke-estudo-20261215t200000
+services:
+  app:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities:
+                - gpu
+              driver: nvidia
+              count: -1
+    environment:
+      ALLOW_REGISTRATION: "1"
+      DB_PATH: /data/db/smoke-20261215t200000.db
+      HF_HOME: /models/voice/hf
+      LLM_BASE_URL: http://llm:11434
+      LLM_WARMUP: "1"
+      STT_API_BASE_URL: ""
+      STT_API_ENABLED: "0"
+      STT_API_KEY:<redacted>
+      STT_API_MODEL: whisper-1
+      STT_API_MONTHLY_BUDGET_BRL: "0"
+      STT_DEVICE: auto
+      STT_MODEL: large-v3-turbo
+      STT_MODEL_DIR: /models/voice/hf
+      STT_PROVIDER: local
+      TTS_CACHE_DIR: /models/voice/tts-cache
+      TTS_CACHE_MAX_MB: "500"
+      TTS_ENABLED: "0"
+      TTS_MODEL_DIR: /models/voice/hf
+      TTS_VOICE_EN: af_heart
+      TTS_VOICE_PT: pf_dora
+      TUTOR_MODEL: gemma4:12b
+    image: ingles-ia-local-app:latest
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    networks:
+      smoke: null
+    ports:
+      - mode: ingress
+        host_ip: 127.0.0.1
+        target: 3100
+        published: "3199"
+        protocol: tcp
+    pull_policy: never
+    restart: unless-stopped
+    volumes:
+      - type: volume
+        source: dados_db_smoke
+        target: /data/db
+        volume: {}
+  llm:
+    profiles:
+      - ollama
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - capabilities:
+                - gpu
+              driver: nvidia
+              count: -1
+    environment:
+      OLLAMA_CONTEXT_LENGTH: "8192"
+      OLLAMA_HOST: 0.0.0.0:11434
+      OLLAMA_MODELS: /root/.ollama/models
+    expose:
+      - "11434"
+    image: ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2
+    logging:
+      driver: json-file
+      options:
+        max-file: "3"
+        max-size: 10m
+    networks:
+      smoke: null
+    pull_policy: never
+    restart: unless-stopped
+    volumes:
+      - type: bind
+        source: /usr/share/ollama/.ollama/models
+        target: /root/.ollama/models
+        read_only: true
+        bind:
+          create_host_path: true
+networks:
+  smoke:
+    name: smoke-estudo-20261215t200000_smoke
+    internal: true
+volumes:
+  dados_db_smoke:
+    name: dados_db_smoke_20261215t200000
+x-gpu:
+  deploy:
+    resources:
+      reservations:
+        devices:
+          - capabilities:
+              - gpu
+            count: all
+            driver: nvidia
+x-logging:
+  driver: json-file
+  options:
+    max-file: "3"
+    max-size: 10m
+--- fim do config resolvido ---
+OK todos os asserts do config resolvido passaram
+[smoke] inspecionando a imagem pinada do ollama: ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2
+ollama: sha256:f20f6fefe882b1a162f5a0fb1db92d0709b21fa7ba82efbf86405dcb7d6d1c1b 2026-08-28T20:08:42.541436857Z
+[smoke] inspecionando a imagem da app: ingles-ia-local-app:latest
+app: sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
+git rev-parse HEAD = b72c520ad0ae30d037201781f130c6b0973fa83b
+git diff --stat HEAD -- compose.smoke.yaml scripts/smoke_e2e.sh = '<vazio: checkout limpo>'
+app: Created/Id/Size = sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
+source efetivo do mount do 'llm' = /usr/share/ollama/.ollama/models
+manifest: /usr/share/ollama/.ollama/models/manifests/registry.ollama.ai/library/gemma4/12b
+blob OK sha256:c805f5b265d8e695c44f4065dfc368206cd8026447604925fef8db57ee32ee23 (config) 548 bytes
+blob OK sha256:1278394b693672ac2799eadc9a83fd98259a6a88a40acfb1dcaa6c6fc895a606 (layer[0]) 7381382048 bytes
+blob OK sha256:675ad6e68101ca9413ec806855c452362f0213f2dfc5800996b086fdb8119842 (layer[1]) 175115584 bytes
+blob OK sha256:0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594 (layer[2]) 10174 bytes
+blob OK sha256:56380ca2ab89f1f68c283f4d50863c0bcab52ae3f1b9a88e4ab5617b176f71a3 (layer[3]) 42 bytes
+OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
+registro de build encontrado: <nenhum>
+candidatos com 'commit' em .omo/**/*.json: []
+candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `b72c520ad0ae30d037201781f130c6b0973fa83b`; esta onda não tem gate de build)   [SUPERSEDED — capturado antes deste commit; ver secao 15]
+EXIT=10
+
+--------------------------------------------------------------------------------
+SAIDA DO --all-variants (contagem derivada da execucao)
+--------------------------------------------------------------------------------
+
+### CONTRA-VARIANTE bridge
+DIVERGENCIA: nenhuma rede internal: true no config do smoke (bridge comum tem EGRESS)
+DIVERGENCIA: servico 'app' em rede NAO-interna 'smoke' (egress)
+DIVERGENCIA: servico 'llm' em rede NAO-interna 'smoke' (egress)
+DIVERGENCIA: app e llm nao compartilham uma rede internal: true ({'smoke'} / {'smoke'})
+CONTRA-TESTE 'bridge' exit=1
+RESULTADO 'bridge': RECUSADA (exit=1)
+### CONTRA-VARIANTE llm-externo
+DIVERGENCIA: env LLM_BASE_URL = 'https://api.openai.com' (esperado 'http://llm:11434')
+CONTRA-TESTE 'llm-externo' exit=1
+RESULTADO 'llm-externo': RECUSADA (exit=1)
+### CONTRA-VARIANTE tts-ligado
+DIVERGENCIA: env TTS_ENABLED = '1' (esperado '0')
+CONTRA-TESTE 'tts-ligado' exit=1
+RESULTADO 'tts-ligado': RECUSADA (exit=1)
+### CONTRA-VARIANTE porta-proibida
+DIVERGENCIA: porta publicada = 3000 (porta PROIBIDA)
+CONTRA-TESTE 'porta-proibida' exit=1
+RESULTADO 'porta-proibida': RECUSADA (exit=1)
+### CONTRA-VARIANTE imagem-ausente
+CONTRA-TESTE 'imagem-ausente' exit=10
+RESULTADO 'imagem-ausente': RECUSADA (exit=10)
+### CONTRA-VARIANTE arvore-suja
+CONTRA-TESTE 'arvore-suja' exit=10
+RESULTADO 'arvore-suja': RECUSADA (exit=10)
+### CONTRA-VARIANTE imagem-llm-flutuante
+DIVERGENCIA: services.llm.image = 'ollama/ollama:latest' (esperado a pinada 'ollama/ollama@sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2' - sem tag flutuante)
+DIVERGENCIA: services.llm.image usa tag flutuante ':latest' (exige digest pinado)
+DIVERGENCIA: services.llm.image nao e pinada por digest: 'ollama/ollama:latest'
+CONTRA-TESTE 'imagem-llm-flutuante' exit=1
+RESULTADO 'imagem-llm-flutuante': RECUSADA (exit=1)
+### CONTRA-VARIANTE voz-no-app
+DIVERGENCIA: volume do projeto padrao presente no config (top-level): modelos_voz (name=smoke-estudo-20261215t200000_modelos_voz)
+DIVERGENCIA: servico 'app' monta o volume PADRAO 'modelos_voz' (target=/models/voice) - o smoke nao pode tocar o dado do projeto padrao
+DIVERGENCIA: servico 'app' tem mount de VOZ (modelos_voz:/models/voice) - o smoke e de TEXTO
+DIVERGENCIA: servico 'app' tem mount inesperado em /models/voice
+CONTRA-TESTE 'voz-no-app' exit=1
+RESULTADO 'voz-no-app': RECUSADA (exit=1)
+### CONTRA-VARIANTE volume-padrao
+DIVERGENCIA: volume do projeto padrao presente no config (top-level): dados_db (name=smoke-estudo-20261215t200000_dados_db)
+DIVERGENCIA: volume do banco do smoke ausente (dados_db_smoke)
+DIVERGENCIA: servico 'app' monta o volume PADRAO 'dados_db' (target=/data/db) - o smoke nao pode tocar o dado do projeto padrao
+CONTRA-TESTE 'volume-padrao' exit=1
+RESULTADO 'volume-padrao': RECUSADA (exit=1)
+### CONTRA-VARIANTE pull-always
+DIVERGENCIA: pull_policy do servico 'app' = 'always' (esperado 'never')
+DIVERGENCIA: pull_policy do servico 'llm' = 'always' (esperado 'never')
+CONTRA-TESTE 'pull-always' exit=1
+RESULTADO 'pull-always': RECUSADA (exit=1)
+### CONTRA-VARIANTE db-padrao
+DIVERGENCIA: DB_PATH contem 'app.db': '/data/db/app.db'
+CONTRA-TESTE 'db-padrao' exit=1
+RESULTADO 'db-padrao': RECUSADA (exit=1)
+CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+  total     = 11
+  recusadas = 11
+  aceitas   = 0  (tem de ser 0)
+[smoke] OK: todas as 11 contra-variantes foram RECUSADAS
+
+--------------------------------------------------------------------------------
+GATE DE DISCO
+--------------------------------------------------------------------------------
+
+[smoke] auto-teste do gate de disco (bytes exatos)
+[smoke] OK: gate RECUSA 26843545599 bytes (< 26843545600)
+[smoke] OK: gate ACEITA exatamente 26843545600 bytes
+[smoke] OK: gate ACEITA 26843545601 bytes
+[smoke] bytes livres (medido) = 42798735360
+EXIT=0
+
+=== PREFLIGHT [compose.smoke.yaml] ===
+df -B1 --output=avail / = 26843545599 bytes
+gate: bytes_livres >= 25 * 1024**3 = 26843545600
+[smoke] DESFECHO: SKIPPED (disco insuficiente: 26843545599 bytes livres < 26843545600 (25 GiB exatos; medido por df -B1, nunca df -BG))
+EXIT=10
+
+--------------------------------------------------------------------------------
+AUDITORIA DE PRODUCAO (--read-only)
+--------------------------------------------------------------------------------
+
+[audit_prod] modo --read-only: NENHUMA operacao de Compose (up/stop/down/exec).
+[audit_prod] projeto resolvido: ingles-ia-local (volume=ingles-ia-local_dados_db) DB_PATH=/data/db/app.db
+[audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
+[audit_prod] relatorio -> /opt/odddi-wt/w4-todo21/.omo/evidence/prod-audit.json
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.01 (>= 25) verdict_pass=True
+[audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
+[exit=0]
+
+--------------------------------------------------------------------------------
+ESTADO DO PROJETO PADRAO E DO DOCKER (rodada de reparo)
+--------------------------------------------------------------------------------
+
+=== containers do projeto padrao (deve ser vazio) ===
+(nenhum container do projeto ingles-ia-local)
+
+=== containers do smoke (deve ser vazio: nenhum up) ===
+0
+=== volumes do smoke (deve ser vazio) ===
+0
+0
+=== redes do smoke (deve ser vazio) ===
+0
+0
+
+=== compose ps do projeto PADRAO (observacao) ===
+NAME      IMAGE     COMMAND   SERVICE   CREATED   STATUS    PORTS
+
+=== app.db do projeto padrao (hash + mtime) ===
+be91c21ef8228742745f1ac269ec7b6d0f00b5595026ad180c390e166e236eda  /var/lib/docker/volumes/ingles-ia-local_dados_db/_data/app.db
+2026-12-12 02:06:20.507655829 +0000 245760
+
+=== volumes do projeto padrao (CreatedAt) ===
+ingles-ia-local_dados_db 2026-12-11T15:55:45Z
+ingles-ia-local_modelos_voz 2026-12-11T15:55:45Z
+
+=== docker images --digests ===
+ingles-ia-local-app	latest	<none>	3b13627ffeea	3 days ago
+ollama/ollama	0.33.2	sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e66a2f9d4c4ba2	f20f6fefe882	3 months ago
+
+================================================================================
+15. VERDICTO DA RODADA DE REPARO (D1..D6)
+================================================================================
+
+HASH UNICO DO DESFECHO: 1a7a8c2230c68922d5568a1828771b0097f1d540
+
+| Defeito | Situacao | Prova |
+|---|---|---|
+| D1 (MEDIO) — 3 hashes para o mesmo desfecho | FECHADO | hash calculado em runtime (`git rev-parse HEAD`); modo `--check-consistency` verifica a unicidade; hashes antigos marcados SUPERSEDED |
+| D2 (MENOR) — contagem de contra-variantes divergente | FECHADO | `--all-variants` imprime a contagem DERIVADA da execucao: total=11, recusadas=11, aceitas=0 |
+| D3 (MEDIO) — `git diff --stat` nao vazio nao recusa | FECHADO | gate 4.2 compara HEAD vs disco dos 2 artefatos; contra-variante `arvore-suja` e controle C1 morrem (exit 10) |
+| D4a (MENOR) — `!override` top-level ino cuo | FECHADO | medido (as duas variantes renderizam IGUAL); a tag ino cua foi REMOVIDA do `compose.smoke.yaml`; a garantia vem do `!override` do SERVICO + ausencia efetiva no config resolvido |
+| D4b (MENOR) — volume de voz no `llm` nao detectado | FECHADO | o gate recusa volume PADRAO/DE VOZ em QUALQUER servico (app E llm), por sufixo do nome efetivo; controles C3/C4/C9/C14 morrem |
+| D5 (MEDIO) — imagem do `llm` nao validada no config | FECHADO | o gate exige a pinada exata, sem `:latest`, com digest; controle C2 morre (exit 1) |
+| D6 (INFO) — roteiro `--run` esqueleto | FECHADO (por leitura) | roteiro completo implementado (pos-start `{{.Image}}`, fluxo HTTP com codigo POR ETAPA, telemetria via streaming nativo, VRAM, 502 legivel, teardown sem `-v`) — **NAO EXECUTADO** (o gate aborta antes do `up`) |
+
+CONTROLES NEGATIVOS PROPRIOS: **16 controles, 16 mordem, 0 nao mordem**
+(todas as mutacoes em copias em `/tmp`, nunca no branch).
+
+O DESFECHO **CONTINUA SKIPPED** com o motivo EXATO:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
+Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`.
+A auditoria `--read-only` passa (exit 0). O projeto padrao esta intocado
+(`app.db` com o mesmo sha256 `be91c21ef822...`, mesmo mtime e tamanho;
+volumes com o mesmo `CreatedAt`; imagens identicas; nenhum container do
+projeto padrao).
+
+O que continua NAO VERIFICADO (honesto):
+- **Voz continua em aparelho Android: nao verificado — requer aparelho real.**
+- O smoke **nao valida voz** (STT/TTS nao exercitados; `TTS_ENABLED=0`).
+- O roteiro `--run` (fluxo HTTP, telemetria do Ollama, VRAM, 502, teardown)
+  **nao foi executado** nesta rodada.

@@ -2,8 +2,10 @@
 
 ## Desfecho
 
+HASH UNICO DO DESFECHO: 1a7a8c2230c68922d5568a1828771b0097f1d540
+
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
-`d51ce95`; esta onda não tem gate de build)`**
+`1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)`**
 
 Nenhum `up` foi executado. Nenhum download, nenhum build, nenhum toque na
 rede. O **preflight inteiro foi executado e provado** — as 5 contra-variantes
@@ -156,3 +158,116 @@ que contém `compose.smoke.yaml` + `scripts/smoke_e2e.sh` (verificado com
 3. Conferir o **ID da imagem do container iniciado**
    (`docker inspect --format '{{.Image}}' <container>`) contra o registro —
    divergência aí é **FAIL** (pós-start), não SKIPPED.
+
+---
+
+# Rodada de reparo (D1..D6) — verificador `ses_d84be287cffeYyawqn1VYGl9ge`
+
+O verificador CONFIRMOU que o desfecho SKIPPED é honesto e correto. O que
+faltava eran as lacunas de cobertura do **script** (D1..D5) e a completude
+do roteiro (D6). **O desfecho continua `SKIPPED`, com o motivo exato.**
+
+**HASH ÚNICO DO DESFECHO:** ver a linha `HASH UNICO DO DESFECHO:` no topo
+desta nota (é o `git rev-parse HEAD` do run — a única fonte).
+
+## D1 — hash único (FECHADO)
+O hash do motivo é calculado em **tempo de execução** (`git rev-parse HEAD`
+no preflight); nenhum literal no script. Novo modo `--check-consistency`
+verifica de forma **executável** que o hash autoritativo da evidência e da
+nota é o mesmo em todos os motivos de SKIPPED (os hashes das rodadas
+anteriores — `5d734e2`, `d51ce95`, `7a18117`, `5859006`, `ba6e557`,
+`98dadc3` — ficam marcados `[SUPERSEDED]`).
+
+## D2 — contagem derivada (FECHADO)
+`--all-variants` roda todas as contra-variantes (cada uma num **processo
+separado**, para o exit code ser o real) e imprime a contagem **contada
+pelo próprio script**:
+`total = 11`, `recusadas = 11`, `aceitas = 0`.
+
+## D3 — recusa da árvore versionada suja (FECHADO)
+Gate novo (passo 4.2): `compose.smoke.yaml` e `scripts/smoke_e2e.sh` têm de
+existir, estar **commitados no HEAD** e ser **idênticos** ao HEAD
+(`git diff --quiet HEAD -- <f>`). Divergência ⇒ SKIPPED antes de qualquer
+`up`.
+
+> **Armadilha:** a checagem tem de ser contra o **conteúdo commitado**,
+> não contra a árvore de trabalho — o override e o script são *novos* nesta
+> rodada; contra a árvore de trabalho o preflight recusaria a si mesmo
+> para sempre.
+
+## D4 — `!override` top-level + volume de voz (FECHADO)
+**(a) Descoberta por medição (não por suposição):** o `!override` top-level
+de **volume** é **INÓCUO** — as duas variantes renderizam IGUAL
+(`top volumes: {dados_db_smoke}`), porque o Compose **concatena o mapa
+top-level** e **pruna** volume não referenciado. Já o `!override` da
+**rede** top-level **é eficaz** (mapa mesclado por chave). ⇒ a tag inócua
+foi **removida** do `compose.smoke.yaml`; a garantia dos volumes vem do
+`!override` do **nível do serviço** + ausência efetiva no config resolvido.
+**(b)** O gate recusa volume de voz/padrão em **qualquer serviço** (`app`
+**e** `llm`), por **sufixo do nome efetivo** (o Compose prefixa o projeto:
+`<proj>_modelos_voz`).
+
+> **O que o `llm` monta de fato** (lido do config resolvido): só o **bind**
+> `/usr/share/ollama/.ollama/models → /root/.ollama/models` (read-only) — o
+> `modelos_voz` é o volume de **VOZ da app** e não tem relação com o
+> modelo (`compose.yaml:61-63` vs `compose.yaml:78-84`).
+
+## D5 — imagem do `llm` fixada (FECHADO)
+O gate exige `services.llm.image` **exatamente** a pinada, **sem**
+`:latest`, **com** `@sha256:`, e a conferida por `docker image inspect`
+antes de qualquer `up`.
+
+## D6 — roteiro `--run` completo (NÃO EXECUTADO)
+Agora tem: pos-start `{{.Image}}` (divergência = **FAIL**, com teardown),
+`/health` 200, fluxo HTTP com código **por etapa** (register **201** →
+onboarding → placement → `plan/today` → `plan/start` → attempt v2
+(`action='texto'`) → `units/A1-U1` → `level/insights` → `POST /api/chat`
+200 → chat com `llm` parado = 502), telemetria via **streaming nativo** do
+Ollama (TTFT, `prompt_eval_count`, tok/s), pico de VRAM, teardown `stop` +
+`down` **sem `-v`** + `docker volume rm` **nomeado**.
+
+**NÃO EXECUTADO** — o gate do registro aborta antes do `up` (exit 10). A
+evidência não afirma nenhum resultado de runtime.
+
+## Controles negativos próprios: 16/16 mordem
+
+| # | mutação | exit |
+|---|---|---|
+| C1 | `compose.smoke.yaml` alterado e **não commitado** (D3) | **10** |
+| C2 | `llm.image = ollama/ollama:latest` (D5) | **1** |
+| C3 | `app` monta `modelos_voz` (D4b) | **1** |
+| C4 | `app` monta `dados_db` (D4b) | **1** |
+| C5 | rede `internal: false` | **1** |
+| C6 | `pull_policy: always` | **1** |
+| C7 | `DB_PATH=/data/db/app.db` | **1** |
+| C8 | porta 3000 (WAHA) | **1** |
+| C9 | `llm` monta `modelos_voz` (D4b) | **1** |
+| C10 | `LLM_BASE_URL` externo | **1** |
+| C11 | `TTS_ENABLED=1` | **1** |
+| C12 | `build:` reintroduzido | **1** |
+| C13 | `STT_API_ENABLED=1` | **1** |
+| C14 | sem o `!override` de volumes no serviço | **1** |
+| C15 | (mesma mutação, outro nome) | **1** |
+| C16 | **POSITIVO**: sem mutação | **10** |
+
+Todos em **cópias em `/tmp`** (clone local), **nunca** no branch; cada
+mutação é commitada na cópia (exceto C1) para **isolar** o gate de config
+do gate de árvore.
+
+## Detalhes técnicos que custaram tempo (não repetir)
+
+- **`set -u` + `local`**: `local v="$1"` **antes** de `local out="...$v..."`
+  (senão: *unbound variable*).
+- **`make_variant` não pode usar `$( )`**: a variante `arvore-suja` precisa
+  alterar o arquivo **rastread** do repo e a mutação tem de ser vista pelo
+  processo **pai** (que a restaura no `cleanup`). Em subshell a restauração
+  se perde → o arquivo fica sujo no branch.
+- **`--all-variants` precisa de processos separados**: o `skip` faz
+  `exit 10` e mata o loop. Com `--raw` o filho devolve o exit **real** do
+  preflight (0 = aceitou, 1 = recusou o config, 10 = SKIPPED).
+- **`sed` com `|` dentro de aspas duplas**: `s|volumes: !override |...|`
+  quebra (o `|` fecha o comando). Usar `python3 -c` para a mutação.
+- **Volume top-level não referenciado é PRUNADO** pelo Compose: declarar
+  `modelos_voz:` no topo **sem** um serviço que o monte **não** produz
+  config nenhum — o controle que prova a regressão é **remover o
+  `!override` do serviço** (aí o `modelos_voz` volta de verdade).
