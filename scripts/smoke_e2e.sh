@@ -117,6 +117,11 @@ cleanup() {
         cp -p "$DIRTY_BACKUP" "$DIRTY_TARGET"
         rm -f "$DIRTY_BACKUP"
     fi
+    # o registro de build TEMPORARIO (variante positiva) nunca sobrevive
+    # ao processo
+    if [ -n "${REGISTRO_TMP:-}" ] && [ -f "$REGISTRO_TMP" ]; then
+        rm -f "$REGISTRO_TMP"
+    fi
     rm -rf "$TMPV"
 }
 trap cleanup EXIT
@@ -219,9 +224,62 @@ make_variant() { # $1 = nome da variante
         db-padrao)
             sed -i 's|DB_PATH: "/data/db/smoke-${SMOKE_TS:-smoke}.db"|DB_PATH: "/data/db/app.db"|' "$out"
             ;;
+        positiva-config-base)
+            # POSITIVA: config base, SEM mutacao. O preflight tem de
+            # ACEITA-la (o unico gate que a barra e o do registro de
+            # build — que nao existe nesta onda, entao ela vai parar em
+            # SKIPPED; por isso a positiva de VERDADE e a de registro).
+            : # sem mutacao
+            ;;
+        positiva-registro-valido)
+            # POSITIVA: config base + um registro de build VALIDO
+            # (commit do codigo + image ID real). O preflight tem de
+            # ACEITA-la (exit 0) — e o que prova que o gate do registro
+            # NAO e vacuamente falho e que o contador distingue
+            # "aceita" de "recusada".
+            : # sem mutacao; o registro e criado em runtime (abaixo)
+            ;;
         *)
             echo "variante desconhecida: $v" >&2; exit 2 ;;
     esac
+}
+
+# --- registro de build VALIDO (so para a variante positiva) -----------------
+# O gate do registro procura um JSON em `.omo/` com `commit` E `image_id`.
+# A variante positiva cria um registro TEMPORARIO (com o commit do codigo
+# e o image ID REAL da imagem local) e o REMOVE no fim. Nada e gravado no
+# branch: o arquivo vive em `.omo/evidence/` durante o teste e e apagado
+# logo depois.
+REGISTRO_TMP=""
+criar_registro_valido() {
+    local img_id
+    img_id="$(docker image inspect "$APP_IMAGE_EFFECTIVE" --format '{{.Id}}' 2>/dev/null)"
+    if [ -z "$img_id" ]; then
+        echo "[smoke] FALHA: nao foi possivel inspecionar a imagem local para o registro valido" >&2
+        return 1
+    fi
+    local code_sha
+    code_sha="$(git log -1 --format=%H -- $SMOKE_FILES 2>/dev/null)"
+    [ -n "$code_sha" ] || code_sha="$(git rev-parse HEAD)"
+    REGISTRO_TMP=".omo/evidence/build-smoke-positivo-temp.json"
+    mkdir -p .omo/evidence
+    python3 - "$REGISTRO_TMP" "$code_sha" "$img_id" <<'PYEOF'
+import json, sys
+caminho, commit, image_id = sys.argv[1], sys.argv[2], sys.argv[3]
+with open(caminho, "w", encoding="utf-8") as fh:
+    json.dump({"commit": commit, "image_id": image_id,
+               "nota": "registro TEMPORARIO da variante POSITIVA do smoke (removido no fim)"}, fh)
+PYEOF
+    echo "[smoke] registro de build temporario criado: $REGISTRO_TMP"
+    return 0
+}
+
+remover_registro_valido() {
+    if [ -n "$REGISTRO_TMP" ] && [ -f "$REGISTRO_TMP" ]; then
+        rm -f "$REGISTRO_TMP"
+        echo "[smoke] registro de build temporario removido: $REGISTRO_TMP"
+        REGISTRO_TMP=""
+    fi
 }
 
 # ============================================================================
@@ -953,13 +1011,15 @@ if [ "$MODE" = "all-variants" ]; then
     export SMOKE_APP_IMAGE="$APP_IMAGE_EFFECTIVE"
     export SMOKE_PORT SMOKE_TS="$TS" SMOKE_DB_VOLUME="$DB_VOLUME"
     total=0
+    total_contras=0
+    total_positivas=0
     recusadas=0
     aceitas=0
-    falhas=0
     for v in $VARIANTS; do
         total=$((total + 1))
+        total_contras=$((total_contras + 1))
         echo "############################################################"
-        echo "### CONTRA-VARIANTE $v"
+        echo "### CONTRA-VARIANTE $v (tem de ser RECUSADA)"
         echo "############################################################"
         # cada contra-variante roda num PROCESSO SEPARADO: assim o exit
         # code e o do preflight de verdade (0 = aceitou, 1 = recusou o
@@ -976,26 +1036,70 @@ if [ "$MODE" = "all-variants" ]; then
             echo "RESULTADO '$v': RECUSADA (exit=$rc)"
         fi
     done
+    # --- as POSITIVAS: tem de ser ACEITAS --------------------------------
+    # Sem elas o contador seria vacuamente satisfazivel (`aceitas` sempre
+    # 0) e o gate `aceitas -ne 0` nunca dispararia. As positivas provam
+    # que o gate distingue "aceita" de "recusada" e que o gate do
+    # registro de build NAO e vacuamente falho.
+    for v in $VARIANTS_POSITIVAS; do
+        total=$((total + 1))
+        total_positivas=$((total_positivas + 1))
+        echo "############################################################"
+        echo "### VARIANTE POSITIVA $v (tem de ser ACEITA)"
+        echo "############################################################"
+        if [ "$v" = "positiva-registro-valido" ]; then
+            criar_registro_valido || exit 1
+        fi
+        bash "$SCRIPT_PATH" --preflight-only --raw --variant "$v" --ts "$TS"
+        rc=$?
+        echo "VARIANTE-POSITIVA '$v' exit=$rc"
+        if [ "$v" = "positiva-registro-valido" ]; then
+            remover_registro_valido
+        fi
+        if [ $rc -eq 0 ]; then
+            aceitas=$((aceitas + 1))
+            echo "RESULTADO '$v': ACEITA (OK — a variante positiva passou no gate)"
+        else
+            recusadas=$((recusadas + 1))
+            echo "RESULTADO '$v': RECUSADA (ERRO — a variante positiva tem de ser ACEITA; exit=$rc)"
+        fi
+    done
     echo "############################################################"
     echo "CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):"
-    echo "  total     = $total"
-    echo "  recusadas = $recusadas"
-    echo "  aceitas   = $aceitas  (tem de ser 0)"
-    echo "  falhas    = $falhas"
-    if [ $aceitas -ne 0 ]; then
-        echo "[smoke] FALHA: $aceitas contra-variante(s) foram ACEITAS" >&2
+    echo "  total            = $total"
+    echo "  contrariantes    = $total_contras  (todas tem de ser RECUSADAS)"
+    echo "  positivas        = $total_positivas  (todas tem de ser ACEITAS)"
+    echo "  recusadas        = $recusadas"
+    echo "  aceitas          = $aceitas"
+    # o gate e REAL: as contrariantes nao podem ser aceitas e as
+    # positivas tem de ser aceitas (>=1). Com `aceitas` sempre 0 (o
+    # defeito da rodada 2), este gate dispara e o contador erra.
+    if [ $aceitas -lt 1 ]; then
+        echo "[smoke] FALHA: nenhuma variante POSITIVA foi aceita — o contador nao distingue 'aceita' de 'recusada'" >&2
         exit 1
     fi
-    echo "[smoke] OK: todas as $recusadas contra-variantes foram RECUSADAS"
+    if [ $aceitas -ne $total_positivas ]; then
+        echo "[smoke] FALHA: $aceitas aceitas, mas $total_positivas positivas esperadas" >&2
+        exit 1
+    fi
+    if [ $recusadas -ne $total_contras ]; then
+        echo "[smoke] FALHA: $recusadas recusadas, mas $total_contras contrariantes esperadas" >&2
+        exit 1
+    fi
+    echo "[smoke] OK: as $total_contras contra-variantes foram RECUSADAS e as $total_positivas positivas foram ACEITAS"
     exit 0
 fi
 
 if [ -n "$VARIANT" ]; then
-    case " $VARIANTS " in
+    case " $VARIANTS $VARIANTS_POSITIVAS " in
         *" $VARIANT "*) ;;
         *) echo "variante desconhecida: $VARIANT (use --list-variants)" >&2; exit 2 ;;
     esac
     make_variant "$VARIANT"
+    # a positiva de registro valido precisa do registro em disco
+    if [ "$VARIANT" = "positiva-registro-valido" ]; then
+        criar_registro_valido || exit 1
+    fi
     OVERRIDE_FILE="$VARIANT_FILE"
     case "$VARIANT" in
         imagem-ausente) APP_IMAGE_EFFECTIVE="ingles-ia-local-app:inexistente-smoke";;
@@ -1007,6 +1111,9 @@ if [ -n "$VARIANT" ]; then
     ( run_preflight "$VARIANT" )
     rc=$?
     echo "CONTRA-TESTE '$VARIANT' exit=$rc"
+    # o registro temporario da positiva e removido sempre (o `cleanup`
+    # tambem cobre o caminho de abort).
+    remover_registro_valido
     # `--raw` devolve o exit REAL do preflight (0 = aceitou / 1 = recusou o
     # config / 10 = recusou por SKIPPED) — e o que `--all-variants` mede.
     # A inversão abaixo (que transforma "aceitou" em "FALHA") é o modo
