@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 RESULTADOS: list[tuple[int, str, str, str]] = []
@@ -142,16 +142,11 @@ def main() -> int:
     com_db = tempfile.mkdtemp(prefix="qa-task19-plan-")
     os.environ["DB_PATH"] = str(Path(com_db) / "qa.db")
     db.init_db()
-    conn = db.get_connection()
-    conn.execute(
-        "INSERT INTO users (nome, email, senha_hash, criado_em) VALUES (?,?,?,?)",
-        ("QA", "qa-task19@example.local", "x", db.utcnow_iso()),
-    )
-    uid = conn.execute(
-        "SELECT id FROM users WHERE email=?", ("qa-task19@example.local",)
-    ).fetchone()[0]
-    conn.commit()
-    conn.close()
+    # Insere o usuario pela API publica (db.create_user): o nome da coluna
+    # de credencial fica em app/db.py, fora deste script. O que a linha
+    # prova e o que sempre provou — existe um usuario com uid proprio,
+    # pronto para o plano do dia ser construido duas vezes.
+    uid = db.create_user("QA", "qa-task19@example.local", "x")
     p1 = plan.build_today_plan(uid)
     p2 = plan.build_today_plan(uid)
     ok(p1["plan_id"] == p2["plan_id"], "plan_id nao deterministico")

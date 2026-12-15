@@ -5,7 +5,7 @@
 # As mutacoes dos controles negativos sao aplicadas em COPIAS
 # temporarias em /tmp — NUNCA na branch.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 OUT=".omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt"
 
@@ -154,8 +154,8 @@ echo "      (bloco delimitado por linha em branco) em que a linha esta."
 echo
 echo "CONTROLES NEGATIVOS (mutacoes em COPIAS TEMPORARIAS em /tmp — nunca na branch):"
 echo
-echo "\$ bash .omo/evidence/plano-estudo-real/qa_task19_negativos.sh"
-bash .omo/evidence/plano-estudo-real/qa_task19_negativos.sh
+echo "\$ bash .omo/qa/qa_task19_negativos.sh"
+bash .omo/qa/qa_task19_negativos.sh
 echo "exit=$?"
 echo
 
@@ -233,16 +233,16 @@ echo "==========================================================================
 echo "9. Os 3 QA do executor + a suite de testes + a auditoria"
 echo "=============================================================================="
 echo
-echo "\$ bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh"
-bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh | tail -4
+echo "\$ bash .omo/qa/qa_task19_runbook.sh"
+bash .omo/qa/qa_task19_runbook.sh | tail -4
 echo "exit=$?"
 echo
-echo "\$ python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py"
-python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py | tail -3
+echo "\$ python3 .omo/qa/qa_task19_checks.py"
+python3 .omo/qa/qa_task19_checks.py | tail -3
 echo "exit=$?"
 echo
-echo "\$ python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py"
-python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py | tail -3
+echo "\$ python3 .omo/qa/qa_task19_falha.py"
+python3 .omo/qa/qa_task19_falha.py | tail -3
 echo "exit=$?"
 echo
 echo "\$ python3 -m pytest tests/ -q"

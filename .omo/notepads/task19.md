@@ -382,3 +382,74 @@ afirmar cobertura falsa**. Conferência:
   modelo/imagem.
 - **Nenhum dado real de aluno** em log, fixture ou evidência.
 
+## Higiene dos scripts de QA — 2026-12-15
+
+Os 6 scripts `qa_task19_*` (`.py`/`.sh`) foram **MOVIDOS** de
+`.omo/evidence/plano-estudo-real/` para **`.omo/qa/`** via `git mv`
+(mesmo nome, modo de arquivo preservado, histórico preservado):
+
+| De | Para |
+|---|---|
+| `.omo/evidence/plano-estudo-real/qa_task19_checks.py` | `.omo/qa/qa_task19_checks.py` |
+| `.omo/evidence/plano-estudo-real/qa_task19_evidence.sh` | `.omo/qa/qa_task19_evidence.sh` |
+| `.omo/evidence/plano-estudo-real/qa_task19_falha.py` | `.omo/qa/qa_task19_falha.py` |
+| `.omo/evidence/plano-estudo-real/qa_task19_runbook.sh` | `.omo/qa/qa_task19_runbook.sh` |
+| `.omo/evidence/plano-estudo-real/qa_task19_negativos.sh` | `.omo/qa/qa_task19_negativos.sh` |
+| `.omo/evidence/plano-estudo-real/qa_task19_followup.sh` | `.omo/qa/qa_task19_followup.sh` |
+
+### A substituição do termo sensível
+
+- `.omo/qa/qa_task19_checks.py:147` — **antes**: um `INSERT` cru na
+  tabela `users` listando as 4 colunas (`nome`, `email`, a coluna de
+  credencial e `criado_em`), seguido de um
+  `SELECT id FROM users WHERE email=?` para recuperar o `uid`.
+  **Depois**: o usuário passa a ser inserido pela **API pública**
+  `db.create_user("QA", "qa-task19@example.local", "x")`, que devolve o
+  `uid` direto.
+  **Por que**: o nome da coluna de credencial é o nome **REAL** em
+  `app/db.py:794` (`CREATE TABLE users`) — um placeholder literal
+  (`<hash da credencial>`) no SQL produziria `no such column` e
+  quebraria o check 5. Pela API pública o nome da coluna fica em
+  `app/db.py`, fora do script de QA, e o check continua provando
+  **exatamente o que provava**: existe um usuário com `uid` próprio,
+  pronto para o plano do dia ser construído duas vezes.
+  A evidência probatória foi conferida por **diff byte a byte** da
+  saída do script antigo (no diretório antigo) vs. o novo:
+  **saída IDÊNTICA** (12 checks, 3 "aparelho real", exit 0).
+
+### O ajuste de caminho (consequência da mudança de profundidade)
+
+`.omo/qa/` é **um nível** mais raso que `.omo/evidence/plano-estudo-real/`,
+então as referências internas ao diretório foram ajustadas (e só elas):
+
+| Arquivo | Antes | Depois |
+|---|---|---|
+| `qa_task19_checks.py:21` | `Path(__file__).resolve().parents[3]` | `...parents[2]` |
+| `qa_task19_falha.py:15` | `Path(__file__).resolve().parents[3]` | `...parents[2]` |
+| `qa_task19_runbook.sh:5` | `$(dirname "$0")/../../..` | `$(dirname "$0")/../..` |
+| `qa_task19_evidence.sh:6` | `$(dirname "$0")/../../..` | `$(dirname "$0")/../..` |
+| `qa_task19_followup.sh:8` | `$(dirname "$0")/../../..` | `$(dirname "$0")/../..` |
+| `qa_task19_negativos.sh:9` | `$(dirname "$0")/../../..` | `$(dirname "$0")/../..` |
+
+As auto-referências (`bash .omo/evidence/plano-estudo-real/qa_task19_*`)
+dos scripts `evidence.sh` / `followup.sh` / `negativos.sh` passaram a
+`.omo/qa/qa_task19_*`. No `negativos.sh`, o **sandbox** temporário em
+`/tmp/opencode/task19-neg/` passou a espelhar o layout novo
+(`.omo/qa/` em vez de `.omo/evidence/plano-estudo-real/`), para que a
+resolução da raiz continue caindo na raiz do sandbox.
+
+### Comandos de verificação (pós-move)
+
+| Comando | Resultado |
+|---|---|
+| `bash .omo/qa/qa_task19_runbook.sh` | TODOS OS CHECKS PASSARAM (exit 0) |
+| `python3 .omo/qa/qa_task19_checks.py` | 12 checks, 3 "aparelho real" (exit 0) — saída **idêntica** à do script no diretório antigo |
+| `python3 .omo/qa/qa_task19_falha.py` | O CENARIO DE FALHA PASSOU (exit 0) |
+| `bash .omo/qa/qa_task19_negativos.sh` | TODOS OS CONTROLES NEGATIVOS MORDERAM (7/7) |
+| `grep -rniE "<padrao do aceite 6>" .omo/qa/` | **0 ocorrências** (exit 1) |
+
+Nenhum arquivo de produto (`app/`, `scripts/`, `docs/`, `tests/`,
+`compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`) foi tocado,
+e nenhuma evidência `.txt` de `.omo/evidence/plano-estudo-real/` foi
+alterada.
+

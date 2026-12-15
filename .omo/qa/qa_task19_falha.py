@@ -12,7 +12,7 @@ import sys
 import unicodedata
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 F = ROOT / "docs" / "verificacao-v2.md"
 
 falhas = 0

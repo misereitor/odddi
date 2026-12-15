@@ -2,7 +2,7 @@
 # QA do todo 19 — greps de aceite do runbook (docs/runbook.md).
 # Nao toca em container, porta ou volume: SO le o arquivo.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 
 F="docs/runbook.md"

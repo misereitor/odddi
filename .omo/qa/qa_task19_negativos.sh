@@ -6,9 +6,9 @@
 # um `compose up` cru tem de ser reprovado em QUALQUER posicao do
 # arquivo, inclusive logo abaixo de uma linha JA anotada.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
-QA="$ROOT/.omo/evidence/plano-estudo-real/qa_task19_runbook.sh"
-QA_FALHA="$ROOT/.omo/evidence/plano-estudo-real/qa_task19_falha.py"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+QA="$ROOT/.omo/qa/qa_task19_runbook.sh"
+QA_FALHA="$ROOT/.omo/qa/qa_task19_falha.py"
 WORK="/tmp/opencode/task19-neg"
 rm -rf "$WORK"; mkdir -p "$WORK"
 
@@ -18,16 +18,16 @@ bad() { printf 'FALHA: %s\n' "$1"; falhas=$((falhas+1)); }
 
 # Copia do repo (docs + o QA) para poder mutar o runbook.
 preparar() {
-  rm -rf "$WORK/$1"; mkdir -p "$WORK/$1/docs" "$WORK/$1/.omo/evidence/plano-estudo-real"
+  rm -rf "$WORK/$1"; mkdir -p "$WORK/$1/docs" "$WORK/$1/.omo/qa"
   cp "$ROOT/docs/runbook.md" "$WORK/$1/docs/runbook.md"
   cp "$ROOT/docs/verificacao-v2.md" "$WORK/$1/docs/verificacao-v2.md"
   cp "$ROOT/docs/curriculum.md" "$WORK/$1/docs/curriculum.md"
-  cp "$QA" "$WORK/$1/.omo/evidence/plano-estudo-real/qa_task19_runbook.sh"
-  cp "$QA_FALHA" "$WORK/$1/.omo/evidence/plano-estudo-real/qa_task19_falha.py"
+  cp "$QA" "$WORK/$1/.omo/qa/qa_task19_runbook.sh"
+  cp "$QA_FALHA" "$WORK/$1/.omo/qa/qa_task19_falha.py"
 }
 
 rodar_qa() {
-  ( cd "$WORK/$1" && bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh 2>&1 )
+  ( cd "$WORK/$1" && bash .omo/qa/qa_task19_runbook.sh 2>&1 )
 }
 
 echo "=============================================================================="
@@ -186,7 +186,7 @@ else:
 open(p, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print("  (removido o check 12 da tabela R8)")
 PY
-out="$(cd "$WORK/c4a" && python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py 2>&1)"
+out="$(cd "$WORK/c4a" && python3 .omo/qa/qa_task19_falha.py 2>&1)"
 if printf '%s' "$out" | grep -q "RESULTADO: O CENARIO DE FALHA PASSOU"; then
   bad "C4a: o QA PASSOU (NAO MORDEU) com 11 checks na R8"
 else
@@ -210,7 +210,7 @@ else:
 open(p, "w", encoding="utf-8").write("\n".join(lines) + "\n")
 print("  (re-rotulado o check 10 como FEITO)")
 PY
-out="$(cd "$WORK/c4b" && python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py 2>&1)"
+out="$(cd "$WORK/c4b" && python3 .omo/qa/qa_task19_falha.py 2>&1)"
 if printf '%s' "$out" | grep -q "RESULTADO: O CENARIO DE FALHA PASSOU"; then
   bad "C4b: o QA PASSOU (NAO MORDEU) com um check de aparelho real rotulado FEITO"
 else

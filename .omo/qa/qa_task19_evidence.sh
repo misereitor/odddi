@@ -3,7 +3,7 @@
 # So le o repo e executa QA local (DB temporario). Nao toca em container,
 # porta de producao nem volume real.
 set -uo pipefail
-ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$ROOT" || exit 2
 OUT=".omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt"
 mkdir -p "$(dirname "$OUT")"
@@ -76,8 +76,8 @@ echo "==========================================================================
 echo "2. ACEITE (2)/(2b)/(2b2)/(2c) — docs/runbook.md: gate, rollback e substituicoes"
 echo "=============================================================================="
 echo
-echo "\$ bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh"
-bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh
+echo "\$ bash .omo/qa/qa_task19_runbook.sh"
+bash .omo/qa/qa_task19_runbook.sh
 echo "exit=$?"
 echo
 echo "--- as DUAS frases literais exigidas (todo 12 e1b) ---"
@@ -116,8 +116,8 @@ echo "  (vazio = nenhuma linha REMOVIDA do documento: a tabela do R4 e as"
 echo "   secoes R6/R7 permanecem COMO ESTAO)"
 echo
 echo "--- (b) os 12 checks novos, com metodo + evidencia + estado ---"
-echo "\$ python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py"
-python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py
+echo "\$ python3 .omo/qa/qa_task19_checks.py"
+python3 .omo/qa/qa_task19_checks.py
 echo "exit=$?"
 echo
 echo "--- (c) a tabela R8 no documento ---"
@@ -192,8 +192,8 @@ echo "==========================================================================
 echo "8. QA FAILURE — nenhum check de aparelho real rotulado como verificado"
 echo "=============================================================================="
 echo
-echo "\$ python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py"
-python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py
+echo "\$ python3 .omo/qa/qa_task19_falha.py"
+python3 .omo/qa/qa_task19_falha.py
 echo "exit=$?"
 echo
 
