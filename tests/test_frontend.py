@@ -1511,9 +1511,15 @@ function textoDaEscada(els) {
     assert.strictEqual(lis.length, 4,
       "a escada tem que ter 4 passos: " + textoDaEscada(c.els));
 
+    /* O `kind` esperado e o que o SERVIDOR mandou no `/steps` — nao
+     * uma constante do teste: o rotulo e do servidor. */
+    const kindsEsperados = PAYLOAD_STEPS.steps.map(function (p) { return p.kind; });
+    assert.deepStrictEqual(kindsEsperados,
+      ["verificada", "verificada", "praticada", "praticada"],
+      "o payload do /steps tem que ter os kinds do servidor: "
+      + JSON.stringify(kindsEsperados));
     const kinds = lis.map(function (li) { return li.getAttribute("data-step-kind"); });
-    assert.deepStrictEqual(
-      kinds, ["verificada", "verificada", "praticada", "praticada"],
+    assert.deepStrictEqual(kinds, kindsEsperados,
       "o kind do servidor tem que aparecer no DOM: " + JSON.stringify(kinds));
     const texto = textoDaEscada(c.els);
     assert.ok(texto.indexOf("Tipo: verificada") >= 0,
@@ -1532,8 +1538,12 @@ function textoDaEscada(els) {
       assert.ok(texto.indexOf("Estado não informado") >= 0,
         "sem o detalhe, a tela diz 'Estado não informado': " + texto);
     } else {
-      assert.deepStrictEqual(
-        estados, ["pendente", "em_andamento", "nao_verificavel", "pendente"],
+      /* O estado no DOM e EXATAMENTE o estado que o servidor mandou
+       * (nada inventado, nada trocado). */
+      const esperado = PAYLOAD_DETALHE.steps.map(function (p) {
+        return p.estado || "";
+      });
+      assert.deepStrictEqual(estados, esperado,
         "o estado do servidor tem que aparecer no DOM: " + JSON.stringify(estados));
     }
 
