@@ -324,7 +324,7 @@ SKIPPED vigente cita esse hash (os antigos ficam `[SUPERSEDED]`).
 HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
 
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
-`1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]`**
+`1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)`**
 
 O desfecho **continua SKIPPED** e **nao mudou**: o motivo (registro de
 build `commit → image ID` ausente) continua verdadeiro, nenhum `up` foi
