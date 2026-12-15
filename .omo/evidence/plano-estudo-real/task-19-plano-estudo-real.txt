@@ -1,0 +1,436 @@
+==============================================================================
+MANUAL-QA — todo 19: Docs: currículo, runbook e verificação
+worktree: /opt/odddi-wt/w4-todo19
+branch:   feature/w4-todo19
+base:     main @ c147693 (wave 2 mergeada)
+data:     2026-12-15T16:39:22Z
+==============================================================================
+
+## 0. Escopo e proibicoes
+
+Arquivos tocados por este todo (git diff --stat vs c147693):
+ .../plano-estudo-real/qa_task19_runbook.sh         | 143 ++++++++++
+ app/static/privacidade.html                        |  10 +
+ docs/curriculum.md                                 | 310 +++++++++++++++++++++
+ docs/runbook.md                                    | 234 ++++++++++++++--
+ docs/verificacao-v2.md                             |  70 +++++
+ 5 files changed, 745 insertions(+), 22 deletions(-)
+
+NENHUMA dependencia nova (aceite 3):
+  $ grep -c playwright requirements.txt  -> 0
+  $ grep -c playwright Dockerfile        -> 0
+
+Portas (aceite 5) — nenhuma porta nova introduzida:
+  $ grep -rn '5000' docs/  -> 0 ocorrencias
+  portas citadas em docs/: 3000 3100 443 80 8000 
+  (3000/443/80/8000 = PROIBIDAS; 3100 = a porta do app)
+
+docs/decisoes/ NAO foi criado (item (f)):
+  $ ls docs/decisoes  -> ls: cannot access 'docs/decisoes': No such file or directory
+
+docs/model-decision.md NAO foi alterado (item (e) — registro historico):
+  $ git diff --stat c147693 -- docs/model-decision.md -> 0 linha(s)
+
+Arquivos FORA do escopo nao foram tocados:
+  requirements.txt -> INALTERADO
+  Dockerfile -> INALTERADO
+  compose.yaml -> INALTERADO
+  app/*.py -> 0 linha(s) de diff
+  app/static/app.js -> 0 linha(s) de diff
+  scripts/ -> 0 linha(s) de diff
+  tests/ -> 0 linha(s) de diff
+
+==============================================================================
+1. ACEITE (1) — docs/curriculum.md existe e tem os marcadores
+==============================================================================
+
+$ test -f docs/curriculum.md && echo 'docs/curriculum.md existe'
+docs/curriculum.md existe
+
+$ for w in verificada praticada desconhecida 'heurística' meta_dia_min goal; do grep -c "$w" docs/curriculum.md; done
+  verificada     8
+  praticada      4
+  desconhecida   5
+  heurística    18
+  meta_dia_min   7
+  goal           12
+
+PASS: aceite (1) — os 6 marcadores exigidos estao em docs/curriculum.md.
+
+Tabela de thresholds — a nota explicita de 'heurística configurável':
+$ grep -n 'HEURÍSTICAS CONFIGURÁVEIS' docs/curriculum.md
+234:> **Os números abaixo são HEURÍSTICAS CONFIGURÁVEIS do produto — NÃO são
+
+Conteúdo da tabela (thresholds do plano):
+244:| `PLAN_MIN_SRS_ITEMS` | 3 | `app/plan.py` | research (direção): SRS embutido na sessão do dia — **piso-alvo** de palavras revisadas; cede por falta de orçamento ou de oferta. |
+245:| `PLAN_MIN_DAILY_MINUTES` | 9 | `app/plan.py` | heurística do produto: **o dia normal** (`repeat` 4 + `new` 5). O **mínimo efetivo é uma função** (`fixos + sondagem`), não esta constante — o código nunca escreve 9 nem 11 literais. |
+246:| `PLAN_SONDAGEM_MINUTES` | 2 | `app/plan.py` | heurística do produto: 1 item de sondagem da faixa seguinte ≈ 2 min (regra 14). |
+247:| `PLAN_MAX_ITEMS` | 8 | `app/plan.py` | heurística do produto: teto de **itens de topo** por dia (a tarefa `new` conta 1, mesmo com sub-itens; a lista achatada de sub-itens **não** é limitada por este teto). |
+248:| `PLAN_MAX_SRS_ITEMS` | 5 | `app/plan.py` | heurística do produto: nunca mais de 5 palavras vencidas por dia. |
+252:| `META_DIA_MIN_DEFAULT` | 15 | `app/db.py` | heurística do produto (já capturada no produto): a meta padrão de minutos do dia. |
+253:| `STT_MIN_CONFIDENCE` | 0.75 | `app/stt.py` / `app/scoring.py` | heurística do produto: abaixo disso a transcrição vira `desconhecida` (regra 16 (P6)) — **nunca 422**. O STT **não** calibra `confidence`, então o valor é heurístico. É esta constante que decide `desconhecida` vs `verificada` e, portanto, a promoção. |
+254:| `STEP_COMPLETE_MIN_SCORE` | 0.8 | `app/scoring.py` | heurística do produto: score mínimo para o **passo** contar como completo; e o corte do acerto do item fechado (`score = 1.0` com similaridade ≥ 0.8, senão `0.0` com `partial` se ≥ 0.5). |
+255:| `BAND_MIN_VERIFIED_ITEMS` | 3 | `app/scoring.py` / `app/level.py` | **regra 15**: bateria fechada = 3 itens `verificada` **distintos** da faixa atual; sem isso a faixa não sobe. |
+271:| `GOAL_TASK_AFFINITY` | mapa goal→tipo de tarefa (**sem valor numérico**) | `app/plan.py` | mapa curado e testável: `goal` diferente escolhe tarefa diferente no mesmo nível e na mesma meta; `goal` nulo/vazio cai em `sem_afinidade` para que o `plan_id` não varie conforme o onboarding. |
+
+==============================================================================
+2. ACEITE (2)/(2b)/(2b2)/(2c) — docs/runbook.md: gate, rollback e substituicoes
+==============================================================================
+
+$ bash .omo/evidence/plano-estudo-real/qa_task19_runbook.sh
+==============================================================
+QA runbook — todo 19 (aceite 2, 2b, 2b2, 2c)
+==============================================================
+PASS: 2: frase literal "QUALQUER `compose up` do projeto padrão É uma migração"
+PASS: 2: frase literal "`--read-only` é o único modo de auditoria"
+PASS: 2: secao de rollback da migracao v10 presente
+PASS: 2: comando de restore (--restore-real) documentado
+PASS: 2: regra "nao restaurar sobre o volume real sem autorizacao" presente
+PASS: 2: "o gate precisa preceder QUALQUER restart planejado" presente
+PASS: 2: restart: unless-stopped explicado na secao do gate
+
+--- (2b) cada ocorrencia de 'compose up' remete ao gate ---
+PASS: 2b: linha 19 (a propria linha) remete ao gate
+PASS: 2b: linha 22 (a propria linha) remete ao gate
+PASS: 2b: linha 27 (a propria linha) remete ao gate
+PASS: 2b: linha 43 (a propria linha) remete ao gate
+PASS: 2b: linha 70 (a propria linha) remete ao gate
+PASS: 2b: linha 80 remete ao gate (no contexto imediato)
+PASS: 2b: linha 85 remete ao gate (no contexto imediato)
+PASS: 2b: linha 168 (a propria linha) remete ao gate
+PASS: 2b: linha 175 (a propria linha) remete ao gate
+PASS: 2b: linha 217 (a propria linha) remete ao gate
+PASS: 2b: linha 225 (a propria linha) remete ao gate
+PASS: 2b: linha 235 (a propria linha) remete ao gate
+PASS: 2b: linha 303 (a propria linha) remete ao gate
+PASS: 2b: linha 308 remete ao gate (no contexto imediato)
+(2b: 14 ocorrencias de "compose up" verificadas)
+
+--- (2b) todo audit_prod.sh tem --read-only ---
+PASS: 2b: linha 194 tem --read-only
+PASS: 2b: linha 215 tem --read-only
+(2b: 2 ocorrencias de "audit_prod" verificadas)
+PASS: 2b: literal do comportamento ANTERIOR presente, na forma exigida
+
+--- (2b2) todo backup-db.sh leva --project ingles-ia-local --allow-default-project ---
+PASS: 2b2: linha 109 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 116 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 126 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 136 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 139 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 142 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 254 usa o placeholder <proj> (generico) — a forma do projeto padrao esta na linha seguinte/complemento
+PASS: 2b2: linha 260 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 281 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 284 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 287 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 316 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 326 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 329 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 333 tem a dupla --project/--allow-default-project
+PASS: 2b2: linha 344 tem a dupla --project/--allow-default-project
+(2b2: 16 ocorrencias de "backup-db.sh" verificadas)
+
+PASS: 2c: a sobrescrita direta do .db nao aparece como caminho de restore
+
+==============================================================
+RESULTADO: TODOS OS CHECKS DO RUNBOOK PASSARAM
+==============================================================
+exit=0
+
+--- as DUAS frases literais exigidas (todo 12 e1b) ---
+$ grep -nF 'QUALQUER `compose up` do projeto padrão É uma migração' docs/runbook.md
+235:Logo, **QUALQUER `compose up` do projeto padrão É uma migração** — e o
+$ grep -nF '`--read-only` é o único modo de auditoria' docs/runbook.md
+204:**`--read-only` é o único modo de auditoria.** No modo `--read-only` o
+
+--- 'o gate precisa preceder QUALQUER restart planejado' ---
+239:isso: **o gate precisa preceder QUALQUER restart planejado**.
+307:- **o gate precisa preceder QUALQUER restart planejado** — e o
+
+--- a ressalva do comportamento ANTERIOR (aceite 2b) ---
+217:> **Historico (nao e o comportamento vigente):** no estado anterior do repo o modo padrão (NÃO usar) fazia `compose up -d` sem `-p`; depois do gate do item (e2) do todo 12, em v9 o modo padrão RECUSA o `up` e aponta o único caminho do runbook. Ou seja: hoje o modo padrao **recusa** subir o projeto padrao — a frase acima descreve o que o script fazia **antes** do gate, e nao o que ele faz hoje.
+
+--- o restore por sobrescrita direta do .db NAO aparece mais como caminho ---
+$ grep -nE 'cat > /data/db/app\.db' docs/runbook.md
+124:direta do `.db` (`cat > /data/db/app.db`) **nao e mais o caminho
+  (a linha acima so aparece na prosa que diz que ela NAO e mais o caminho)
+
+--- greps brutos de aceite (2b)/(2b2) ---
+$ grep -nE 'compose up|audit_prod' docs/runbook.md
+19:> `compose up` do projeto padrao E uma migracao**. Antes de subir a
+22:> `docker compose up` abaixo **so e valido** depois do gate valido.
+27:docker compose up -d --build  # sobe app + llm (Ollama, profile ollama) — EXIGE o gate da secao 8
+43:docker compose up -d   # o `up` do projeto padrao E uma migracao: se for a PRIMEIRA subida depois da migracao v10, faca o gate da secao 8 ANTES
+70:docker compose up -d --force-recreate app   # recria o app ja com a flag nova — o `up` do projeto padrao E uma migracao: se for a PRIMEIRA subida depois da migracao v10, faca o gate da secao 8 ANTES
+80:`docker compose up -d --force-recreate app` (o `up` do projeto padrao E
+85:HTTP sem `Secure`): no `.env`, `BIND_ADDR=0.0.0.0` + `docker compose up -d`
+168:docker compose up -d --force-recreate app   # o `up` do projeto padrao E uma migracao: se for a PRIMEIRA subida depois da migracao v10, faca o gate da secao 8 ANTES
+175:`docker compose up -d llm` (o `up` do projeto padrao E uma migracao: se
+194:./scripts/audit_prod.sh --read-only   # exit 0 = producao inalterada (UNICO modo de auditoria)
+215:`./scripts/audit_prod.sh --read-only`.
+217:> **Historico (nao e o comportamento vigente):** no estado anterior do repo o modo padrão (NÃO usar) fazia `compose up -d` sem `-p`; depois do gate do item (e2) do todo 12, em v9 o modo padrão RECUSA o `up` e aponta o único caminho do runbook. Ou seja: hoje o modo padrao **recusa** subir o projeto padrao — a frase acima descreve o que o script fazia **antes** do gate, e nao o que ele faz hoje.
+225:docker compose up -d   # o `up` do projeto padrao E uma migracao: se for a PRIMEIRA subida depois da migracao v10, faca o gate da secao 8 ANTES
+235:Logo, **QUALQUER `compose up` do projeto padrão É uma migração** — e o
+303:`docker compose up` de manha (uma migracao: exige o gate da secao 8) ou
+308:  `docker compose up` de manha (ou de um boot do host) tambem e um
+
+$ grep -nE 'backup-db\.sh' docs/runbook.md
+109:scripts/backup-db.sh --check --project ingles-ia-local --allow-default-project
+116:scripts/backup-db.sh --check-offline --project ingles-ia-local --allow-default-project
+126:`scripts/backup-db.sh --restore-real --project ingles-ia-local --allow-default-project`,
+136:scripts/backup-db.sh --mark-quiesced --project ingles-ia-local --allow-default-project
+139:scripts/backup-db.sh --restore-drill --project ingles-ia-local --allow-default-project --snapshot backups/backup-YYYYMMDDHHMMSS.db
+142:ALLOW_RESTORE=1 scripts/backup-db.sh --restore-real --project ingles-ia-local --allow-default-project --confirm-restore --snapshot backups/backup-YYYYMMDDHHMMSS.db
+254:4. **`scripts/backup-db.sh --verify-gate --project <proj> --allow-migration`**
+260:   `scripts/backup-db.sh --verify-gate --project ingles-ia-local --allow-default-project --allow-migration`
+281:scripts/backup-db.sh --mark-quiesced --project ingles-ia-local --allow-default-project
+284:scripts/backup-db.sh --check-offline --project ingles-ia-local --allow-default-project
+287:scripts/backup-db.sh --verify-gate --project ingles-ia-local --allow-default-project --allow-migration
+316:  `scripts/backup-db.sh --verify-gate --project ingles-ia-local --allow-default-project --allow-migration`
+326:   `scripts/backup-db.sh --resolve-target --project ingles-ia-local --allow-default-project`
+329:   `scripts/backup-db.sh --restore-drill --project ingles-ia-local --allow-default-project --snapshot backups/backup-YYYYMMDDHHMMSS.db`.
+333:   `ALLOW_RESTORE=1 scripts/backup-db.sh --restore-real --project ingles-ia-local --allow-default-project --confirm-restore --snapshot backups/backup-YYYYMMDDHHMMSS.db`.
+344:ALLOW_RESTORE=1 scripts/backup-db.sh --restore-real --project ingles-ia-local --allow-default-project --confirm-restore --snapshot backups/backup-YYYYMMDDHHMMSS.db
+
+==============================================================================
+3. ACEITE (3) — os 12 checks da tabela do R4 PRESERVADOS + 12 novos
+==============================================================================
+
+--- (a) a tabela do R4 esta intacta (nenhuma remocao) ---
+$ git diff c147693 -- docs/verificacao-v2.md | grep -E '^-' | grep -v '^---'
+  (vazio = nenhuma linha REMOVIDA do documento: a tabela do R4 e as
+   secoes R6/R7 permanecem COMO ESTAO)
+
+--- (b) os 12 checks novos, com metodo + evidencia + estado ---
+$ python3 .omo/evidence/plano-estudo-real/qa_task19_checks.py
+[ 1] FEITO                            Conteudo curado (336/84/84) e fonte unica do curriculo
+      evidencia: app/curriculum.json: 34 unidades, 336 palavras, 84 frases-modelo, 84 topicos (contagem por app/curriculum.py, fonte unica — nenhum outro modulo le o JSON cru)
+[ 2] FEITO                            Escada de 4 passos por unidade (volume fixo + tipo de evidencia)
+      evidencia: A1-U1: s1 reconhecer/verificada x3, s2 construir/verificada x2, s3 produzir_apoiado/praticada x1, s4 produzir_livre/praticada x1; tarefa `new` = 6 itens (s1+s2+s3, o s4 fica para dia posterior); STEP_ITEMS/STEP_TYPES/STEP_KINDS em app/curriculum.py
+[ 3] FEITO                            Regra 19: gabarito (answer_key/keywords/expected_word) fora do payload publico
+      evidencia: public_steps() de A1-U1: 0 ocorrencias de answer_key/keywords/expected_word nos 7 itens; o s3 tambem nao carrega can_do (o contexto curado da unidade o traz de volta, onde e seguro); tests/test_attempts_v2.py::test_details_json_nunca_carrega_o_gabarito
+[ 4] FEITO                            Contrato de evidencia de 3 estados (verificada/praticada/desconhecida)
+      evidencia: app/scoring.classify_evidence: 'verificada' (confianca 1.0), 'praticada' (item de producao), 'desconhecida' (confianca 0.10 < STT_MIN_CONFIDENCE=0.75); score_closed_item em item `praticada` LEVANTA erro (producao aberta nunca recebe nota — o LLM nao da nota)
+[ 5] FEITO                            Plano do dia deterministico; meta_dia_min e goal moldam o plano
+      evidencia: build_today_plan(uid) duas vezes: plan_id identico (e4aa06555df08060...); meta_dia_min=15 (ALVO, nao teto), minimo_do_dia=5 = fixos(5) + sondagem(0); goal vazio cai em 'sem_afinidade' (o plan_id nao varia por onboarding pulado); meta_efetiva=15
+[ 6] FEITO                            Regra 4: o auto-relato (canal `autoavaliado`) nao gera `verificada`
+      evidencia: app/learning.py: o canal autoavaliado chama scoring.record_self_report (grava review_source='auto', NAO grava evidencia `verificada`, NAO resolve oportunidade e NAO conta para vocab_dominio; so reagenda a palavra pelo SM-2 legado). EXECUTADO aqui: apos record_self_report(grade=3), a contagem de attempts com evidence_state='verificada' do usuario = 0. O produtor do autoteste e o servidor (canal `revisado`)
+[ 7] FEITO                            Regra 10: retencao 7d com coorte fechada e denominador explicito
+      evidencia: app/scoring.retention_7d: a coorte e a janela FECHADA [now-7d, now] das oportunidades `source='curated'`; o denominador e TODA a coorte (as `expirada` continuam contando) e `source='llm'` nunca entra; `RETENTION_COHORT_MIN_ITEMS`=3 abaixo disso o valor e null; tests/test_scoring.py::test_retention_le_a_oportunidade_e_nao_o_vocab_due_at
+[ 8] FEITO                            Regras 15 e 16: bateria fechada (3 `verificada` distintos) e prova do STT
+      evidencia: app/scoring.BAND_MIN_VERIFIED_ITEMS=3 (fonte unica, reexportada por app/plan.py e app/level.py); o canal SRS NAO entra na bateria e a sondagem e avaliada a parte. STT_MIN_CONFIDENCE=0.75: texto EDITADO (hash diferente do reconhecido) -> 'desconhecida'; confidence < 0.75 -> 'desconhecida' (nunca 422); o text_hash e calculado no servidor
+[ 9] FEITO                            Migracao v10 + gate de deploy (ordem fixa) e recusa sem gate valido
+      evidencia: app/db.py: SCHEMA_USER_VERSION=10 (migracao versionada, idempotente, em transacao explicita); app/main.py chama db.init_db() no boot (=> QUALQUER `compose up` do projeto padrao E uma migracao); scripts/backup-db.sh tem os modos --mark-quiesced / --check-offline / --verify-gate / --restore-real e ABORTA sem --allow-default-project no projeto padrao; scripts/audit_prod.sh tem --read-only como unico modo de auditoria (sem operacao de Compose)
+[10] NAO VERIFICADO (aparelho real)   Voz continua no Android (fala humana no microfone fisico)
+      evidencia: docs/android.md Opcoes A (USB/adb reverse tcp:3100) e B (Tailscale+HTTPS) descrevem o caminho; aqui NAO existe Android fisico: o que so se prova aqui e o mic FAKE do Chromium (R7), que NAO e microfone real. Estado: nao verificado (aparelho real)
+[11] NAO VERIFICADO (aparelho real)   STT com fala humana real + TTS real (qualidade de audio no aparelho)
+      evidencia: O STT foi exercitado com fixtures de voz SINTETIZADA (tests/fixtures/stt_cases.json) e o TTS com WAV gerado no host; a confianca do whisper NAO e calibrada (app/stt.py) e a confianca declarada pelo navegador nao e confiavel (a prova e o text_hash do servidor). Qualidade com fala humana, distancia, ruido de ambiente e o audio no alto-falante do aparelho: nao verificado (aparelho real)
+[12] NAO VERIFICADO (aparelho real)   PWA instalavel + modo offline no aparelho
+      evidencia: O service worker e o manifest existem no repo (app/static/sw.js, app/static/manifest.webmanifest) e o modo offline foi verificado no navegador do host; a INSTALACAO pela tela inicial do Chrome Android e o modo `standalone` de verdade nao sao provaveis sem o aparelho. Estado: nao verificado (aparelho real)
+
+======================================================================
+RESUMO DOS 12 CHECKS NOVOS
+======================================================================
+ 1. FEITO                            Conteudo curado (336/84/84) e fonte unica do curriculo
+ 2. FEITO                            Escada de 4 passos por unidade (volume fixo + tipo de evidencia)
+ 3. FEITO                            Regra 19: gabarito (answer_key/keywords/expected_word) fora do payload publico
+ 4. FEITO                            Contrato de evidencia de 3 estados (verificada/praticada/desconhecida)
+ 5. FEITO                            Plano do dia deterministico; meta_dia_min e goal moldam o plano
+ 6. FEITO                            Regra 4: o auto-relato (canal `autoavaliado`) nao gera `verificada`
+ 7. FEITO                            Regra 10: retencao 7d com coorte fechada e denominador explicito
+ 8. FEITO                            Regras 15 e 16: bateria fechada (3 `verificada` distintos) e prova do STT
+ 9. FEITO                            Migracao v10 + gate de deploy (ordem fixa) e recusa sem gate valido
+10. NAO VERIFICADO (aparelho real)   Voz continua no Android (fala humana no microfone fisico)
+11. NAO VERIFICADO (aparelho real)   STT com fala humana real + TTS real (qualidade de audio no aparelho)
+12. NAO VERIFICADO (aparelho real)   PWA instalavel + modo offline no aparelho
+
+total: 12 checks | nao verificados (aparelho real): 3
+OK: 12 checks e >=3 marcados como nao verificado (aparelho real)
+exit=0
+
+--- (c) a tabela R8 no documento ---
+## R8 — 12 verificações novas (todo 19, documentação do gate e do currículo)
+
+Rodada de **documentação + verificação por máquina** do todo 19. Nenhuma
+operação de Compose, nenhum container de produção tocado, nenhum volume
+real lido ou escrito; o QA de banco usou **DB temporário**
+(`/tmp/qa-task19-plan-*/qa.db`) e a leitura do repo.
+
+Convenção desta rodada (mesma da rodada R4):
+
+- **FEITO** — executado de verdade aqui, método indicado.
+- **NAO VERIFICADO (aparelho real)** — **só** um Android físico com
+  microfone físico prova; nada aqui afirma o contrário. **A plataforma
+  NÃO foi validada em hardware.**
+
+| # | Verificação | Estado | Método e evidência |
+|---|---|---|---|
+| 1 | Conteúdo curado (336/84/84) e fonte única do currículo | **FEITO** | `app/curriculum.py` (`load_curriculum`): 34 unidades, **336** palavras, **84** frases-modelo, **84** tópicos de conversa. Nenhum outro módulo lê o JSON cru — o loader é a porta única (plano, prompt, seeding do SRS e placement passam por ele). Evidência executável: `.omo/evidence/plano-estudo-real/qa_task19_checks.py` (check 1). |
+| 2 | Escada de 4 passos por unidade (volume fixo + tipo de evidência) | **FEITO** | `curriculum.unit_steps("A1-U1")`: `s1` reconhecer/`verificada` ×3, `s2` construir/`verificada` ×2, `s3` produzir_apoiado/`praticada` ×1, `s4` produzir_livre/`praticada` ×1; a tarefa `new` carrega `s1`+`s2`+`s3` = **6** itens e o `s4` fica para dia posterior. `step_id` gravado é sempre o completo (`A1-U1-s4`). |
+| 3 | Regra 19: gabarito fora do payload público | **FEITO** | `curriculum.public_steps()` de A1-U1: **0** ocorrências de `answer_key`/`keywords`/`expected_word` nos 7 itens; o `s3` também não carrega `can_do` (contexto que entregaria a tradução da palavra em branco). Cobertura: `tests/test_attempts_v2.py::test_details_json_nunca_carrega_o_gabarito`. |
+| 4 | Contrato de evidência de 3 estados (o LLM nunca dá nota) | **FEITO** | `app/scoring.classify_evidence`: `verificada` (confiança 1.0), `praticada` (item de produção), `desconhecida` (confiança 0.10 < `STT_MIN_CONFIDENCE`=0.75). `score_closed_item` em item `praticada` **levanta erro** — produção aberta nunca recebe nota. |
+| 5 | Plano do dia determinístico; `meta_dia_min` e `goal` moldam o plano | **FEITO** | `app/plan.build_today_plan(uid)` duas vezes com o mesmo relógio → `plan_id` **idêntico**. `meta_dia_min`=15 é **alvo, não teto**; `minimo_do_dia`=5 = `fixos`(5) + `sondagem`(0) (a fórmula, nunca o literal 9). `goal` vazio cai em `sem_afinidade` — o `plan_id` não varia por onboarding pulado. |
+| 6 | Regra 4: o auto-relato (`autoavaliado`) não gera `verificada` | **FEITO** | `app/learning.py` → `scoring.record_self_report`: grava `review_source='auto'`, **não** grava evidência `verificada`, **não** resolve oportunidade e **não** conta para `vocab_dominio` (só reagenda a palavra pelo SM-2 legado). **Executado**: após `record_self_report(grade=3)`, a contagem de `attempts` com `evidence_state='verificada'` do usuário = **0**. |
+| 7 | Regra 10: retenção 7d com coorte fechada e denominador explícito | **FEITO** | `app/scoring.retention_7d`: a coorte é a janela **fechada** `[now-7d, now]` das oportunidades `source='curated'`; o **denominador é toda** a coorte (as `expirada` continuam contando) e `source='llm'` nunca entra; com `n < 3` (`RETENTION_COHORT_MIN_ITEMS`) o valor é `null`. Cobertura: `tests/test_scoring.py::test_retention_le_a_oportunidade_e_nao_o_vocab_due_at`. |
+| 8 | Regras 15 e 16: bateria fechada e prova do STT | **FEITO** | `BAND_MIN_VERIFIED_ITEMS`=3 (fonte única, reexportada por `app/plan.py` e `app/level.py`): o canal SRS **não** entra na bateria e a sondagem é avaliada à parte. `STT_MIN_CONFIDENCE`=0.75: texto **editado** (hash ≠ do reconhecido) → `desconhecida`; `confidence < 0.75` → `desconhecida` (nunca 422). O `text_hash` é calculado no servidor. |
+| 9 | Migração v10 + gate de deploy (ordem fixa) e recusa sem gate válido | **FEITO** | `app/db.py`: `SCHEMA_USER_VERSION = 10`, migração versionada, idempotente, em transação explícita. `app/main.py` chama `db.init_db()` no boot → **QUALQUER `compose up` do projeto padrão É uma migração**. `scripts/backup-db.sh` tem os modos `--mark-quiesced` / `--check-offline` / `--verify-gate` / `--restore-real` e **aborta** sem `--allow-default-project` no projeto padrão; `scripts/audit_prod.sh` tem `--read-only` como **único** modo de auditoria (sem operação de Compose). A **ordem fixa** (disco ≥ 25 GiB → quiesce → snapshot offline → `--verify-gate --allow-migration` → migração autorizada → sobe) está em `docs/runbook.md` § 8. |
+| 10 | Voz contínua no Android com microfone físico | **NÃO VERIFICADO (aparelho real)** | `docs/android.md` Opções A (USB/`adb reverse tcp:3100`) e B (Tailscale+HTTPS) descrevem o caminho, mas **neste ambiente não existe Android físico**: o que só se prova aqui é o **mic FAKE** do Chromium (R7), que **não** é microfone real. Limiares de RMS, silêncio para fim de fala (900/1400/2000 ms) e sensibilidade com voz humana, distância e ruído de ambiente: **não verificado**. |
+| 11 | STT com fala humana real + TTS real (qualidade de áudio) | **NÃO VERIFICADO (aparelho real)** | O STT foi exercitado com fixtures de **voz sintetizada** (`tests/fixtures/stt_cases.json`) e o TTS com WAV gerado no host. A confiança do whisper **não é calibrada** (`app/stt.py`) e a confiança declarada pelo navegador **não é confiável** (a prova é o `text_hash` do servidor). Qualidade com fala humana e o áudio no alto-falante do aparelho: **não verificado**. |
+| 12 | PWA instalável + modo offline no aparelho | **NÃO VERIFICADO (aparelho real)** | O service worker e o manifest existem no repo (`app/static/sw.js`, `app/static/manifest.webmanifest`) e o modo offline foi verificado no navegador do **host**; a **instalação pela tela inicial** do Chrome Android e o modo `standalone` de verdade não são prováveis sem o aparelho. **Não verificado**. |
+
+**Onde o Playwright roda (aceite 3 do todo 19).** Os QA de navegador de
+
+==============================================================================
+4. ACEITE (4) — app/static/privacidade.html
+==============================================================================
+
+$ grep -c 'evidência' app/static/privacidade.html   -> 5
+$ grep -c 'áudio' app/static/privacidade.html      -> 4
+$ grep -n 'Nenhum áudio é duplicado' app/static/privacidade.html
+54:    <p><strong>Nenhum áudio é duplicado.</strong> A gravação da sua fala é apagada logo após a transcrição e não é copiada para nenhum outro lugar: o registro de <strong>evidência</strong> de aprendizagem guarda apenas o <strong>texto</strong> transcrito (e o seu hash, calculado no servidor), e o histórico de erro e o degrau do reparo também <strong>não guardam áudio nem transcrição duplicados</strong> — guardam apenas referências (sessão, ocorrência, família de erro, degrau). Se você ouvir que o áudio não é duplicado, é porque a única cópia que existiu foi removida depois da transcrição.</p>
+
+PASS: aceite (4) — o texto contem 'evidência' e 'áudio' e diz que o áudio nao e duplicado.
+
+A pagina continua sendo HTML valido e os testes de frontend passam:
+  HTML parse OK
+$ python3 -m pytest tests/test_frontend.py tests/test_learning.py -q
+..............................................                           [100%]
+46 passed in 12.72s
+
+==============================================================================
+5. ACEITE (5) — nenhuma porta nova
+==============================================================================
+
+$ grep -rn '5000' docs/
+  (vazio = OK)
+
+Portas citadas em docs/ (todas as pre-existentes):
+     11 docs/android.md 3100
+      3 docs/curriculum.md 80
+      3 docs/runbook.md 3000
+     17 docs/runbook.md 3100
+      3 docs/runbook.md 443
+      3 docs/runbook.md 80
+      3 docs/runbook.md 8000
+      1 docs/tts-decision.md 3100
+      4 docs/verificacao-v2.md 3100
+      1 docs/verificacao-v2.md 80
+
+  3000/443/80/8000 = PROIBIDAS (producao: WAHA, nginx, OmniChat)
+  3100             = a porta do app deste projeto
+
+==============================================================================
+6. ACEITE (6) — git diff --stat docs/ sem arquivo deletado
+==============================================================================
+
+$ git diff --stat c147693 -- docs/
+ docs/curriculum.md     | 310 +++++++++++++++++++++++++++++++++++++++++++++++++
+ docs/runbook.md        | 234 +++++++++++++++++++++++++++++++++----
+ docs/verificacao-v2.md |  70 +++++++++++
+ 3 files changed, 592 insertions(+), 22 deletions(-)
+
+$ git diff --diff-filter=D --name-only c147693 -- docs/   (vazio = nenhum deletado)
+  (vazio = nenhum arquivo deletado)
+
+==============================================================================
+7. QA HAPPY — bash scripts/audit_prod.sh --read-only
+==============================================================================
+
+modo sem operacoes de Compose (todo 12 e2). Nenhum container de producao
+foi tocado, nenhuma porta de producao foi alterada.
+
+$ bash scripts/audit_prod.sh --read-only --out /tmp/opencode/task19-audit.json
+[audit_prod] modo --read-only: NENHUMA operacao de Compose (up/stop/down/exec).
+[audit_prod] projeto resolvido: ingles-ia-local (volume=ingles-ia-local_dados_db) DB_PATH=/data/db/app.db
+[audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
+[audit_prod] relatorio -> /tmp/opencode/task19-audit.json
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=42.44 (>= 25) verdict_pass=True
+[audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
+exit=0
+
+Relatorio gerado (sem 'compose up' no log):
+"modo": "read-only"
+
+==============================================================================
+8. QA FAILURE — nenhum check de aparelho real rotulado como verificado
+==============================================================================
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task19_falha.py
+======================================================================
+QA cenario de FALHA — nada de aparelho real rotulado como verificado
+======================================================================
+
+--- (a) os 3 checks 'aparelho real' com estado NAO VERIFICADO ---
+PASS: (a) 'Voz contínua no Android' esta como NÃO VERIFICADO (aparelho real)
+PASS: (a) 'STT com fala humana real' esta como NÃO VERIFICADO (aparelho real)
+PASS: (a) 'PWA instalável' esta como NÃO VERIFICADO (aparelho real)
+PASS: (a) >=3 checks marcados como nao verificado (aparelho real) (obtidos: 3)
+
+--- (b) o documento nao afirma validacao em hardware ---
+PASS: (b) nenhuma afirmacao de validacao em hardware (as ocorrencias sao negacoes)
+
+--- (c) os 12 checks do R4 preservados ---
+PASS: (c) a tabela do R4 tem 12 checks (obtidos: 12)
+PASS: (c) a convencao 'PENDENTE (aparelho real)' do R4 preservada
+PASS: (c) nenhum check do R4 foi re-rotulado
+PASS: (c) o estado 'FEITO' continua presente na tabela do R4
+PASS: (c) o estado 'PARCIAL' continua presente na tabela do R4
+
+--- (d) os 12 checks novos na tabela R8 ---
+PASS: (d) a tabela R8 tem 12 checks (obtidos: 12)
+PASS: (d) todas as 12 linhas da R8 tem Metodo + Evidencia + Estado
+PASS: (d) a secao 'R6 —' permanece
+PASS: (d) a secao 'R7 —' permanece
+PASS: (d) a secao 'R8 —' permanece
+
+======================================================================
+RESULTADO: O CENARIO DE FALHA PASSOU (nada de aparelho real como verificado)
+======================================================================
+exit=0
+
+==============================================================================
+9. Suíte de testes (regressao — nenhuma mudanca em app/)
+==============================================================================
+
+$ python3 -m pytest tests/ -q
+........................................................................ [ 74%]
+........................................................................ [ 82%]
+........................................................................ [ 91%]
+........................................................................ [ 99%]
+......                                                                   [100%]
+870 passed in 202.32s (0:03:22)
+
+Nota: tests/test_stt.py::test_no_temp_leftovers e um FLAKE conhecido
+(compara o glob('/tmp/stt-*') de ANTES e DEPOIS num /tmp compartilhado —
+ja registrado em .omo/issues.md, todo 8). Isolado, passa:
+.                                                                        [100%]
+1 passed in 0.60s
+
+==============================================================================
+10. git diff --stat FINAL
+==============================================================================
+
+$ git diff --stat c147693
+ .../plano-estudo-real/qa_task19_runbook.sh         | 143 ++++++++++
+ app/static/privacidade.html                        |  10 +
+ docs/curriculum.md                                 | 310 +++++++++++++++++++++
+ docs/runbook.md                                    | 234 ++++++++++++++--
+ docs/verificacao-v2.md                             |  70 +++++
+ 5 files changed, 745 insertions(+), 22 deletions(-)
+
+$ git status --short
+ M app/static/privacidade.html
+ M docs/verificacao-v2.md
+?? .omo/briefs/
+?? .omo/evidence/plano-estudo-real/qa_task19_checks.py
+?? .omo/evidence/plano-estudo-real/qa_task19_evidence.sh
+?? .omo/evidence/plano-estudo-real/qa_task19_falha.py
+?? .omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+
+==============================================================================
+FIM DA EVIDENCIA — todo 19
+==============================================================================
