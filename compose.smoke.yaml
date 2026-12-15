@@ -1,0 +1,74 @@
+# compose.smoke.yaml — OVERRIDE DE ISOLAMENTO do smoke end-to-end (todo 21)
+#
+# ADITIVO: este arquivo NUNCA sobrescreve `compose.yaml`; ele é usado como
+# SEGUNDO arquivo (`-f compose.yaml -f compose.smoke.yaml`) com um projeto
+# Compose DESCARTÁVEL (`-p smoke-estudo-<ts>`).
+#
+# Por que as tags `!override` são obrigatórias:
+#   o Compose CONCATENA listas entre o arquivo base e o override. Sem
+#   `!override`, `volumes`/`ports`/`networks` do `compose.yaml` PERMANECEM
+#   no config resolvido e o preflight recusa sempre:
+#     - `ports` sem `!override`   -> 2 publicações (3100 + a do smoke)
+#     - `volumes` sem `!override` -> `modelos_voz` continua montado (o smoke
+#                                   é de TEXTO: NENHUM mount de voz)
+#     - `networks` sem `!override` -> o serviço continua na rede bridge
+#                                   NAO-interna do `compose.yaml` (egress)
+# `!reset` (usado em `build` e nos volumes de topo) limpa a chave herdada
+# em vez de mesclar.
+#
+# Variáveis (todas obrigatórias; o preflight valida antes de qualquer `up`):
+#   SMOKE_TS        timestamp do smoke (ex.: 20261215T193000)
+#   SMOKE_PORT      porta de loopback do smoke (ex.: 3199) — NUNCA
+#                   3100/3000/443/80/8000
+#   SMOKE_APP_IMAGE tag local FIXADA da imagem da app (já construída)
+#   SMOKE_DB_VOLUME nome do volume descartável do banco
+
+services:
+  app:
+    # `build:` (compose.yaml) removido: o smoke NÃO faz build (o Dockerfile
+    # usa rede -> apt-get/pip/download do spaCy). A imagem vem do registro
+    # local, verificada com `docker image inspect` ANTES de qualquer `up`.
+    build: !reset null
+    image: "${SMOKE_APP_IMAGE}"
+    pull_policy: never
+    ports: !override ["127.0.0.1:${SMOKE_PORT}:3100"]
+    networks: !override {smoke: null}
+    volumes: !override ["dados_db_smoke:/data/db"]
+    environment:
+      # Banco NOVO, descartável: NUNCA o `app.db` do projeto padrão.
+      DB_PATH: "/data/db/smoke-${SMOKE_TS}.db"
+      # Provedores externos neutralizados (o smoke é de TEXTO, sem voz).
+      STT_PROVIDER: "local"
+      STT_API_ENABLED: "0"
+      STT_API_KEY: ""
+      STT_API_BASE_URL: ""
+      TTS_ENABLED: "0"
+      # Endpoint/modelo do LLM FIXADOS no serviço `llm` INTERNO do projeto
+      # de smoke (nao herdados do `.env` do host).
+      LLM_BASE_URL: "http://llm:11434"
+      TUTOR_MODEL: "gemma4:12b"
+      LLM_WARMUP: "1"
+      ALLOW_REGISTRATION: "1"
+
+  llm:
+    pull_policy: never
+    networks: !override {smoke: null}
+
+  # Perfil `llama` DESATIVADO no smoke: o perfil ativo e SO `ollama`.
+  # O nome do perfil passa a `smoke-perfil-inativo` (um perfil que o
+  # preflight nunca ativa) para que o servico NUNCA entre no config
+  # resolvido do smoke, mesmo que COMPOSE_PROFILES seja alterado.
+  llm-llama:
+    profiles: !override ["smoke-perfil-inativo"]
+
+volumes:
+  # Top-level: `!override` remove `dados_db` e `modelos_voz` do projeto
+  # PADRAO (o smoke nao usa nenhum dos dois; `modelos_voz` nem e montado).
+  # `name:` fixo = `dados_db_smoke_<ts>` (volume novo, descartavel).
+  dados_db_smoke: !override {name: "${SMOKE_DB_VOLUME}"}
+
+networks:
+  # Rede INTERNAL do smoke: sem gateway -> sem rota para a internet.
+  # `app` e `llm` falam entre si por aqui; o `llm` serve o modelo local
+  # do bind :ro do host e nao precisa de saida externa.
+  smoke: !override {internal: true}
