@@ -733,7 +733,63 @@ def session_summary(
 
 @router.get("/progress")
 def progress(current_user: dict = Depends(get_current_user)):
-    return db.get_progress(current_user["id"])
+    """O progresso do aluno com MÉTRICAS HONESTAS (todo 17).
+
+   Além dos agregados de `db.get_progress`, acrescenta:
+
+    - `acerto`: a taxa de acerto com o DENOMINADOR explícito
+      (`acerto_n`/`acerto_acertos`). Com `n < EVIDENCE_MIN_ITEMS_FOR_RATE`
+      a taxa é `None` (a tela mostra "—"), NUNCA 0 (regra 6);
+    - `retencao_7d`: a retenção SRS a 7 dias com o `n` da coorte
+      (`retencao_7d_n`/`retencao_7d_respondidas`) — `None` quando a
+      coorte é pequena demais (regra 10);
+    - `nivel_source`/`nivel_reason`/`nivel_support_adjustment`/
+      `placement_taken_at`: a origem da estimativa atual (todo 9) —
+      `placement_taken_at` continua significando "completou o teste".
+    """
+    user_id = int(current_user["id"])
+    dados = db.get_progress(user_id)
+
+    # Reuso do motor (nada reimplementado): a taxa de acerto e a
+    # retenção são as MESMAS leituras do `/learning/level/insights`.
+    tentativas = _tentativas_do_aluno(user_id)
+    taxa = scoring.evidence_rate(tentativas)
+    itens_avaliados = [t for t in tentativas if scoring._item_avaliado(t)]
+    retencao = scoring.retention_7d(user_id)
+
+    # O nível: a faixa persistida + a ORIGEM da estimativa atual. O
+    # `placement_taken_at` é outra coisa — é "completou o teste".
+    perfil = _perfil_de_faixa(user_id)
+    estimativa = level.estimate_band(user_id)
+    fonte = perfil.get("level_source")
+    reason = perfil.get("level_reason") or estimativa.get("reason") or ""
+    if fonte == "manual":
+        motivo = level.MOTIVO_PAUSA_MANUAL
+        if motivo not in reason:
+            reason = f"{motivo} ({reason})" if reason else motivo
+
+    dados.update(
+        {
+            # (b) Métricas honestas: denominador explícito, e
+            # "evidência insuficiente" é um estado VISÍVEL (None), não
+            # um zero.
+            "acerto": taxa,
+            "acerto_n": len(itens_avaliados),
+            "acerto_acertos": sum(
+                1 for t in itens_avaliados if scoring._acerto_estrito(t)
+            ),
+            "retencao_7d": retencao.get("rate"),
+            "retencao_7d_n": retencao.get("n"),
+            "retencao_7d_respondidas": retencao.get("answered"),
+            # (c) A origem da estimativa atual (todo 9).
+            "nivel_source": fonte,
+            "nivel_reason": reason,
+            "nivel_support_adjustment": estimativa.get("support_adjustment"),
+            "placement_taken_at": perfil.get("placement_taken_at"),
+            "nivel_confidence": estimativa.get("confidence"),
+        }
+    )
+    return dados
 
 
 @router.get("/learning/profile")

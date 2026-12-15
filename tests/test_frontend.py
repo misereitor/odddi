@@ -4112,3 +4112,504 @@ global.fetch = async function (caminho, opcoes) {
 });
 """
     _roda_ladder(script)
+
+# Todo 17: /progresso — métricas honestas, a11y e acentos
+#
+# Os nomes destes testes casam com `-k "progresso or metricas"`.
+# Cobre: (2) acerto "—" sem evidencia, (3) dominadas por nivel,
+# (4) "palavras a revisar", (6) contraste do texto alterado,
+# (7) erro 401 em pt-BR, (8) hashes #revisao/#pratica,
+# (9) lang="pt-BR" em todos os HTMLs, e o `data-campo` do progresso.
+# =============================================================================
+
+
+def test_progresso_metricas_rotulos_honestos_no_html():
+    """(2)(4)(g) A tela do `/progresso` nao diz mais "Frases revisadas"
+    (o rotulo mentiroso) e tem o rotulo honesto "Palavras a revisar"."""
+    progresso = (STATIC_DIR / "progresso.html").read_text(encoding="utf-8")
+    # NENHUM "frases revisadas" (nem em caixa baixa/alta).
+    assert "Frases revisadas" not in progresso
+    assert "frases revisadas" not in progresso.lower()
+    # O rotulo novo e honesto.
+    assert "Itens verificados" in progresso
+    assert "Palavras a revisar" in progresso
+    # O `data-campo` novo do progresso (o `/plano` mantem o legado).
+    assert 'data-campo="itens_verificados"' in progresso
+    # As metricas honestas tem lugar na tela.
+    for marcador in ('data-campo="acerto"', 'data-campo="retencao_7d"',
+                     'data-campo="unidades_por_nivel"', 'data-campo="dias_estudo"',
+                     'data-campo="vocab_due"', 'data-campo="nivel_origem"',
+                     'data-campo="nivel_motivo"'):
+        assert marcador in progresso, marcador
+    # O texto "Como calculamos" explica a sematica nova.
+    assert "Como calculamos" in progresso
+    assert "evidência suficiente" in progresso
+
+    # (D5/M18) O `<dt>` de cada `data-campo` e asserido pelo TEXTO
+    # EXATO — nao "a string aparece em algum lugar do HTML". Trocar
+    # so o `<dt>` de `vocab_due` faz FALHAR.
+    rotulos_esperados = {
+        "nivel": "Nível",
+        "nivel_origem": "Origem da estimativa do nível",
+        "nivel_motivo": "Motivo do nível",
+        "nivel_apoio": "Ajuste de apoio no plano",
+        "acerto": "Acerto nos itens verificados",
+        "retencao_7d": "Retenção da revisão (7 dias)",
+        "dias_estudo": "Dias com atividade",
+        "streak": "Sequência de dias",
+        "vocab_due": "Palavras a revisar",
+        "correcoes": "Correções recebidas",
+        "dominio": "Domínio de vocabulário",
+        "unidades": "Unidades dominadas",
+        "unidades_por_nivel": "Unidades dominadas por nível",
+        "sessoes_total": "Sessões realizadas",
+        "itens_verificados": "Itens verificados",
+        "ultima_atividade": "Última atividade",
+    }
+    for campo, rotulo in rotulos_esperados.items():
+        achado = re.search(
+            r"<dt>\s*" + re.escape(rotulo) + r"\s*</dt>\s*"
+            r"<dd data-campo=\"" + re.escape(campo) + r"\">",
+            progresso,
+        )
+        assert achado, (
+            f"o campo {campo!r} nao tem o rotulo exato {rotulo!r} "
+            "(o <dt> e o <dd> tem que ser vizinhos)"
+        )
+
+
+def test_progresso_metricas_plano_ainda_usa_o_campo_legado():
+    """(a2) O `/plano` (que o todo 17 NAO pode editar) mantem
+    `data-campo="frases_revisadas"` — e o `pickProgress` mapeia os DOIS
+    nomes, entao as duas telas mostram o mesmo numero."""
+    plano = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert 'data-campo="frases_revisadas"' in plano
+    # O JS aceita os dois nomes e devolve os dois.
+    assert 'campo(["itens_verificados", "frases_revisadas"], 0)' in js
+    assert "itens_verificados: itensVerificados" in js
+    assert "frases_revisadas: itensVerificados" in js
+    # O objeto `valores` do RENDER tem as DUAS chaves (sem isso o
+    # `data-campo` ficaria em "Carregando...").
+    assert "itens_verificados: p.itens_verificados" in js
+    assert "frases_revisadas: p.frases_revisadas" in js
+
+
+def test_progresso_metricas_acerto_sem_evidencia_mostra_raya():
+    """(2) Com evidencia insuficiente o acerto mostra "—" e NUNCA "0%"."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// `null` (evidencia insuficiente) -> "—", nunca "0%".
+assert.strictEqual(m.textoDaTaxa(null, 2), "—");
+assert.strictEqual(m.textoDaTaxa(undefined, 0), "—");
+assert.strictEqual(m.textoDaTaxa(null, 2).includes("0%"), false);
+// Com denominador visivel.
+assert.strictEqual(m.textoDaTaxa(0.75, 4), "75% (4 itens)");
+assert.strictEqual(m.textoDaTaxa(1, 1), "100% (1 item)");
+// Um acerto REAL de 0% (todos erraram) continua sendo 0% — o que
+// proibe o "0%" e a evidencia INSUFICIENTE, nao o zero verdadeiro.
+assert.strictEqual(m.textoDaTaxa(0, 5), "0% (5 itens)");
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
+def test_progresso_metricas_unidades_dominadas_agrupadas_por_nivel():
+    """(3) As unidades dominadas aparecem agrupadas por nivel; sem
+    nenhuma dominada o texto diz isso (nunca um "0" silencioso)."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+assert.strictEqual(m.textoDasUnidadesPorNivel({A1: 2, B1: 1}), "A1: 2 · B1: 1");
+assert.strictEqual(m.textoDasUnidadesPorNivel({A2: 3}), "A2: 3");
+assert.strictEqual(m.textoDasUnidadesPorNivel({}), "nenhuma unidade dominada ainda");
+assert.strictEqual(m.textoDasUnidadesPorNivel(null), "nenhuma unidade dominada ainda");
+assert.strictEqual(m.textoDasUnidadesPorNivel({A1: 0}), "nenhuma unidade dominada ainda");
+// O texto NUNCA e so "0".
+assert.notStrictEqual(m.textoDasUnidadesPorNivel({}), "0");
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
+def test_progresso_metricas_ajuste_de_apoio_do_plateau_e_visivel():
+    """(D2) O `support_adjustment` (plateau) do motor CHEGA NA TELA do
+    `/progresso`, em pt-BR, junto do nível.
+
+    O briefing (c) exige mostrar `nivel`, `source`, `reason` e
+    `support_adjustment`. O `data-campo="nivel_apoio"` existe na tela
+    e o RENDER escreve nele — sem isso, o aluno não vê o ajuste de
+    apoio que o plano do dia aplica.
+
+    O teste MORDE: remover `nivel_apoio` do objeto `valores` do RENDER
+    (ou do HTML) faz FALHAR.
+    """
+    progresso = (STATIC_DIR / "progresso.html").read_text(encoding="utf-8")
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    # O campo existe na tela (com um rotulo que o aluno entende).
+    assert 'data-campo="nivel_apoio"' in progresso
+    assert "Ajuste de apoio no plano" in progresso
+    # E o RENDER escreve nele.
+    assert "nivel_apoio: textoDoAjusteDeApoio(p.nivel_support_adjustment)" in js
+    # O `pickProgress` mapeia o campo do payload.
+    assert "nivel_support_adjustment: campo([\"nivel_support_adjustment\"], null)" in js
+
+
+def test_progresso_metricas_ajuste_de_apoio_texto_legivel_e_neutro():
+    """(D2) O texto do ajuste de apoio é legível em pt-BR e, sem
+    ajuste, mostra um estado NEUTRO — nunca "undefined", "null",
+    "[object Object]" ou "Erro"."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// Com o ajuste do motor (o caso normal).
+const medio = m.textoDoAjusteDeApoio({
+  support_level: "scaffold_medio",
+  acoes: [{acao: "aumentar_apoio", rotulo: "aumentar apoio"}],
+  plateau: false, feature_alvo: null, motivo: null,
+});
+assert.ok(medio.includes("apoio"), medio);
+assert.ok(medio.includes("aumentar apoio"), medio);
+assert.ok(!medio.includes("undefined") && !medio.includes("null"), medio);
+// Em PLATEAU: o texto nomeia o plateau e o motivo.
+const plateau = m.textoDoAjusteDeApoio({
+  support_level: "scaffold_alto",
+  acoes: [{rotulo: "aumentar apoio"}, {rotulo: "reduzir exigência"}],
+  plateau: true, feature_alvo: "x", motivo: "sem ganho na feature-alvo",
+});
+assert.ok(plateau.includes("plateau"), plateau);
+assert.ok(plateau.includes("sem ganho"), plateau);
+assert.ok(plateau.includes("aumentar apoio"), plateau);
+assert.ok(plateau.includes("reduzir exigência"), plateau);
+// SEM ajuste: um estado NEUTRO legivel (nunca "undefined"/"null"/"Erro").
+for (const vazio of [null, undefined, {}, {support_level: "", acoes: []}]) {
+  const texto = m.textoDoAjusteDeApoio(vazio);
+  assert.ok(texto && texto.trim().length > 0, "texto vazio: " + texto);
+  assert.ok(!texto.includes("undefined"), texto);
+  assert.ok(!texto.includes("null"), texto);
+  assert.ok(!texto.includes("[object Object]"), texto);
+  assert.ok(!/erro/i.test(texto), texto);
+}
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
+def test_progresso_metricas_erro_401_aparece_em_portugues():
+    """(7) Um 401/422 da API aparece em pt-BR ("Você precisa entrar") e
+    NUNCA mostra a string crua "Not authenticated"."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// O `detail` CRU em ingles -> pt-BR.
+assert.strictEqual(
+  m.textoDoDetalhe("Not authenticated"),
+  "Você precisa entrar na sua conta para ver isto.");
+assert.ok(
+  m.textoDoDetalhe("Not authenticated").includes("Você precisa entrar"),
+  m.textoDoDetalhe("Not authenticated"));
+assert.strictEqual(
+  m.textoDoDetalhe("Not authenticated").includes("Not authenticated"), false);
+// O `detail` do servidor em pt-BR tambem.
+assert.ok(
+  m.textoDoDetalhe("Nao autenticado").includes("Você precisa entrar"),
+  m.textoDoDetalhe("Nao autenticado"));
+// O erro HTTP completo (o `apiFetch` usa este).
+assert.ok(
+  m.textoDoErroHttp({detail: "Not authenticated"}, 401).includes("Você precisa entrar"),
+  m.textoDoErroHttp({detail: "Not authenticated"}, 401));
+assert.strictEqual(
+  m.textoDoErroHttp({detail: "Not authenticated"}, 401).includes("Not authenticated"),
+  false);
+// A sessao expirada tambem.
+assert.ok(
+  m.textoDoDetalhe("Sessao expirada").includes("sessão expirou"),
+  m.textoDoDetalhe("Sessao expirada"));
+// O 422 de validacao do FastAPI CONTINUA legivel (o teste do todo 13
+// fixa o texto do `msg`): a traducao nao come o detalhe tecnico.
+const lista422 = [{type: "less_than_equal", loc: ["body", "grade"],
+  msg: "Input should be less than or equal to 5", input: 99}];
+assert.ok(
+  m.textoDoDetalhe(lista422).includes("Input should be less than or equal to 5"),
+  m.textoDoDetalhe(lista422));
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
+def test_progresso_metricas_contraste_do_texto_alterado():
+    """(6) O contraste do texto ALTERADO e >= 4.5:1 (calculo por script
+    sobre os pares cor/fundo dos tokens do CSS)."""
+    css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
+
+    def luminancia(cor):
+        c = cor.lstrip("#")
+        r, g, b = (int(c[i:i + 2], 16) / 255.0 for i in (0, 2, 4))
+        canais = [
+            v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+            for v in (r, g, b)
+        ]
+        return 0.2126 * canais[0] + 0.7152 * canais[1] + 0.0722 * canais[2]
+
+    def contraste(frente, fundo):
+        l1, l2 = luminancia(frente), luminancia(fundo)
+        if l1 < l2:
+            l1, l2 = l2, l1
+        return (l1 + 0.05) / (l2 + 0.05)
+
+    def cor_da_regra(seletor):
+        import re
+        m = re.search(re.escape(seletor) + r"\s*\{[^}]*color:\s*(#[0-9a-fA-F]{6})", css)
+        assert m, "a regra " + seletor + " nao tem uma cor hex no CSS"
+        return m.group(1)
+
+    # O fundo do card onde o status aparece e o branco (`#fff`).
+    fundo = "#ffffff"
+    # O token ALTERADO pelo todo 17: `.status-bloqueada`.
+    bloqueada = cor_da_regra(".status-bloqueada")
+    razao = contraste(bloqueada, fundo)
+    assert razao >= 4.5, (
+        f".status-bloqueada ({bloqueada}) sobre {fundo} = {razao:.2f}:1 "
+        "(abaixo de 4.5:1)"
+    )
+    # Os OUTROS tokens de status nao podem ter REBAIXADO (o MUST NOT).
+    for seletor in (".status-concluida", ".status-em_andamento"):
+        cor = cor_da_regra(seletor)
+        assert contraste(cor, fundo) >= 4.5, f"{seletor} ({cor}) = {contraste(cor, fundo):.2f}:1"
+    # O texto das explicacoes da tela do progresso tambem.
+    explicacoes = cor_da_regra(".explicacoes-metricas")
+    assert contraste(explicacoes, fundo) >= 4.5, (
+        f".explicacoes-metricas ({explicacoes}) = {contraste(explicacoes, fundo):.2f}:1"
+    )
+    # E o texto do `dd` do `#progresso-lista` (nao tem cor propria:
+    # herda a do `body`).
+    corpo = cor_da_regra("body")
+    assert contraste(corpo, fundo) >= 4.5, (
+        f"body ({corpo}) = {contraste(corpo, fundo):.2f}:1"
+    )
+
+
+def test_progresso_metricas_hash_abre_o_painel_certo():
+    """(8) `#revisao` abre o painel SRS e `#pratica` abre a pratica —
+    no boot E na mudanca de hash (o link "Revisar palavras" da home
+    cai direto no SRS)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "async function abrirPainelDoHash()" in js
+    assert 'hash.indexOf("revisao") >= 0' in js
+    assert 'hash.indexOf("pratica") >= 0' in js
+    # O painel SRS e a pratica sao carregados pelo hash.
+    assert "await carregarSrs();" in js
+    assert "await carregarFrases();" in js
+    # A mudanca de hash (depois do boot) tambem abre.
+    assert 'window.addEventListener("hashchange"' in js
+    # O `initPlano` usa a funcao compartilhada.
+    assert "await abrirPainelDoHash();" in js
+
+
+def test_progresso_metricas_todos_os_htmls_declaram_pt_br():
+    """(9) Todos os `app/static/*.html` declaram `lang="pt-BR"`."""
+    htmls = sorted(STATIC_DIR.glob("*.html"))
+    assert htmls, "nenhum HTML encontrado"
+    for html in htmls:
+        texto = html.read_text(encoding="utf-8")
+        assert '<html lang="pt-BR">' in texto, html.name
+
+
+def test_progresso_metricas_botoes_de_nota_do_srs_tem_rotulo_acessivel():
+    """(d) Os 6 botoes de nota do SRS tem `aria-label` com o
+    significado da nota (o `app/static/plano.html` esta fora do
+    escopo de edicao do todo 17 — o rotulo e aplicado pelo JS)."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "ROTULOS_NOTA_SRS" in js
+    assert "function rotularBotoesDeNota()" in js
+    assert 'setAttribute("aria-label", rotulo)' in js
+    # Os 6 rotulos (as 6 notas do SRS).
+    for nota in ("0", "1", "2", "3", "4", "5"):
+        assert '"%s":' % nota in js.split("ROTULOS_NOTA_SRS")[1], nota
+    # A funcao e chamada no boot do `/plano`.
+    assert "rotularBotoesDeNota();" in js
+
+
+def test_progresso_metricas_rotulos_do_srs_sao_fieis_ao_sm2():
+    """(D4) Os `aria-label` das 6 notas dizem o que o SM-2 REAL faz.
+
+    O corte do SM-2 (`db.review_vocab` e `scoring._sm2`, as MESMAS
+    regras) e `grade <= 2` -> ERRO: `repetitions=0`, `interval_days=0`,
+    `due_at = agora` — a palavra VOLTA HOJE. Um rotulo de "quase
+    lembrei" nas notas 1 e 2 seria uma leitura de SUCESSO que o motor
+    NAO faz: o aluno com leitor de tela receberia a informacao errada.
+
+    O teste morde: trocar o rotulo da nota 2 por "quase lembrei" (ou
+    qualquer rotulo que nao nomeie o retorno da palavra) FAZ FALHAR.
+    """
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+const R = m.ROTULOS_NOTA_SRS;
+// As 6 notas tem rotulo nao vazio e NAO sao so o numero.
+for (const nota of ["0", "1", "2", "3", "4", "5"]) {
+  const rotulo = R[nota];
+  assert.ok(rotulo && rotulo.trim().length > 0, "nota " + nota + " sem rotulo");
+  assert.ok(!/^\\s*\\d+\\s*$/.test(rotulo), "nota " + nota + " com rotulo so numerico: " + rotulo);
+}
+// As notas 0, 1 e 2 sao ERRO no SM-2: o rotulo tem que dizer que a
+// palavra VOLTA HOJE — e NUNCA "quase lembrei" (leitura de sucesso).
+for (const nota of ["0", "1", "2"]) {
+  const rotulo = R[nota].toLowerCase();
+  assert.ok(rotulo.includes("hoje"),
+    "a nota " + nota + " (erro no SM-2) tem que dizer que a palavra volta hoje: " + R[nota]);
+  assert.ok(!rotulo.includes("quase"),
+    "a nota " + nota + " (erro no SM-2) nao pode dizer 'quase': " + R[nota]);
+}
+// As notas 3, 4 e 5 sao ACERTO: a palavra fica agendada para DEPOIS.
+for (const nota of ["3", "4", "5"]) {
+  const rotulo = R[nota].toLowerCase();
+  assert.ok(!rotulo.includes("hoje"),
+    "a nota " + nota + " (acerto) nao pode dizer que volta hoje: " + R[nota]);
+}
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
+def test_progresso_metricas_rotulos_do_srs_batem_com_o_sm2_do_backend():
+    """(D4) O corte do SM-2 do BACKEND e o mesmo que o `aria-label`
+    anuncia: `grade <= 2` reaparece HOJE; `grade >= 3` fica agendada
+    para depois. O teste le o motor real (`db.review_vocab`) e compara
+    com o rotulo exibido — se o motor mudar o corte, este teste
+    vermelho."""
+    import os
+    import tempfile
+
+    from app import db
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "sm2.db")
+        os.environ["DB_PATH"] = path
+        db.init_db()
+        user_id = db.create_user("Ana", "ana@sm2.local", "hash")
+        agora = "2026-12-15T10:00:00+00:00"
+        resultado = {}
+        for grade in range(6):
+            palavra = db.upsert_vocab(user_id, "w%d" % grade, "pt%d" % grade)
+            linha = dict(db.review_vocab(user_id, palavra["id"], grade, now=agora))
+            # A palavra volta HOJE quando `due_at` == o instante da
+            # resposta (o SM-2 zera o intervalo no erro).
+            linha["volta_hoje"] = linha["due_at"] == agora
+            resultado[grade] = linha
+
+    # As notas 0/1/2: o motor REAPRESENTA a palavra hoje.
+    for grade in (0, 1, 2):
+        assert resultado[grade]["volta_hoje"], (
+            f"o SM-2 mudou: a nota {grade} agendou para "
+            f"{resultado[grade]['due_at']} (esperado: hoje)"
+        )
+        assert resultado[grade]["repetitions"] == 0
+    # As notas 3/4/5: agendadas para DEPOIS.
+    for grade in (3, 4, 5):
+        assert not resultado[grade]["volta_hoje"], (
+            f"o SM-2 mudou: a nota {grade} voltou para hoje"
+        )
+        assert resultado[grade]["repetitions"] == 1
+
+    # E o rotulo da tela concorda com o motor.
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for grade in (0, 1, 2):
+        assert "volta hoje" in js.split('"%d":' % grade)[1][:120], grade
+    for grade in (3, 4, 5):
+        assert "volta depois" in js.split('"%d":' % grade)[1][:120], grade
+
+
+def test_progresso_metricas_aria_label_aplicado_aos_6_botoes_no_dom():
+    """(D5/M21) O `aria-label` e APLICADO de verdade aos 6 botoes do SRS.
+
+    O teste do mapa (`ROTULOS_NOTA_SRS`) nao prova a APLICACAO: um
+    `rotularBotoesDeNota()` que so rotulasse o botao 0 passaria nele.
+    Aqui um DOM falso entrega os 6 botoes (`#srs-notas button[data-grade]`)
+    e o teste confere o atributo em CADA um.
+
+    O teste MORDE: aplicar o rotulo so no botao 0 faz FALHAR.
+    """
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// Um DOM falso: 6 botoes do SRS (o seletor real do app.js).
+const botoes = [];
+for (const nota of ["0", "1", "2", "3", "4", "5"]) {
+  const atributos = {"data-grade": nota};
+  botoes.push({
+    getAttribute: (nome) => (nome in atributos ? atributos[nome] : null),
+    setAttribute: (nome, valor) => { atributos[nome] = valor; },
+    _atributos: atributos,
+  });
+}
+global.document = {
+  getElementById: () => null,
+  createElement: () => ({textContent: "", className: "", appendChild: () => {}}),
+  querySelectorAll: (sel) => (sel === "#srs-notas button[data-grade]" ? botoes : []),
+  readyState: "loading",
+  addEventListener: () => {},
+};
+global.window = {localStorage: null, location: {href: ""}};
+// Aplica (como o boot do /plano faz).
+m.rotularBotoesDeNota();
+// Os 6 botoes tem `aria-label` nao vazio.
+assert.strictEqual(botoes.length, 6);
+for (const botao of botoes) {
+  const rotulo = botao._atributos["aria-label"];
+  assert.ok(rotulo && rotulo.trim().length > 0,
+    "botao " + botao.getAttribute("data-grade") + " sem aria-label");
+  assert.ok(!/^\\s*\\d+\\s*$/.test(rotulo),
+    "aria-label so numerico: " + rotulo);
+  assert.strictEqual(rotulo, m.ROTULOS_NOTA_SRS[botao.getAttribute("data-grade")]);
+}
+// Idempotente: aplicar 2x nao muda nada.
+const antes = botoes.map(b => b._atributos["aria-label"]);
+m.rotularBotoesDeNota();
+assert.deepStrictEqual(botoes.map(b => b._atributos["aria-label"]), antes);
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
