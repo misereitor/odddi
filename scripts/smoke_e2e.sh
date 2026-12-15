@@ -45,11 +45,15 @@ VARIANT=""
 RAW=0                               # devolve o exit REAL do preflight
 FAKE_AVAIL=""                        # usado SO para provar a recusa do gate
 
-# Os dois artefatos que o smoke depende. O gate de "arvore versionada
+# Os artefatos de que o smoke depende. O gate de "arvore versionada
 # limpa" (D3) e verificado CONTRA O CONTEUDO COMMITADO (HEAD), e nao
 # contra a arvore de trabalho: o override e o script ainda podem estar
 # novos (nao commitados) enquanto o executor prepara a rodada.
-SMOKE_FILES="compose.smoke.yaml scripts/smoke_e2e.sh"
+#
+# `compose.yaml` ENTRA no conjunto: ele participa do config resolvido
+# (servicos, volumes, rede, imagem do `llm`) e — por ser versionado desde
+# sempre — nao sofre do problema do "arquivo novo ainda nao commitado".
+SMOKE_FILES="compose.smoke.yaml scripts/smoke_e2e.sh compose.yaml"
 
 # A lista canonica das contra-variantes (mutacoes que o gate tem de
 # RECUSAR) + a lista das variantes POSITIVAS (que o gate tem de ACEITAR).
@@ -1286,21 +1290,61 @@ say "cookie de sessao obtido (${#SMOKE_COOKIE} chars); sessoes antes do 502 = ${
 # projeto padrao.
 say "telemetria via streaming nativo do Ollama (origem: ollama-stream-direto)"
 cat > "$TMPV/telemetria.py" <<'PYEOF'
-import json, sys, time, urllib.request
+"""Telemetria do modelo: TTFT + tok/s, via streaming NATIVO do Ollama.
+
+O prompt e o MESMO da app: ele e montado pelo PROPRIO codigo da app
+(`app.tutor.build_system_prompt`, o mesmo que `POST /api/chat` usa), com
+o mesmo modelo (`gemma4:12b`) e a mesma janela de contexto (8192, igual
+ao `OLLAMA_CONTEXT_LENGTH` do servico `llm`). Assim o TTFT e comparável
+ao baseline de `docs/model-decision.md` (108 ms).
+
+O `POST /api/chat` NAO e a fonte do TTFT/tokens-s: o cliente Ollama da
+app usa `stream: false` (`app/tutor.py:257-290`) e o SSE divide uma
+resposta ja pronta (`app/tutor.py:1446-1464`).
+"""
+import json
+import sys
+import time
+import urllib.request
+
+sys.path.insert(0, "/app")
 
 model = sys.argv[1]
 url = "http://llm:11434/api/chat"
+
+# --- o MESMO prompt da app -------------------------------------------------
+# `build_system_prompt` e a MESMA funcao que `POST /api/chat` usa
+# (`app/tutor.py:1734-1752`). Os parametros espelham um aluno novo de
+# nivel A1 em modo `aprender` com o objetivo `viagem`.
+try:
+    from app.tutor import build_system_prompt
+    sistema = build_system_prompt(
+        "A1", None, [], topic="travel", mode=None, scenario=None,
+        tutor_style="acolhedora", pt_support=True, opening=False,
+        conversation_mode="aprender", force_pt=False, goal="viagem",
+        meta_dia_min=15, family=None, step_id=None,
+    )
+    origem_prompt = "app.tutor.build_system_prompt (o mesmo da app)"
+except Exception as exc:
+    # fallback: se o codigo da app nao estiver no container, o erro e
+    # explicito — a medicao nao pode usar um prompt arbitrario sem dizer
+    print("TELEMETRIA ERRO: nao foi possivel montar o prompt da app: %s" % exc)
+    sys.exit(1)
+
 payload = {
     "model": model,
-    "messages": [{"role": "user", "content":
-                  "Write a short story of about 120 words about a small robot learning to surf."}],
+    "messages": [
+        {"role": "system", "content": sistema},
+        {"role": "user", "content": "Hello! I am ready to practice English today."},
+    ],
     "stream": True,
+    "think": False,
     "options": {"num_ctx": 8192},
 }
 inicio = time.time()
 primeiro = None
 final = None
-req = urllib.request.Request(url, data=json.dumps(payload).encode("utf-8"),
+req = urllib.request.Request(url, data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
                              headers={"Content-Type": "application/json"}, method="POST")
 try:
     with urllib.request.urlopen(req, timeout=300) as resp:
@@ -1330,6 +1374,8 @@ prompt_eval_count = final.get("prompt_eval_count")
 eval_duration = final.get("eval_duration")
 tps = (eval_count / (eval_duration / 1e9)) if (eval_count and eval_duration) else None
 print("TELEMETRIA origem=ollama-stream-direto modelo=%s" % model)
+print("TELEMETRIA prompt_origem=%s num_ctx=8192 system_prompt_chars=%d"
+      % (origem_prompt, len(sistema)))
 print("TELEMETRIA ttft_ms=%.1f prompt_eval_count=%s eval_count=%s eval_duration=%s tok_s=%s"
       % (ttft_ms if ttft_ms is not None else -1, prompt_eval_count, eval_count,
          eval_duration, ("%.2f" % tps) if tps else "n/d"))
