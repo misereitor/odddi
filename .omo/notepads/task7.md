@@ -108,6 +108,12 @@
   `git rm -r --cached` não deixou nenhum `.pyc` rastreado).
 - `bee85a0` — .omo/evidence/plano-estudo-real/task-7-plano-estudo-real.txt
   + .omo/notepads/task7.md
+- `db79ee3` — a evidência e a nota corrigidas com os números finais
+
+Um commit intermediário (`5ddfa15`) foi derrubado com `git reset` — ele
+tinha `__pycache__` e `.omo/briefs/` staged por engano (o `git add -A`
+pegou material que não é produto do todo). Nenhum `.pyc` nem briefing
+está rastreado no repo.
 
 ## Asserts trocados nos testes existentes
 - NENHUM. Nenhum arquivo de teste fora do escopo foi alterado; a suíte

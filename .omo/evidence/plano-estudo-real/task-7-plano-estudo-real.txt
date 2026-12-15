@@ -13,6 +13,13 @@ COMMIT: feat(api): currículo, passos e plano de hoje
            ÁRVORE. Nenhum `.pyc` está rastreado no repo.)
   bee85a0  feat(api): currículo, passos e plano de hoje   (a evidência e a
            nota de execução)
+  db79ee3  feat(api): currículo, passos e plano de hoje   (a evidência e a
+           nota corrigidas com os números finais das rodadas)
+
+  Um commit intermediário (`5ddfa15`) foi DERRUBADO com `git reset`
+  (ele tinha `__pycache__` e `.omo/briefs/` staged por engano — o
+  `git add -A` pegou material que NÃO é produto do todo). O commit
+  final `db79ee3` contém só os arquivos do escopo.
 
 
 -------------------------------------------------------------------------------
