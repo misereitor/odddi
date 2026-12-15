@@ -221,9 +221,10 @@ o `SUMMARY.md`:
     $ git diff --shortstat 4bd3f69 eda6f6f
     23 files changed, 5991 insertions(+), 21 deletions(-)
 
-(este valor é o medido na HEAD da branch; a própria evidência e esta
-nota crescem com o APPEND do reparo, então o número final só é exato
-depois do commit que fecha o reparo)
+(medido na commit nomeada `eda6f6f`, para ser REPRODUZÍVEL — a
+própria evidência e esta nota crescem com o APPEND do reparo, e a
+commit nomeada é o ponto estável da medição; o valor na HEAD final é
+ligeiramente maior, porque o próprio APPEND acrescenta linhas)
 
 ### O caminho da raiz nos 9 scripts de QA movidos (nota do root)
 

@@ -528,9 +528,11 @@ testes — 5 novos, 0 alterado, 0 removido.
     $ git diff --shortstat 4bd3f69 eda6f6f
     23 files changed, 5991 insertions(+), 21 deletions(-)
 
-  (a medição é feita na commit NOMEADA, para ser REPRODUZÍVEL: a
-  própria evidência cresce com este APPEND, e o commit é o ponto
-  estável da medição.)
+  (a medição é feita na commit NOMEADA — `eda6f6f` — para ser
+  REPRODUZÍVEL: a própria evidência cresce com este APPEND, e a
+  commit nomeada é o ponto estável da medição. O valor na HEAD final
+  é ligeiramente MAIOR, porque a própria evidência e a nota ganharam
+  as linhas deste APPEND: o comando acima é a referência canônica.)
 
   `.omo/briefs/` NÃO é versionado por este branch (o `git rm --cached`
   o desversionou: o dono é o root).
