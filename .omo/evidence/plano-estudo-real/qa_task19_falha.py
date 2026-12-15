@@ -134,6 +134,43 @@ def main() -> int:
         else:
             bad(f"(d) a secao '{sec.strip('# ')}' sumiu")
 
+    # --- (e) os >=3 checks de aparelho real da R8 ------------------------
+    print("\n--- (e) os >=3 checks 'nao verificado (aparelho real)' da R8 ---")
+    n_aparelho = len(
+        [
+            l
+            for l in r8.splitlines()
+            if re.match(r"^\| \d+ \|", l) and "NÃO VERIFICADO (aparelho real)" in l
+        ]
+    )
+    if n_aparelho >= 3:
+        ok(f"(e) a R8 tem >=3 checks marcados como nao verificado (aparelho real) (obtidos: {n_aparelho})")
+    else:
+        bad(f"(e) a R8 exige >=3 checks 'nao verificado (aparelho real)'; obtidos {n_aparelho}")
+    # nenhum check de aparelho real pode estar rotulado FEITO
+    rotulados = []
+    for l in r8.splitlines():
+        if not re.match(r"^\| \d+ \|", l):
+            continue
+        alvo = sem_acento(l).lower()
+        if (
+            any(
+                k in alvo
+                for k in (
+                    "voz continua no android",
+                    "stt com fala humana",
+                    "pwa instalavel",
+                )
+            )
+            and "nao verificado (aparelho real)" not in alvo
+            and "**feito**" in alvo
+        ):
+            rotulados.append(l[:60])
+    if rotulados:
+        bad("(e) um check de aparelho real esta rotulado como FEITO: " + " | ".join(rotulados))
+    else:
+        ok("(e) nenhum check de aparelho real esta rotulado como FEITO")
+
     print()
     print("=" * 70)
     if falhas == 0:

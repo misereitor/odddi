@@ -241,7 +241,7 @@ atribuídos com `kind`/`item_id`/`opportunity_id`/`unit_id`/`step_id`/
 
 | Parâmetro | Valor | Onde | Base |
 | --- | --- | --- | --- |
-| `PLAN_MIN_SRS_ITEMS` | 3 | `app/plan.py` | research (direção): SRS embutido na sessão do dia — **piso-alvo** de palavras revisadas; cede por falta de orçamento ou de oferta. |
+| `PLAN_MIN_SRS_ITEMS` | 3 | `app/plan.py` | **heurística configurável** (a pesquisa sustenta a **direção** — SRS embutido na sessão do dia —, **não** este número): **piso-alvo** de palavras revisadas; cede por falta de orçamento ou de oferta. |
 | `PLAN_MIN_DAILY_MINUTES` | 9 | `app/plan.py` | heurística do produto: **o dia normal** (`repeat` 4 + `new` 5). O **mínimo efetivo é uma função** (`fixos + sondagem`), não esta constante — o código nunca escreve 9 nem 11 literais. |
 | `PLAN_SONDAGEM_MINUTES` | 2 | `app/plan.py` | heurística do produto: 1 item de sondagem da faixa seguinte ≈ 2 min (regra 14). |
 | `PLAN_MAX_ITEMS` | 8 | `app/plan.py` | heurística do produto: teto de **itens de topo** por dia (a tarefa `new` conta 1, mesmo com sub-itens; a lista achatada de sub-itens **não** é limitada por este teto). |
@@ -258,16 +258,16 @@ atribuídos com `kind`/`item_id`/`opportunity_id`/`unit_id`/`step_id`/
 | `SRS_SEED_WINDOW` | 8 | `app/db.py` / `app/curriculum.py` | heurística do produto: **tamanho do lote** de seeding (nunca as 336 de uma vez). |
 | `SRS_SEED_WINDOW_HOURS` | 24 | `app/db.py` | heurística do produto: **horas até o vencimento** da primeira exposição (o `review_due_at` da oportunidade de primeira exposição). Nome distinto do `SRS_SEED_WINDOW` acima, que é o tamanho do lote em itens. |
 | `SRS_LLM_NEW_VOCAB_CAP` | 3 | `app/tutor.py` | teto já no prompt — aplicado em Python. |
-| `LEVEL_MIN_SESSIONS` | 2 | `app/level.py` | research (direção): re-estimar a partir de performance observada. |
-| `LEVEL_MIN_ACCURACY_UP` | 0.80 | `app/level.py` | heurística do produto: a pesquisa mostra que acerto importa mais que volume; **não** calibra 0.80. |
+| `LEVEL_MIN_SESSIONS` | 2 | `app/level.py` | **heurística configurável** (a pesquisa sustenta a **direção** — re-estimar a partir de performance observada —, **não** este número): 2 sessões elegíveis encerradas. |
+| `LEVEL_MIN_ACCURACY_UP` | 0.80 | `app/level.py` | **heurística configurável** (a pesquisa mostra que acerto importa mais que volume, mas **não** calibra este número): 0.80. |
 | `LEVEL_MIN_ACCURACY_DOWN` | 0.40 | `app/level.py` | heurística do produto: rebaixar exige mais certeza que subir. |
 | `LEVEL_RETENTION_MIN` | 0.80 | `app/level.py` | heurística do produto: a retenção a 7 dias é requisito de faixa (regra 9). |
-| `UNIT_SPACING_HOURS` | 24 | `app/scoring.py` | heurística do produto (a pesquisa sustenta espaçamento, não este número). |
-| `UNIT_MIN_ATTEMPTS` | 2 | `app/scoring.py` | heurística do produto (idem). |
-| `PLATEAU_SESSIONS` | 3 | `app/level.py` | research (direção): plateau = sem ganho em N sessões; o valor é heurístico. |
-| `MAX_INTERRUPTIONS_PER_TURN` | 1 | `app/errors.py` | research (direção): o feedback mira **uma** família de erro por vez. |
-| `ERROR_FAMILY_PER_SESSION` | 1 | `app/errors.py` | research: o plano adota 1 (mais conservador que ≤2). |
-| `LADDER_RUNGS` | 4 | `app/errors.py` | research (direção): recast → esclarecimento → metalinguístico → explícito. |
+| `UNIT_SPACING_HOURS` | 24 | `app/scoring.py` | **heurística configurável** (a pesquisa sustenta o **espaçamento**, não este número): 24 h entre as duas práticas do mesmo passo. |
+| `UNIT_MIN_ATTEMPTS` | 2 | `app/scoring.py` | **heurística configurável** (idem: a pesquisa sustenta a direção, não este número): 2 tentativas. |
+| `PLATEAU_SESSIONS` | 3 | `app/level.py` | **heurística configurável** (a pesquisa sustenta a **direção** — plateau = sem ganho em N sessões —, **não** este número): 3 sessões. |
+| `MAX_INTERRUPTIONS_PER_TURN` | 1 | `app/errors.py` | **heurística configurável** (a pesquisa sustenta a **direção** — o feedback mira **uma** família de erro por vez —, **não** este número): 1. |
+| `ERROR_FAMILY_PER_SESSION` | 1 | `app/errors.py` | **heurística configurável** (a pesquisa sustenta a **direção** — ≤2 interrupções por turno —, **não** este número): o plano adota 1 (mais conservador). |
+| `LADDER_RUNGS` | 4 | `app/errors.py` | **heurística configurável** (a pesquisa sustenta a **direção** do ladder — recast → esclarecimento → metalinguístico → explícito —, **não** este número): 4 degraus. |
 | `GOAL_TASK_AFFINITY` | mapa goal→tipo de tarefa (**sem valor numérico**) | `app/plan.py` | mapa curado e testável: `goal` diferente escolhe tarefa diferente no mesmo nível e na mesma meta; `goal` nulo/vazio cai em `sem_afinidade` para que o `plan_id` não varie conforme o onboarding. |
 
 ---

@@ -198,30 +198,58 @@ foi validada em hardware nesta rodada.
 
 ### Pendências herdadas registradas nesta rodada
 
-- **Acentos nas mensagens de erro do backend** (pendência do todo 18 /
-  todo 13, herdada pelo todo 19). O estado **real** hoje é: as mensagens
-  abaixo **continuam sem acento** — corrigi-las está **fora** do
-  escopo do todo 19 (que é só documentação; `app/tutor.py` não é
-  arquivo autorizado), então ficam registradas aqui como pendência
-  rastreável:
-  - `app/tutor.py:1606` — `"unit_id nao existe no curriculum"`
-  - `app/tutor.py:1695` — `"Nao encontrado"`
-  - `app/tutor.py:2025` — `"lesson_unit_id nao existe no curriculum"`
-  - **Dono da correção**: o todo 17 (mesma frente de acentos no
-    `/progresso`/frontend) — não duplicar a alteração.
-- **D6** — a contagem de "palavras vencidas" da home (`vocab_due`, que
-  conta `vocab.due_at`) **diverge** da fila do plano
-  (`review_opportunities`, com chave palavra × unidade × vencimento).
-  As duas contagens divergem **por construção**. Documentado em
-  `docs/curriculum.md` § 6.
+- **Acentos nas mensagens de erro do backend — CORRIGIDO no follow-up
+  do todo 19.** As 3 mensagens de `app/tutor.py` que iam cruas ao aluno
+  (sem acento) foram corrigidas — **só o texto da mensagem** mudou
+  (nenhuma lógica, assinatura, rota, status code ou teste):
+  - `app/tutor.py:1606` — `"unit_id nao existe no curriculum"` →
+    `"unit_id não existe no currículo"`
+  - `app/tutor.py:1695` — `"Nao encontrado"` → `"Não encontrado"`
+  - `app/tutor.py:2025` — `"lesson_unit_id nao existe no curriculum"` →
+    `"lesson_unit_id não existe no currículo"`
+  - O commit é o **follow-up do todo 19** (branch `feature/w4-todo19`).
+    A pendência **não fica mais aberta** e **não depende** do todo 17 (que
+    é de UI e nunca tocou `app/tutor.py`).
+  - **Nota**: as mensagens equivalentes de `app/learning.py:241` e
+    `app/learning.py:1161` (`"Nao encontrado"`) continuam sem acento —
+    o root autorizou o executor do 19 a mexer **apenas** em
+    `app/tutor.py`; as de `app/learning.py` ficam como pendência para
+    quem for dono do backend (arquivo:linha registrados aqui).
+- **D6** — a contagem de "palavras vencidas" da home (`vocab_due`) usa a
+  tabela `vocab`, enquanto o plano usa `review_opportunities` — as duas
+  **divergem por construção**. Rastreável em:
+  - `app/db.py:2339` — `"vocab_due"`: conta `vocab` com `due_at <= now`
+    (o SM-2 legado reescreve `due_at` a cada revisão);
+  - `app/static/app.js:265` — a home consome esse campo;
+  - `app/plan.py:1361` — a fila do plano lê `review_opportunities`
+    (chave palavra × unidade × vencimento).
+  - Documentado em `docs/curriculum.md` § 6. **Nenhum** dos checks 1–9
+    afirma que as duas contagens coincidem.
 - **D7** — o título da home anuncia o `meta_dia_min` (o **alvo**), e
   não a meta **efetiva** do dia (`max(meta_dia_min, fixos + sondagem)`).
-  Documentado em `docs/curriculum.md` § 6.
+  Rastreável em:
+  - `app/plan.py:247-248` — o payload do plano devolve os **dois**
+    números (`meta_dia_min` = alvo, `meta_efetiva` = o que dimensiona os
+    itens);
+  - `app/plan.py:327` — `meta_efetiva = max(meta_dia_min,
+    fixos + sondagem_min)`;
+  - o título da home que escolhe o `meta_dia_min` está na branch
+    `feature/w3-todo13` (`app/static/app.js:3646`, `metaDoPlano`) e
+    **ainda não está mergeado** nesta branch — por isso a divergência é
+    **latente** aqui, não visível nesta árvore.
+  - Documentado em `docs/curriculum.md` § 6.
 - **D8** — `erro.dados` carrega o corpo inteiro do erro em todo erro
-  (verboso, mas é o que a UI tem para mostrar). Documentado em
+  (verboso, mas é o que a UI tem para mostrar). Rastreável em
+  `feature/w3-todo13` (`app/static/app.js:661` — `erro.dados = dados` —
+  e `app/static/app.js:3711-3712`, que lê `erro.dados.detail`):
+  **também ainda não mergeado** nesta branch. Documentado em
   `docs/curriculum.md` § 6.
 - **Débito O1** (todo 7) — `_gravar_assignment` faz `UPDATE` da
   sessão **aberta** com `plan_id` novo → `occurrence_id` novas →
-  evidência órfã (`app/learning.py:1428-1443`). **Não** é do escopo do
-  todo 19 e **não** está coberto por nenhuma das verificações acima:
-  os checks 1–9 **não** afirmam nada sobre esse caso.
+  evidência órfã. Rastreável em `app/learning.py:1381-1430`
+  (função `_gravar_assignment`) e, em especial, no `UPDATE` de
+  `app/learning.py:1415-1429`, que sobrescreve `assignment_json`,
+  `plan_id`, `unit_id` e `step_id` da sessão **já aberta** — as
+  `occurrence_id` antigas ficam órfãs. **Não** é do escopo do todo 19 e
+  **não** está coberto por nenhuma das verificações acima: os checks 1–9
+  **não** afirmam nada sobre esse caso.

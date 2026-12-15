@@ -56,31 +56,66 @@ else
 fi
 
 # --- (2b) NENHUMA ocorrencia de `compose up` sem remeter ao gate --------
-# Criterio: toda linha com "compose up" precisa conter uma remissao ao
-# gate (mesma linha ou a linha imediatamente seguinte).
+#
+# REGRA (D6 corrigido): o QA NAO pode aceitar um `compose up` CRU por
+# causa de uma linha vizinha ja anotada. Por isso:
+#
+#   (a) LINHA DE COMANDO (a linha, ignorando o `>` de blockquote e
+#       espacos, COMECA com `docker compose up`): a remessa ao gate
+#       tem de estar **NA PROPRIA LINHA**. Nao ha janela: um comando
+#       cru colado logo abaixo de uma linha anotada e REPROVADO.
+#   (b) LINHA DE PROSA (mencao inline do `up` dentro de uma frase):
+#       a remessa pode estar na propria linha ou no **paragrafo**
+#       (bloco delimitado por linha em branco) em que a linha esta.
+#
+# O paragrafo (b) e a unidade natural da prosa: um paragrafo que explica
+# o `up` e uma unidade coerente; uma linha de comando nao e.
 echo
 echo "--- (2b) cada ocorrencia de 'compose up' remete ao gate ---"
 n=0
+n_cmd=0
+n_prosa=0
+total_linhas="$(wc -l < "$F")"
 while IFS=: read -r ln texto; do
   [ -z "$ln" ] && continue
   n=$((n+1))
-  ctx="$texto"
-  prox="$(sed -n "$((ln+1))p" "$F")"
-  ant="$(sed -n "$((ln-1))p" "$F")"
-  ctx2="$ant
-$ctx
-$prox"
-  # Regra do aceite (2b): a LINHA que cita o `up` precisa dizer
-  # explicitamente que ele exige o gate (ou que E uma migracao).
-  if printf '%s' "$ctx" | grep -qiE 'gate|migra'; then
-    ok "2b: linha $ln (a propria linha) remete ao gate"
-  elif printf '%s' "$ctx2" | grep -qiE 'gate|migra'; then
-    ok "2b: linha $ln remete ao gate (no contexto imediato)"
+  # (a) ou (b)?
+  corpo="$(printf '%s' "$texto" | sed -e 's/^[ >]*//' -e 's/^> //')"
+  if printf '%s' "$corpo" | grep -qE '^docker[[:space:]]+compose[[:space:]]+up'; then
+    n_cmd=$((n_cmd+1))
+    # a propria linha, e SO ela, tem de dizer que o `up` exige o gate
+    if printf '%s' "$texto" | grep -qiE 'gate|migra'; then
+      ok "2b: linha $ln (COMANDO) traz a remessa ao gate na propria linha"
+    else
+      bad "2b: linha $ln (COMANDO) NAO traz a remessa ao gate na propria linha: $texto"
+    fi
   else
-    bad "2b: linha $ln NAO remete ao gate: $texto"
+    n_prosa=$((n_prosa+1))
+    # o paragrafo: da linha anterior em branco ate a proxima em branco
+    ini="$ln"
+    while [ "$ini" -gt 1 ]; do
+      prev="$(sed -n "$((ini-1))p" "$F")"
+      [ -z "$(printf '%s' "$prev" | tr -d '[:space:]')" ] && break
+      ini=$((ini-1))
+    done
+    fim="$ln"
+    while [ "$fim" -lt "$total_linhas" ]; do
+      prox="$(sed -n "$((fim+1))p" "$F")"
+      [ -z "$(printf '%s' "$prox" | tr -d '[:space:]')" ] && break
+      fim=$((fim+1))
+    done
+    paragrafo="$(sed -n "${ini},${fim}p" "$F")"
+    if printf '%s' "$texto" | grep -qiE 'gate|migra'; then
+      ok "2b: linha $ln (PROSA) traz a remessa ao gate na propria linha"
+    elif printf '%s' "$paragrafo" | grep -qiE 'gate|migra'; then
+      ok "2b: linha $ln (PROSA) traz a remessa ao gate no paragrafo (${ini}-${fim})"
+    else
+      bad "2b: linha $ln (PROSA) NAO traz a remessa ao gate nem no paragrafo (${ini}-${fim}): $texto"
+    fi
   fi
 done <<< "$(grep -nE 'compose up' "$F")"
-printf '(2b: %s ocorrencias de "compose up" verificadas)\n' "$n"
+printf '(2b: %s ocorrencias de "compose up" verificadas — %s de comando, %s de prosa)\n' \
+  "$n" "$n_cmd" "$n_prosa"
 
 # --- (2b) TODO audit_prod.sh com --read-only (so a linha do historico) --
 echo

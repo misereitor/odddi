@@ -161,20 +161,29 @@ Os modelos do llm vem do diretorio do Ollama do host, montado **read-only**
 no container (`/usr/share/ollama/.ollama/models:ro` no `compose.yaml`): o
 container nao baixa modelo sozinho. Fluxo:
 
+> **Trocar o modelo e subir CODIGO NOVO — o gate da secao 8 e
+> OBRIGATORIO (nao e condicional).** O `--force-recreate` recria o
+> container da app, e o startup executa `db.init_db()`: se o codigo novo
+> subir sobre um banco antigo (v9), isso **e uma migracao**. Faca o gate
+> **antes** do `up`. O **gate precisa preceder QUALQUER restart
+> planejado** (secao 8.2).
+
 ```bash
 scripts/check-budget.sh     # FAIL (exit!=0) se livres <25GiB ou imagens +15GiB
 ollama pull <modelo:novo>   # NO HOST (servico existente), apos o gate acima
 # no .env: TUTOR_MODEL=<modelo:novo>  (padrao atual: gemma4:12b, ver docs/model-decision.md)
-docker compose up -d --force-recreate app   # o `up` do projeto padrao E uma migracao: se for a PRIMEIRA subida depois da migracao v10, faca o gate da secao 8 ANTES
+# gate de deploy da secao 8 ANTES: disco -> quiesce -> snapshot -> --verify-gate --allow-migration
+docker compose up -d --force-recreate app   # o `up` do projeto padrao E uma migracao: o gate da secao 8 e OBRIGATORIO antes deste comando
 curl -s http://127.0.0.1:3100/health    # llm: reachable
 ```
 
 Atualizar a **imagem** do llm = trocar o digest pinado em `compose.yaml`
 (sempre a 0.33.2 — versoes novas quebram no bind `:ro`, ver comentario no
 compose), rodar `scripts/check-budget.sh` antes/depois e
-`docker compose up -d llm` (o `up` do projeto padrao E uma migracao: se
-for a PRIMEIRA subida depois da migracao v10, faca o gate da secao 8
-ANTES).
+`docker compose up -d llm` (o `up` do projeto padrao E uma migracao: o
+gate da secao 8 e OBRIGATORIO antes deste comando — o `up` do servico
+`llm` nao sobe a app, mas o `restart: unless-stopped` do host pode
+subir a app depois, e esse startup executa `db.init_db()`).
 
 ## 5. Parar tudo sem tocar producao
 
@@ -209,10 +218,16 @@ observavel no host e marca como `SKIPPED (stack parada)` o que exige a
 app no ar. Exit 0 nos dois estados.
 
 **O MODO PADRAO NAO E READ-ONLY.** Ele faz as mesmas checagens estaticas
-e depois pode executar um `up` do projeto — e o `up` do projeto padrao
-executa `db.init_db()` no startup, ou seja, **e uma migracao**. Por
-isso o modo padrao **nao e um caminho de auditoria**: use sempre
-`./scripts/audit_prod.sh --read-only`.
+e so pode executar um `up` do projeto **se a migracao JA TIVER
+ACONTECIDO** — o script le o `user_version` do banco resolvido pelo
+mesmo mecanismo do `--verify-gate` (o gate da secao 8) e, em **v9**
+(versao anterior a v10), **RECUSA**: nao sobe, nao migra, e imprime o
+**unico caminho do runbook** (a secao 8). Se o `user_version` **ja** for
+o da versao corrente (ou seja, a migracao ja aconteceu), ele executa o
+`up` — e o `up` do projeto padrao executa `db.init_db()` no startup, ou
+seja, **e uma migracao** (porem uma migracao ja aplicada, que a v10 faz
+de forma idempotente). Por isso o modo padrao **nao e um caminho de
+auditoria**: use sempre `./scripts/audit_prod.sh --read-only`.
 
 > **Historico (nao e o comportamento vigente):** no estado anterior do repo o modo padrão (NÃO usar) fazia `compose up -d` sem `-p`; depois do gate do item (e2) do todo 12, em v9 o modo padrão RECUSA o `up` e aponta o único caminho do runbook. Ou seja: hoje o modo padrao **recusa** subir o projeto padrao — a frase acima descreve o que o script fazia **antes** do gate, e nao o que ele faz hoje.
 
