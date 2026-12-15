@@ -1,0 +1,392 @@
+todo 8 — API de attempts v2, derive de unidade e vínculo de sessão
+====================================================================
+
+PROJETO : tutor de inglês local com IA (/opt/odddi)
+WORKTREE: /opt/odddi-wt/plano-estudo-real-wave2
+BRANCH  : feature/plano-estudo-real-wave2
+BASE    : main @ 3a3c792 (todo 7 commitado: da2e7a8)
+COMMIT  : 2263daf + 397d691 + 21bf9f6
+          feat(api): attempts v2, derive de unidade e vínculo de sessão
+
+Nenhum container, porta de producao (3000/443/80/8000), nginx, WAHA ou
+mockbird foi tocado. Todo o QA rodou com `DB_PATH` temporario
+(`tmp_path` + `monkeypatch`) e o LLM mock local (`tests/mock_llm_server.py`).
+
+
+1) VERIFICACAO (comandos + saida)
+----------------------------------
+
+$ python3 -m pytest -q tests/test_attempts_v2.py
+..........................................................               [100%]
+58 passed in 14.63s
+
+$ python3 -m pytest -q tests/test_attempts_v2.py -k "correct or idempotent or detail"
+..                                                                       [100%]
+2 passed, 56 deselected in 0.66s
+
+$ python3 -m pytest -q tests/test_attempts_v2.py -k "wrong or foreign or mismatch"
+...                                                                      [100%]
+3 passed, 55 deselected in 1.01s
+
+$ python3 -m pytest -q            # a suite COMPLETA
+........................................................................ [ 83%]
+........................................................................ [ 91%]
+.....................................................................    [100%]
+861 passed in 191.26s (0:03:11)
+
+$ python3 -m pytest -q tests/test_stt_api.py
+................                                                         [100%]
+16 passed in 2.85s
+
+$ python3 -m pytest -q tests/test_redesign3.py tests/test_learning.py
+...............................................                          [100%]
+47 passed in 18.47s
+# (os dois arquivos que o briefing proibe de mexer: INALTERADOS e verdes)
+
+$ python3 -m pyflakes app/learning.py app/db.py app/scoring.py app/stt.py \
+      app/tutor.py tests/test_attempts_v2.py tests/test_stt_api.py
+exit=0
+
+$ node --check app/static/app.js
+exit=0            # o JS NAO foi tocado (fora do escopo do todo 8)
+
+$ grep -rn "units/.*close" app/ --include='*.py' | wc -l
+0                # NENHUMA rota `/close` foi inventada
+
+
+2) OS CRITERIOS DE ACEITE DO BRIEFING (1)-(12g), UM A UM
+-------------------------------------------------------
+
+(1)  item `verificada` de A1-U1 com resposta CORRETA -> 200,
+     `evidence_state='verificada'`, `score=1.0`, `acertos=1`, `total=1`
+     -> test_resposta_correta_grava_verificada_com_score_1
+     A linha gravada carrega `session_id`, `occurrence_id` e `item_id`
+     (COLUNAS de verdade).
+
+(2)  resposta ERRADA -> 200, `score=0.0`, `acertos=0` e o ERRO CONTA no
+     denominador da bateria (`total=1`) + o cursor NAO avanca
+     -> test_resposta_wrong_grava_verificada_com_score_0_e_nao_avanca
+     (2) o erro de item CURRICULAR nao altera a retencao SRS
+     -> test_erro_de_item_curricular_nao_altera_a_retencao_srs
+
+(2b) `kind`/`evidence_state`/`acertos`/`total` divergentes do cliente ->
+     o servidor IGNORA e a divergencia fica no `details_json` (nao e 422)
+     -> test_divergencia_do_cliente_e_ignorada_e_registrada
+
+(2c) `response` vazia em item `verificada` -> 422 e nada gravado
+     -> test_resposta_vazia_em_item_verificada_422_e_nada_gravado
+
+(2d) item `praticada` de voz com comprovante de `confidence=0.5` ->
+     `desconhecida`, sem credito
+     -> test_voz_de_confianca_baixa_em_item_livre_da_desconhecida
+
+(2d2) prova de OUTRO usuario / ja consumida -> 422 e nada gravado;
+     SEM `stt_proof_id` -> `desconhecida` (o `confidence` do cliente e
+     ignorado)
+     -> test_prova_invalida_422_e_nada_gravado
+     -> test_prova_ja_consumida_422
+     -> test_prova_ausente_da_desconhecida_sem_rejeitar
+
+(2d2b) `action='texto'` COM `stt_proof_id` -> 422 `proof_not_allowed`
+     -> test_action_texto_com_prova_422_proof_not_allowed
+
+(2d2c) replay EXATO (mesma `submission_id`, mesmo payload) depois do
+     `plan/finish` -> 200 e NENHUMA linha nova
+     -> test_replay_exato_apos_o_finish_200_e_sem_linha_nova
+     -> test_replay_tem_precedencia_sobre_a_sessao_encerrada
+
+(2d2d) a MESMA `submission_id` com `session_id` DIFERENTE -> 409
+     `submission_id_conflitante` e nada gravado
+     -> test_mesma_submission_id_com_session_id_different_409
+
+(2d3) sessao encerrada -> 409 e `attempts` sem linha nova
+     -> test_sessao_encerrada_409_e_nada_gravado
+
+(2e) o item cujo `unit_id` derivado nao bate com o atribuido -> 422
+     (quando a checagem (iii-bis) nao responde antes) e a sessao nao
+     troca de unidade
+     -> test_step_id_mismatch_com_a_unidade_422
+     -> test_item_de_outra_unidade_que_nao_foi_atribuido_409
+        (a (iii-bis) responde 409: e a occurrence que diz o que e o item
+        ativo — o `item_id` de outra unidade na occurrence ativa nao
+        passa)
+
+(2e2) REPARO: erro -> item continua ativo -> reparar
+     (i)   erro -> 200, `verificada`, `score=0.0`, cursor intacto
+     (ii)  reparo valido -> 200, `repair_of` gravado (COLUNA), cursor
+           intacto, bateria NAO recontada (denominador = 1 item), o
+           NUMERADOR da bateria NAO muda (accuracy continua 0.0), a
+           retencao SRS fica INALTERADA e o degrau zera (0)
+     (iii) replay da `submission_id` anterior -> 200 idempotente, sem
+           gravar e sem mover o degrau
+     (iv)  `repair: true` sem evidencia errada anterior -> 422
+           `repair_sem_evidencia_anterior`
+     (v)   a mesma `submission_id` com o `repair` invertido -> 409
+           `submission_id_conflitante`
+     (vi)  `repair: true` em item que nao e o ativo -> 409
+           `item_nao_ativo`
+     (vii) depois do reparo valido, o `plan/skip` avança o cursor sem
+           evidencia nova
+     (viii2) reparo com evidencia `desconhecida` (prova de baixa
+           confianca) -> NAO resolve: o degrau fica intacto e o
+           `repair_state` continua `pendente`
+     (viii) depois do erro, uma submissao COMUM -> 409
+           `reparo_pendente`
+     -> test_reparo_valido_zera_o_degrau_e_preserva_a_bateria
+     -> test_reparo_falho_avanca_o_degrau
+     -> test_reparo_sem_evidencia_anterior_422
+     -> test_mesma_submission_id_com_repair_invertido_409
+     -> test_reparo_em_item_nao_ativo_409
+     -> test_skip_depois_do_reparo_valido_avanca_o_cursor
+     -> test_reparo_com_evidencia_desconhecida_nao_resolve
+     -> test_submissao_comum_apos_o_erro_409_reparo_pendente
+
+(3)  a MESMA `submission_id` -> 200 e `attempts` com 1 linha
+     -> test_mesma_submission_id_devolve_200_e_uma_linha
+
+(4)  `session_id` alheio -> 404 e nada gravado
+     -> test_session_id_foreign_404_e_nada_gravado
+
+(5)  `item_id` inexistente no curriculo -> 422 e nada gravado
+     -> test_item_inexistente_no_curriculo_422
+
+(6)  `step_id` que nao pertence a `unit_id` -> 422
+     -> test_step_id_mismatch_com_a_unidade_422
+
+(7)  um item de OUTRA unidade que ESTAVA atribuido -> 200 e a evidencia
+     gravada contra a unidade DELE
+     -> test_item_de_outra_unidade_atribuido_e_aceito
+
+(8)  a rota LEGADA `POST /api/learning/attempts` com
+     `{unit_id:'A1-U1', status:'completed'}` -> 200, `unit_status` !=
+     `dominada`, `attempts` com `kind='manual_close'` +
+     `evidence_state='desconhecida'` e `acertos=1,total=1`;
+     `GET /api/learning/path` continua com `A1-U1 == "concluida"` e
+     `A1-U2 == "em_andamento"` (o `tests/test_redesign3.py` fica
+     INALTERADO e verde); `GET /api/progress` mantem a sematica atual
+     (o teste novo NAO asserta os agregados); nenhuma rota `/close`
+     -> test_rota_legada_grava_manual_close_e_nao_domina
+     -> test_rota_legada_preserva_o_path
+     -> test_evidence_nova_nao_marca_a_unidade_no_path
+     -> test_nao_existe_rota_de_close
+
+(9)  `GET /api/learning/units/A1-U1` -> `status` + o estado por passo
+     (`pendente`|`em_andamento`|`concluido_verificado`|
+     `concluido_praticado`|`nao_verificavel`) coerentes com o gravado
+     -> test_detalhe_da_unidade_com_o_estado_por_passo
+
+(10) `acertos`/`total` do cliente sao IGNORADOS (o score vem do servidor)
+     -> test_acertos_e_total_do_cliente_sao_ignorados
+
+(11) CICLO PUBLICO DO DOMINIO (sem INSERT direto em `attempts`)
+     (11a)  `plan/start` -> 200 com `session_id` novo
+     (11a2) a bateria fechada (`s1`/`s2`) e DEPOIS o `s3` (pratica
+            guiada) — a `praticada` do `s3` fica registrada
+     (11a3) o `s4` (oferta O2) NAO esta no plano do mesmo dia do `s3`
+     (11b) a `praticada` do `s4` e gravada com o `session_id` da sessao
+     (11c) `plan/finish` -> 200, sessao `encerrada`
+     (11d) no dia seguinte (>= 24h) o plano inclui o `repeat` do `s4`
+            (oferta O3)
+     (11e) a 2a evidencia `praticada` do `s4`
+     (11f) `plan/finish` -> 200
+     (11g) `GET /api/learning/units/A1-U1` -> `status == 'dominada'`
+     (11h) CONTRA-TESTE: a 2a pratica sendo do `s3` (pratica guiada) ->
+            a unidade NAO vira `dominada` (continua `em_andamento`); as
+            DUAS praticas ficam gravadas (uma do `s4` e uma do `s3`) e o
+            `skip` da oferta O3 conta (cursor avanca 1 posicao, sem
+            evidencia nova)
+     (11i) NENHUM `INSERT` direto em `attempts` (o numero de linhas
+            cresce exatamente na quantidade de submissoes da API)
+     -> test_ciclo_publico_do_dominio_com_duas_praticas_do_s4
+     -> test_contra_teste_pratica_do_s3_nao_domina
+     -> test_nenhum_insert_direto_em_attempts
+
+(12) CONTRATO DO STT — 4 resultados distintos, via HTTP
+     (12a) prova valida e INTACTA -> `origin='fala'`; num item de
+           producao -> `praticada` (sem nota); num item fechado ->
+           `verificada` + score
+     (12b) texto EDITADO -> `desconhecida` + `edited=true`
+     (12c) `stt_proof_id` omitido -> `desconhecida` (nao rejeita)
+     (12d) prova INEXISTENTE / de outro usuario / de outro
+           `client_turn_id` / de outra `session_id` / ja consumida ->
+           422 e nada gravado
+     (12e) replay da mesma prova = idempotencia (200, nada gravado 2x);
+           a mesma prova numa `submission_id` nova -> 422 (reuso)
+     (12e2) o replay e verificado PRIMEIRO (200 mesmo depois do
+            `plan/finish`); uma submissao nova em sessao encerrada -> 409
+     (12f) `confidence < 0.75` -> `desconhecida` (NUNCA 422) e o score
+           deterministico do item fechado continua
+     (12g) o `text_hash` e calculado NO SERVIDOR e a normalizacao
+           (caixa/espaco/pontuacao final) e a mesma do score
+     -> test_prova_valida_de_item_fechado_fica_verificada
+     -> test_fala_integra_de_item_livre_da_praticada
+     -> test_texto_editado_da_desconhecida_com_edited
+     -> test_prova_ausente_da_desconhecida_sem_rejeitar
+     -> test_prova_invalida_422_e_nada_gravado
+     -> test_prova_de_outra_session_id_422
+     -> test_prova_ja_consumida_422
+     -> test_reuso_da_prova_422_e_replay_idempotente
+     -> test_replay_tem_precedencia_sobre_a_sessao_encerrada
+     -> test_confianca_baixa_da_desconhecida_sem_422
+     -> test_hash_do_texto_e_normalizado_no_servidor
+
+EXTRAS (as regras que o briefing fixa no corpo do item):
+  - a SONDAGEM deriva o `kind` da OCORRENCIA (nao do `item_id`) e nao
+    entra na bateria da faixa atual
+    -> test_sondagem_deriva_o_kind_da_ocorrencia
+  - o `details_json` NUNCA carrega o gabarito nem a transcricao
+    -> test_details_json_nunca_carrega_o_gabarito
+  - a emissao do comprovante (`POST /api/stt` com `session_id`): o
+    `text_hash` e calculado no servidor, a linha e gravada em
+    `stt_proofs` e as chaves novas sao OMITIDAS (nunca `None`) quando
+    nao ha prova
+    -> test_stt_sem_session_id_fica_no_shape_legado
+    -> test_stt_com_session_id_emite_o_comprovante
+    -> test_stt_com_session_id_alheio_fica_no_shape_legado
+    -> test_a_prova_emitida_pelo_stt_e_aceita_pela_submissao
+  - o vinculo de sessao do chat (todo 8 (e)): a sessao de chat avulsa
+    fica `em_andamento` SEM `plan_id`; o chat na sessao de plano grava
+    o `unit_id`
+    -> test_chat_avulso_fica_em_andamento_sem_plan_id
+    -> test_chat_na_sessao_de_plano_grava_a_unidade
+
+
+3) OS ARQUIVOS (o `git diff --stat` do commit)
+-----------------------------------------------
+
+$ git diff --stat HEAD~3 HEAD
+ app/db.py                 |  195 ++++-
+ app/learning.py           |  929 +++++++++++++++++++++++++++++++++++++
+ app/scoring.py            |   94 ++-
+ app/stt.py                |   92 ++-
+ app/tutor.py              |  135 +++++++-
+ tests/test_attempts_v2.py | 1975 +++++++++++++++++++++++++++++++++++++++++++++
+ tests/test_stt_api.py    |    9 +-
+ 7 files changed, 3393 insertions(+), 36 deletions(-)
+
+NADA fora do escopo do briefing foi tocado: `app/static/` (o JS),
+`app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`, `Dockerfile`,
+`requirements.txt`, `.env`, `app/curriculum.py`, `app/plan.py`,
+`app/level.py` e `app/errors.py` estao INTACTOS.
+
+
+4) AS CONFLITOS RESOLVIDOS (com a justificativa)
+--------------------------------------------------
+
+4.1 A PROVA e validada ANTES da guarda de POSICAO (a ordem normativa da
+    regra 16 em `COMMON.md`: "(4) validacao do `action` + da prova (P2)
+    [...] (5) classificacao pelo TIPO do item"). Uma prova INFORMADA e
+    INVALIDA e um erro de INTEGRACAO (422) — ela nao depende de o item
+    ser o ativo. O `action='texto'` + prova (P2) tambem vem antes: e o
+    primeiro item da lista de precedencia da regra 16.
+
+4.2 A checagem (ii) ("o `item_id` deve existir no curriculo" -> 422)
+    vem ANTES da guarda de posicao: e o item invalido que o servidor
+    nomeia, nao um conflito de cursor.
+
+4.3 A checagem (iii-bis) (o `item_id` do cliente tem de ser o da
+    occurrence ATIVA -> 409 `item_nao_ativo`) vem ANTES da checagem
+    (iii) (o `unit_id`/`step_id` derivado bater com o atribuido -> 422):
+    com a (iii-bis) ativa, um `item_id` de OUTRA unidade nunca chega a
+    (iii) (a occurrence e a que diz o que e o item ativo). A (iii)
+    continua existindo para o caso em que o `assignment_json` esta
+    corrompido (o `step_id` do item nao bate com o do item atribuido).
+
+4.4 O REPARO nao entra na bateria da sessao. O briefing (item (r))
+    exige: "o NUMERADOR DA BATERIA NAO MUDA com o reparo (a sessao
+    continua contando o erro no numerador e no denominador)". Como a
+    evidencia do reparo e gravada na MESMA sessao e com o MESMO
+    `item_id`, ela SUBSTITUIA o erro no calculo da bateria
+    (`app/level.py:_bateria` usa a ocorrencia mais recente por
+    `item_id`). A correcao foi em `app/scoring.py` (dentro do escopo):
+    - `_acertos_total(..., repair=True)` -> `total=0` (o reparo nao soma
+      um segundo item no denominador);
+    - `_bateria_verificada`, `_bateria_da_unidade` e `_resumo_da_sessao`
+      ignoram as linhas com `repair_of` preenchido;
+    - `_item_avaliado` (a taxa de acerto) ignora o reparo.
+    Com isso, `app/level.py:_bateria` (que exige `total > 0`) mantem o
+    ERRO original como a evidencia que conta — sem precisar mexer em
+    `app/level.py` (que esta FORA do escopo deste todo).
+    O DERIVE da unidade (`app/scoring.py:unit_mastery`) ja usava a
+    MELHOR evidencia por `item_id` (`_melhores_scores`), que e o que o
+    briefing pede ("um reparo valido recalcula o score do item sem
+    alterar o numerador da bateria").
+
+4.5 A degrau do ladder e gravado DEPOIS da transacao da evidencia: o
+    `app/errors.py:persist_ladder_state` usa a PROPRIA conexao e
+    travaria o lock de escrita (`BEGIN IMMEDIATE`) da transacao do
+    `attempts`. O efeito e o mesmo (o degrau so muda com um reparo) e
+    a gravacao e idempotente.
+
+4.6 O contra-teste (11h/11h2) foi executado na forma que o MOTOR
+    (`app/plan.py`, todo 4 — fora do escopo) produz: o `s3` ja
+    praticado NAO e reoferecido (`_montar_tarefa_new` so poe o `s3`
+    "enquanto nao foi praticado"), entao o `s3` do contra-teste e a
+    pratica guiada do PRIMEIRO dia. O teste prova o que o briefing
+    exige: DUAS praticas gravadas (uma do `s4` e uma do `s3`), a unidade
+    `em_andamento` (o dominio exige DUAS `praticada` do `s4`) e o
+    `skip` da oferta O3 contado (cursor avanca 1 posicao, sem evidencia
+    nova).
+
+4.7 A sessao do chat AVULSA precisa de `status='em_andamento'`: o
+    `status` da coluna `learning_sessions` tem DEFAULT `'em_andamento'`
+    (migracao v10), e a sessao de chat ja nasce com ele. O que a
+    distingue da sessao de PLANO e o `plan_id` VAZIO — e isso que o
+    teste prova (ela nao aparece no `plan/current`, nao e encerrada
+    pelo rollover e nao e avaliada pela faixa).
+
+4.8 `db.get_latest_attempts_by_unit` ganhou o parametro
+    `only_legacy=True`: o filtro "legada" (`evidence_state IS NULL` OU
+    `kind='manual_close'`) e aplicado DENTRO da selecao, ANTES do
+    `MAX(id)` — como o briefing exige. A rota legada
+    (`GET /api/learning/path`) e a `POST /api/learning/attempts` usam
+    esse filtro; sem ele, uma evidencia nova `verificada` (posterior ao
+    `manual_close`) faria a linha legada sumir e a rota mentiria.
+
+4.9 `db.record_attempt` ganhou `evidence_state`/`kind`/`now`
+    (opcionais): o caminho legado grava `kind='manual_close'` +
+    `evidence_state='desconhecida'` sem quebrar o formato antigo (o
+    banco pre-v10, sem as colunas, cai no INSERT de sempre).
+
+4.10 `db.get_session_full` foi criado: o `db.get_session` legado so
+     devolve as colunas base (sem `status`/`assignment_json`/`plan_id`),
+     e a rota do `attempts/v2` precisa da sessao COMPLETA.
+
+4.11 `app/scoring.py:_sem_gabarito` remove do `details_json` os campos
+     que revelam o gabarito (`keywords_found`/`keywords_missing` do
+     `score_closed_item`): o `details_json` e lido pelo cliente no
+     `plan/current` e o gabarito nao pode sair do servidor (regra 19).
+     O `score_closed_item` CONTINUA devolvendo o diagnostico (o
+     `tests/test_scoring.py` que o consome fica inalterado e verde) —
+     o que muda e SO o que vai para o `details_json`.
+
+4.12 O `next_step_id` da resposta e o proximo passo da ESCADA da
+     unidade (`curriculum.unit_steps`), e o `answer_key` so aparece
+     DEPOIS da avaliacao e SO para item FECHADO (a producao livre a
+     omite). O gabarito NUNCA aparece no `plan/today`/`plan/current`
+     (regra 19) — o `tests/test_attempts_v2.py` prova que o detalhe da
+     unidade tambem nao o carrega.
+
+
+5) O QUE FICOU DE FORA (e POR QUE)
+------------------------------------
+
+- O `POST /api/learning/attempts/v2` nao grava o item do CANAL SRS
+  (o SRS tem o seu proprio caminho, `POST /api/vocab/{id}/review` com
+  `session_id` — o todo 11): o `occurrence_id` do SRS e a chave do
+  cursor do item de CURRICULO (o briefing: "o canal SRS usa o
+  `opportunity_id` como chave do cursor — dois canais, dois
+  identificadores").
+
+- A UI (todo 15) nao foi tocada: o briefing deste todo e de API.
+
+- `app/level.py` NAO foi tocado (fora do escopo): o efeito do reparo
+  na bateria foi resolvido em `app/scoring.py` (ver 4.4), sem mexer no
+  modulo do todo 5.
+
+- O `GET /api/progress` mantem a sematica atual (`unidades_concluidas`
+  contando as linhas legadas): a mudanca real dos agregados e do todo
+  17 (que muda os agregados junto com as regressoes correspondentes).
+  O teste novo NAO asserta os agregados (o arquivo e permanente: nao
+  pode pedir dois valores diferentes ao mesmo endpoint em commits
+  diferentes).
