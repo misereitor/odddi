@@ -3,18 +3,23 @@ MANUAL-QA — todo 19: Docs: currículo, runbook e verificação
 worktree: /opt/odddi-wt/w4-todo19
 branch:   feature/w4-todo19
 base:     main @ c147693 (wave 2 mergeada)
-data:     2026-12-15T16:39:22Z
+data:     2026-12-15T16:43:55Z
 ==============================================================================
 
 ## 0. Escopo e proibicoes
 
 Arquivos tocados por este todo (git diff --stat vs c147693):
- .../plano-estudo-real/qa_task19_runbook.sh         | 143 ++++++++++
+ .../evidence/plano-estudo-real/qa_task19_checks.py | 345 +++++++++++++++++++++
+ .../plano-estudo-real/qa_task19_evidence.sh        | 225 ++++++++++++++
+ .omo/evidence/plano-estudo-real/qa_task19_falha.py | 148 +++++++++
+ .../plano-estudo-real/qa_task19_runbook.sh         | 143 +++++++++
+ .../task-19-plano-estudo-real.txt                  |  11 +
+ .omo/notepads/task19.md                            | 206 ++++++++++++
  app/static/privacidade.html                        |  10 +
- docs/curriculum.md                                 | 310 +++++++++++++++++++++
- docs/runbook.md                                    | 234 ++++++++++++++--
+ docs/curriculum.md                                 | 310 ++++++++++++++++++
+ docs/runbook.md                                    | 234 ++++++++++++--
  docs/verificacao-v2.md                             |  70 +++++
- 5 files changed, 745 insertions(+), 22 deletions(-)
+ 10 files changed, 1680 insertions(+), 22 deletions(-)
 
 NENHUMA dependencia nova (aceite 3):
   $ grep -c playwright requirements.txt  -> 0
@@ -296,7 +301,7 @@ A pagina continua sendo HTML valido e os testes de frontend passam:
   HTML parse OK
 $ python3 -m pytest tests/test_frontend.py tests/test_learning.py -q
 ..............................................                           [100%]
-46 passed in 12.72s
+46 passed in 12.18s
 
 ==============================================================================
 5. ACEITE (5) — nenhuma porta nova
@@ -345,7 +350,7 @@ $ bash scripts/audit_prod.sh --read-only --out /tmp/opencode/task19-audit.json
 [audit_prod] projeto resolvido: ingles-ia-local (volume=ingles-ia-local_dados_db) DB_PATH=/data/db/app.db
 [audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
 [audit_prod] relatorio -> /tmp/opencode/task19-audit.json
-[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=42.44 (>= 25) verdict_pass=True
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=42.72 (>= 25) verdict_pass=True
 [audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
 exit=0
 
@@ -399,34 +404,34 @@ $ python3 -m pytest tests/ -q
 ........................................................................ [ 91%]
 ........................................................................ [ 99%]
 ......                                                                   [100%]
-870 passed in 202.32s (0:03:22)
+870 passed in 224.58s (0:03:44)
 
 Nota: tests/test_stt.py::test_no_temp_leftovers e um FLAKE conhecido
 (compara o glob('/tmp/stt-*') de ANTES e DEPOIS num /tmp compartilhado —
 ja registrado em .omo/issues.md, todo 8). Isolado, passa:
 .                                                                        [100%]
-1 passed in 0.60s
+1 passed in 0.51s
 
 ==============================================================================
 10. git diff --stat FINAL
 ==============================================================================
 
 $ git diff --stat c147693
- .../plano-estudo-real/qa_task19_runbook.sh         | 143 ++++++++++
+ .../evidence/plano-estudo-real/qa_task19_checks.py | 345 +++++++++++++++++
+ .../plano-estudo-real/qa_task19_evidence.sh        | 225 +++++++++++
+ .omo/evidence/plano-estudo-real/qa_task19_falha.py | 148 ++++++++
+ .../plano-estudo-real/qa_task19_runbook.sh         | 143 +++++++
+ .../task-19-plano-estudo-real.txt                  | 419 +++++++++++++++++++++
+ .omo/notepads/task19.md                            | 206 ++++++++++
  app/static/privacidade.html                        |  10 +
- docs/curriculum.md                                 | 310 +++++++++++++++++++++
- docs/runbook.md                                    | 234 ++++++++++++++--
- docs/verificacao-v2.md                             |  70 +++++
- 5 files changed, 745 insertions(+), 22 deletions(-)
+ docs/curriculum.md                                 | 310 +++++++++++++++
+ docs/runbook.md                                    | 234 ++++++++++--
+ docs/verificacao-v2.md                             |  70 ++++
+ 10 files changed, 2088 insertions(+), 22 deletions(-)
 
 $ git status --short
- M app/static/privacidade.html
- M docs/verificacao-v2.md
+ M .omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt
 ?? .omo/briefs/
-?? .omo/evidence/plano-estudo-real/qa_task19_checks.py
-?? .omo/evidence/plano-estudo-real/qa_task19_evidence.sh
-?? .omo/evidence/plano-estudo-real/qa_task19_falha.py
-?? .omo/evidence/plano-estudo-real/task-19-plano-estudo-real.txt
 ?? app/__pycache__/
 ?? scripts/__pycache__/
 ?? tests/__pycache__/
