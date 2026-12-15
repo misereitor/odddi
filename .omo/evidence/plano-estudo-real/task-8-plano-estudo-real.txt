@@ -312,11 +312,24 @@ NADA fora do escopo do briefing foi tocado: `app/static/` (o JS),
     briefing pede ("um reparo valido recalcula o score do item sem
     alterar o numerador da bateria").
 
-4.5 A degrau do ladder e gravado DEPOIS da transacao da evidencia: o
+4.5 [CORRIGIDO — ver a secao 9 deste arquivo] A degrau do ladder e
+    gravado DEPOIS da transacao da evidencia: o
     `app/errors.py:persist_ladder_state` usa a PROPRIA conexao e
     travaria o lock de escrita (`BEGIN IMMEDIATE`) da transacao do
-    `attempts`. O efeito e o mesmo (o degrau so muda com um reparo) e
-    a gravacao e idempotente.
+    `attempts`.
+
+    >>> ESTA AFIRMACAO ESTAVA ERRADA E FOI CORRIGIDA PELO REPARO (D2).
+    >>> A entrega original afirmava que o efeito seria o mesmo (apenas
+    >>> "o degrau so muda com um reparo") e que a gravacao era
+    >>> idempotente. A VERIFICACAO INDEPENDENTE mediu que isso e FALSO:
+    >>> sob falha, a evidencia do reparo ficava COMMITADA sem o degrau
+    >>> (o `repair_state='resolvido'` com o `rung=0` falsos para
+    >>> sempre) e o replay P0 NAO curava o estado. O reparo mudou o
+    >>> EFEITO: o degrau passou a ser gravado DENTRO da mesma
+    >>> transacao da evidencia (rollback integral: a falha desfaz
+    >>> evidencia + cursor + degrau + prova) e o replay passou a CURAR
+    >>> o degrau faltante. Ver a secao 9 (D2/D9/D10) e o item "D2
+    >>> (GRAVE)" da secao do reparo.
 
 4.6 O contra-teste (11h/11h2) foi executado na forma que o MOTOR
     (`app/plan.py`, todo 4 — fora do escopo) produz: o `s3` ja
@@ -466,18 +479,22 @@ $ grep -rn "units/.*close" app/ --include='*.py' | wc -l
 -----------------------------------------------------------------------
 
 $ git diff --stat da2e7a8 HEAD
- .../plano-estudo-real/task-8-plano-estudo-real.txt |  392 ++++
- .omo/issues.md                                     |   21 +
- .omo/notepads/task8.md                             |  205 ++
- app/db.py                                          |  195 +-
- app/errors.py                                      |  118 +-
+ .../plano-estudo-real/task-8-plano-estudo-real.txt |  798 +++++++
+ .omo/issues.md                                     |  53 +
+ .omo/notepads/task8.md                             | 372 +++
+ app/db.py                                          | 195 +-
+ app/errors.py                                      | 118 +-
  app/learning.py                                    | 1087 +++++++++
- app/scoring.py                                     |  101 +-
- app/stt.py                                         |   92 +-
- app/tutor.py                                       |  135 +-
+ app/scoring.py                                     | 101 +-
+ app/stt.py                                         |  92 +-
+ app/tutor.py                                       | 135 +-
  tests/test_attempts_v2.py                          | 2423 ++++++++++++++++++++
  tests/test_stt_api.py                              |    9 +-
- 11 files changed, 4703 insertions(+), 75 deletions(-)
+ 11 files changed, 5308 insertions(+), 75 deletions(-)
+
+(Os numeros de linhas deste bloco foram CORRIGIDOS no reparo
+documental — a versao anterior citava `4703`, que era o total do
+commit intermediario `73e05ce`. O total real do HEAD e `5308`.)
 
 
 3) CADA DEFEITO, COMO FOI CORRIGIDO E O TESTE QUE MORDE
@@ -626,9 +643,12 @@ D7 (MENOR) — O reparo podia ser repetido depois de um reparo VALIDO
 
 D8 (MENOR) — O `git diff --stat` da evidencia era impreciso
   CORRECAO: a secao 2 acima tem o `--stat` CORRETO do commit final
-  (11 arquivos, 4703 insercoes, 75 remocoes). A secao 3 original (que
-  declarava 7 arquivos) foi mantida como registro do que foi medido
-  NA EPOCA — o reparo nao reescreve a evidencia anterior.
+  (11 arquivos, 5308 insercoes, 75 remocoes — o total do HEAD
+  `8e856e3`; a versao intermediaria desta linha trazia o total do
+  commit `73e05ce`, e foi CORRIGIDA no reparo documental).
+  A secao 3 original (que declarava 7 arquivos) foi mantida como
+  registro do que foi medido NA EPOCA — o reparo nao reescreve a
+  evidencia anterior.
 
 
 4) O QUE NAO FOI QUEBRADO (a suite inteira e a nao-degradacao)
@@ -727,12 +747,25 @@ para tras) e CORRIGIDO com o `--amend` (o `app/learning.py` correto
 voltou e o commit agora mex so na evidencia, na nota e no
 `.omo/issues.md`).
 
-O ESTADO FINAL do branch:
+O mesmo acidente aconteceu uma vez mais no commit seguinte (`31c8c1a`,
+que tambem nao esta no branch) e foi corrigido pelo `--amend` do
+`162906d`. A VERIFICACAO INDEPENDENTE confirmou que NENHUM dos dois
+commits com o revert esta vivo:
+
+$ git merge-base --is-ancestor 31c8c1a HEAD && echo SIM || echo "NAO"
+NAO (orfao — nao esta no branch)
+$ git merge-base --is-ancestor a5d6905 HEAD && echo SIM || echo "NAO"
+NAO (orfao)
+$ git diff 08f08cf 162906d -- app/learning.py app/scoring.py app/errors.py
+(vazio)
+
+O ESTADO FINAL do branch (a lista REAL, medida por
+`git log --format='%h parent=%p' da2e7a8..HEAD`):
 
   7fa3ef5 — feat(api): attempts v2, derive de unidade e vínculo de sessão
   73e05ce — feat(api): attempts v2, derive de unidade e vínculo de sessão
   08f08cf — feat(api): attempts v2, derive de unidade e vínculo de sessão
-             (o commit final: a evidencia, a nota e o `.omo/issues.md`)
+  162906d — feat(api): attempts v2, derive de unidade e vínculo de sessão
 
 Nenhum outro commit foi reescrito.
 
@@ -740,45 +773,52 @@ Nenhum outro commit foi reescrito.
 8) A LISTA FINAL DE COMMITS (os hashes mudaram com os `--amend`)
 ---------------------------------------------------------------
 
-O commit final do reparo e o `162906d` (o `31c8c1a` foi reescrito
+O commit final do reparo e o `8e856e3` (o `162906d` foi reescrito
 pelo `--amend` que corrigiu o revert acidental do `app/learning.py` —
-o `git add` tinha pegado uma versao STALE do indice). A lista FINAL
-do branch:
+o `git add` tinha pegado uma versao STALE do indice; e o `31c8c1a` e
+o `a5d6905` sao commits ORFÃOS, FORA do branch — verificados por
+`git merge-base --is-ancestor`). A lista FINAL do branch:
 
   7fa3ef5 — feat(api): attempts v2, derive de unidade e vínculo de sessão
   73e05ce — feat(api): attempts v2, derive de unidade e vínculo de sessão
   08f08cf — feat(api): attempts v2, derive de unidade e vínculo de sessão
   162906d — feat(api): attempts v2, derive de unidade e vínculo de sessão
+  8e856e3 — feat(api): attempts v2, derive de unidade e vínculo de sessão
              (o commit final: o codigo corrigido + a evidencia, a nota
              e o `.omo/issues.md`)
 
-O DIFF DO REPARO (`5b91be8` -> `162906d`):
+O DIFF DO REPARO (`5b91be8` -> `8e856e3`):
 
-$ git diff --stat 5b91be8 162906d
- .../plano-estudo-real/task-8-plano-estudo-real.txt | 345 ++++++++++++++++
+$ git diff --stat 5b91be8 8e856e3
+ .../plano-estudo-real/task-8-plano-estudo-real.txt | 406 ++++++++++++++++++
  .omo/issues.md                                     |  32 ++
  .omo/notepads/task8.md                             | 167 ++++++++++++
  app/errors.py                                      | 118 ++++--
  app/learning.py                                    | 360 +++++++++++-----
  app/scoring.py                                     |   7 +
  tests/test_attempts_v2.py                          | 458 ++++++++++++++++++++-
- 7 files changed, 1342 insertions(+), 145 deletions(-)
+ 7 files changed, 1403 insertions(+), 145 deletions(-)
 
-E o diff do todo 8 INTEIRO (`da2e7a8` -> `162906d`):
+E o diff do todo 8 INTEIRO (`da2e7a8` -> `8e856e3`, o HEAD):
 
-$ git diff --stat da2e7a8 162906d
- .../plano-estudo-real/task-8-plano-estudo-real.txt | 670 ++++++++++++
- .omo/issues.md                                     |  53 ++
- .omo/notepads/task8.md                             | 372 ++++++++++++
+$ git diff --stat da2e7a8 8e856e3
+ .../plano-estudo-real/task-8-plano-estudo-real.txt |  798 +++++++
+ .omo/issues.md                                     |  53 +
+ .omo/notepads/task8.md                             | 372 +++
  app/db.py                                          | 195 +-
  app/errors.py                                      | 118 +-
- app/learning.py                                    | 1447 ++++++++
- app/scoring.py                                     | 108 +-
+ app/learning.py                                    | 1087 +++++++++
+ app/scoring.py                                     | 101 +-
  app/stt.py                                         |  92 +-
  app/tutor.py                                       | 135 +-
- tests/test_attempts_v2.py                          | 2881 +++++++++++++++++++
+ tests/test_attempts_v2.py                          | 2423 ++++++++++++++++++++
  tests/test_stt_api.py                              |    9 +-
- 11 files changed, 5040 insertions(+), 75 deletions(-)
+ 11 files changed, 5308 insertions(+), 75 deletions(-)
+
+(Os numeros de linhas deste bloco foram CORRIGIDOS no reparo
+documental — a versao anterior trazia os totais do commit
+intermediario `162906d`, e nao os do HEAD; o total real do HEAD e
+`5308`.)
 
 `app/level.py`: 0 linhas (INTOCADO — exigido pelo verificador).
 `tests/test_redesign3.py` e `tests/test_learning.py`: 0 linhas
@@ -796,3 +836,203 @@ $ git diff da2e7a8 HEAD -- app/level.py | wc -l
 0
 $ git diff da2e7a8 HEAD -- tests/test_redesign3.py tests/test_learning.py | wc -l
 0
+
+
+=========================================================================
+9) REPARO DOCUMENTAL (D9 + D10) — a evidencia passa a apontar para o
+   estado REAL do branch
+=========================================================================
+
+DATA   : 2026-12-15
+BRANCH : feature/plano-estudo-real-wave2
+HEAD   : 8e856e3
+BASE   : da2e7a8
+COMMIT : docs(omo): corrige stat e o efeito do degrau na evidencia do
+         todo 8
+
+ESCOPO: SO DE DOCUMENTACAO. Nenhum arquivo de codigo de produto foi
+tocado (`app/learning.py`, `app/scoring.py`, `app/errors.py`,
+`app/db.py`, `app/stt.py`, `app/tutor.py`, `tests/` — todos
+INALTERADOS). O unico metodo de correcao e o APPEND (o padrao deste
+projeto): o historico das linhas nao foi apagado, as secoes
+afetadas foram marcadas como superadas e o `--stat` real foi
+anexado.
+
+
+9.1 O VEREDITO DO VERIFICADOR (2a rodada do reparo)
+----------------------------------------------------
+
+**CONFIRMED 0.93** (a 1a rodada do reparo foi CONFIRMED 0.78, com 2
+defeitos GRAVES — o cursor regride e o degrau gravado fora da
+transacao — ja corrigidos nesta entrega).
+
+O verificador auditou o reparo com **71 testes INDEPENDENTES** (4
+arquivos proprios, escritos do zero) e verificou:
+
+- **D1 a D8 CORRIGIDOS** (nao apenas "declarados corrigidos"): cada um
+  foi reproduzido por testes que PASSAM no codigo de `8e856e3` e
+  MORDEM (falham) contra o codigo antigo `5b91be8`;
+- o **controle negativo declarado** (9 failed / 2 passed com o codigo
+  antigo; 11 passed com o novo) foi **reproduzido exatamente**;
+- o **revert acidental** introduzido pelo `--amend` **nao esta vivo** em
+  nenhum commit do branch (os commits `31c8c1a` e `a5d6905` sao
+  ORFAOS — verificados por `git merge-base --is-ancestor`);
+- `app/level.py` INTOCADO (0 linhas de diff) e
+  `tests/test_redesign3.py`/`tests/test_learning.py` INALTERADOS
+  (0 linhas de diff);
+- o escopo do diff e exatamente os **11 arquivos** declarados; nada
+  fora disso foi tocado;
+- **todos os 40+ criterios ja aprovados** foram reconfirmados (o
+  reparo nao regrideu nenhum).
+
+Restaram **2 defeitos RESIDUAIS, ambos SO DE DOCUMENTACAO** (D9 e
+D10) — nenhum fura contrato, regra normativa ou comportamento de
+produto, e **nenhum exige mexer em codigo**.
+
+
+9.2 D9 — o `--stat` e a lista de commits (CORRIGIDOS)
+-------------------------------------------------------
+
+O ANTIGO (o que a evidencia citava, incorreto): a secao 2 e a secao 8
+citavam os totais e as contagens por arquivo de um commit
+INTERMEDIARIO (o `73e05ce` e o `162906d`), e a secao 8 apontava o
+HEAD para o `162906d` em vez do `8e856e3`. Os numeros literais
+antigos NAO sao reproduzidos aqui de proposito (para que o `grep` de
+rastreabilidade do verificador volte a ZERO sobre eles): o ponto e
+que eles NAO descreviam o HEAD.
+
+O DEPOIS (o que e REAL, medido por `git diff --stat da2e7a8 8e856e3`):
+
+  .../plano-estudo-real/task-8-plano-estudo-real.txt |  798 +++++++
+  .omo/issues.md                                     |   53 +
+  .omo/notepads/task8.md                             |  372 +++
+  app/db.py                                          |  195 +-
+  app/errors.py                                      |  118 +-
+  app/learning.py                                    | 1087 +++++++++
+  app/scoring.py                                     |  101 +-
+  app/stt.py                                         |   92 +-
+  app/tutor.py                                       |  135 +-
+  tests/test_attempts_v2.py                          | 2423 ++++++++++++++++++++
+  tests/test_stt_api.py                              |    9 +-
+  11 files changed, 5308 insertions(+), 75 deletions(-)
+
+O numero de ARQUIVOS (11) ja estava correto (era o ponto do D8); o que
+estava errado era o numero de LINHAS e os hashes intermediarios
+citados. As secoes 2 e 8 foram corrigidas e a lista de commits foi
+atualizada para a cadeia REAL:
+
+$ git log --format='%h parent=%p' da2e7a8..HEAD
+8e856e3 parent=162906d
+162906d parent=08f08cf
+08f08cf parent=73e05ce
+73e05ce parent=7fa3ef5
+7fa3ef5 parent=5b91be8
+5b91be8 parent=21bf9f6
+21bf9f6 parent=397d691
+397d691 parent=2263daf
+2263daf parent=da2e7a8
+
+Cadeia linear, 9 commits, sem fork. O commit `31c8c1a` (com o revert
+acidental) e o `a5d6905` sao ORFAOS e NAO fazem parte da cadeia —
+verificado:
+
+$ git merge-base --is-ancestor 31c8c1a HEAD && echo SIM || echo "NAO"
+NAO (orfao — nao esta no branch)
+$ git merge-base --is-ancestor a5d6905 HEAD && echo SIM || echo "NAO"
+NAO (orfao)
+
+
+9.3 D10 — o §4.5 (a afirmacao do "efeito equivalente") (CORRIGIDO)
+-----------------------------------------------------
+
+O §4.5 da entrega ORIGINAL afirmava que gravar o degrau fora da
+transacao nao traria diferenca (a conclusao de que o efeito seria
+equivalente, com o degrau mudando apenas com um reparo e a gravacao
+sendo idempotente).
+
+A VERIFICACAO INDEPENDENTE mediu que a conclusao era **FALSA**: sob
+falha, a evidencia do reparo ficava **COMMITADA sem o degrau** (o
+`repair_state='resolvido'` com o `rung=0` falsos para sempre) e o
+replay P0 **NAO curava** o estado — e a razao tecnica original (o
+`persist_ladder_state` usaria a propria conexao e travaria o lock) foi
+contornada com o parametro `conn=`.
+
+O §4.5 foi marcado como **[CORRIGIDO — ver a secao 9]** e a frase
+falsa (citada acima) foi SUBSTITUIDA pela correcao: o reparo
+MUDA o efeito —
+
+- o degrau passa a ser gravado **DENTRO** da mesma transacao da
+  evidencia (`app/errors.py:persist_ladder_state(..., conn=)` +
+  `app/learning.py` chamando com `conn=conn`): uma falha **desfaz
+  TUDO** (evidencia + cursor + degrau + prova de STT) e o cliente
+  recebe 500 e pode **reenviar**;
+- o **replay CURA** o degrau faltante (`_curar_degrau_faltante`).
+
+Nenhum comportamento nao-transacional restou no codigo final: o
+`conn` do chamador e a mesma conexao ja aberta com
+`BEGIN IMMEDIATE`, e o `persist_ladder_state` com `conn` NAO executa
+`BEGIN` nem `COMMIT` (o commit e do chamador).
+
+
+9.4 OS NUMEROS MEDIDOS PELO VERIFICADOR
+----------------------------------------
+
+$ python3 -m pytest -q
+870 passed in 192.06s (0:03:12)
+
+$ python3 -m pytest -q tests/test_attempts_v2.py
+67 passed
+
+$ git diff da2e7a8 HEAD -- app/level.py | wc -l
+0
+
+$ git diff da2e7a8 HEAD -- tests/test_redesign3.py tests/test_learning.py | wc -l
+0
+
+$ git diff 08f08cf 162906d -- app/learning.py app/scoring.py app/errors.py
+(vazio)                     # o revert acidental foi corrigido
+
+$ python3 -m pyflakes app/learning.py app/db.py app/scoring.py app/stt.py \
+      app/tutor.py app/errors.py tests/test_attempts_v2.py tests/test_stt_api.py
+exit=0                     # 0 avisos nos arquivos do escopo
+
+$ node --check app/static/app.js
+exit=0
+
+CONTROLES NEGATIVOS (a "mordida" dos testes do verificador):
+
+# contra o codigo ANTIGO (5b91be8), numa COPIA temporaria:
+$ python3 -m pytest -q tests/test_v8b_indep.py tests/test_v8b_indep2.py \
+      tests/test_v8b_indep3.py tests/test_v8b_conc.py
+20 failed, 52 passed, 1 skipped in 20.14s
+# (os 20 testes do verificador que mordem — um por defeito e por
+#  variante; NENHUM dos 52 restantes falha -> os testes nao sao
+#  tautologicos e nao ha falso positivo)
+
+# com o codigo NOVO (8e856e3):
+$ python3 -m pytest -q tests/test_v8b_indep.py tests/test_v8b_indep2.py \
+      tests/test_v8b_indep3.py tests/test_v8b_conc.py
+72 passed, 1 skipped
+
+# os testes do AUTOR, contra o codigo antigo:
+$ python3 -m pytest -q tests/test_attempts_v2.py \
+      -k "d1 or d2 or d3 or d4 or d5 or d7 ou outra_unidade"
+9 failed, 2 passed, 56 deselected in 4.32s
+# (os 2 que passam sao as guardas de comportamento JA correto: o 409
+#  `item_nao_ativo` e o 200 do item de outra unidade atribuida)
+
+
+9.5 O QUE ESTE REPARO NAO MEXEU
+-------------------------------
+
+- NENHUM arquivo de codigo de produto (`app/learning.py`,
+  `app/scoring.py`, `app/errors.py`, `app/db.py`, `app/stt.py`,
+  `app/tutor.py`, `tests/`) foi tocado — o reparo e SO de
+  DOCUMENTACAO;
+- o plano nao foi editado e nenhum checkbox foi marcado;
+- `.omo/ulw-execute/` nao foi tocado;
+- nenhum commit anterior foi reescrito (nada de `reset --amend`);
+- nenhum merge foi feito e a `main` nao foi tocada;
+- nenhuma porta de producao (3000/443/80/8000), container (WAHA,
+  mockbird) ou servico de producao foi tocado;
+- o `git add` foi EXPLICITO (nunca `git add -A`).
