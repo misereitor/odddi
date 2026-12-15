@@ -2032,6 +2032,42 @@ const OPORTUNIDADE = {
   review_due_at: "2026-12-10T00:00:00+00:00",
 };
 
+/* A fila REAL do backend: 12 palavras curadas (as 12 da unidade
+ * A1-U1). A fila com MAIS DE UM item e' o que protege o aceite (9) e
+ * (10): com 1 item o `renderSrsAtual()` sai cedo e o feedback
+ * sobrevive POR ACASO (a mascara do D5). */
+const PALAVRAS = [
+  ["hello", "olá"], ["good morning", "bom dia"], ["good night", "boa noite"],
+  ["bye", "tchau"], ["thanks", "obrigado"], ["please", "por favor"],
+  ["name", "nome"], ["friend", "amigo"], ["teacher", "professora"],
+  ["student", "estudante"], ["class", "aula"], ["book", "livro"],
+];
+
+function filaReal() {
+  return PALAVRAS.map(function (p, i) {
+    return {
+      opportunity_id: 77 + i,
+      vocab_id: 11 + i,
+      en: p[0],
+      unit_id: "A1-U1",
+      review_due_at: "2026-12-10T00:00:00+00:00",
+    };
+  });
+}
+
+function dueReal() {
+  return PALAVRAS.map(function (p, i) {
+    return {
+      id: 11 + i,
+      en: p[0],
+      pt: p[1],
+      source: "curated",
+      unit_id: "A1-U1",
+      due_at: "2026-12-10T00:00:00+00:00",
+    };
+  });
+}
+
 /* A palavra de `source='llm'` (sem chave curada): so auto-relato. */
 const LLM = {
   id: 12,
@@ -2135,8 +2171,12 @@ function textoDoCard(els) {
 
 (async function () {
   /* ---------- (j1) AUTOTESTE ---------- */
-  const c = novoContexto([OPORTUNIDADE], [CURADA]);
+  /* A fila REAL (12 palavras): com 1 item o feedback sobreviveria POR
+   * ACASO (a mascara do D5). Com 2+ itens, o feedback TEM que
+   * sobreviver a re-renderizacao do card. */
+  const c = novoContexto(filaReal(), dueReal());
   await c.ctx.carregarSrs();
+  assert.strictEqual(c.ctx.srsFila.length, 12, JSON.stringify(c.ctx.srsFila.length));
   assert.strictEqual(c.ctx.srsModo, "autoteste", "o modo inicial e autoteste");
   /* O card NAO pode conter a traducao curada. */
   const card = textoDoCard(c.els);
@@ -2157,11 +2197,25 @@ function textoDoCard(els) {
   assert.strictEqual(corpo.opportunity_id, 77, JSON.stringify(corpo));
   assert.ok(!("grade" in corpo), "o autoteste nao pode mandar grade: " + JSON.stringify(corpo));
   assert.deepStrictEqual(Object.keys(corpo).sort(), ["opportunity_id", "response"]);
-  /* O feedback do acerto aparece. */
-  assert.ok(c.els["srs-feedback"].textContent.length > 0, "sem feedback");
+  /* (9) O feedback do acerto PERMANECE VISIVEL depois da submissao
+   * (a re-renderizacao do card nao pode apaga-lo). */
+  const feedbackAcerto = c.els["srs-feedback"].textContent;
+  assert.ok(feedbackAcerto.length > 0,
+    "o feedback do acerto tem que ficar visivel depois da submissao");
+  assert.ok(feedbackAcerto.indexOf("Acertou") >= 0,
+    "o feedback do acerto tem que dizer 'Acertou': " + feedbackAcerto);
+  /* O item avancou (o card mostra a proxima palavra). */
+  assert.strictEqual(c.els["srs-en"].textContent, "good morning");
+  assert.strictEqual(c.els["srs-contador"].textContent, "Palavra 2 de 12");
+  /* O feedback continua visivel MESMO depois de uma re-renderizacao
+   * (trocar de modo re-renderiza o card). */
+  c.ctx.trocarModoSrs("auto-relato");
+  c.ctx.trocarModoSrs("autoteste");
+  assert.ok(c.els["srs-feedback"].textContent.length > 0,
+    "o feedback tem que sobreviver a re-renderizacao do card");
 
   /* ---------- (j2) AUTO-RELATO ---------- */
-  const c2 = novoContexto([OPORTUNIDADE], [CURADA]);
+  const c2 = novoContexto(filaReal(), dueReal());
   await c2.ctx.carregarSrs();
   c2.ctx.trocarModoSrs("auto-relato");
   /* O card mostra a traducao. */
@@ -2179,6 +2233,17 @@ function textoDoCard(els) {
   const corpo2 = posts2[0].body;
   assert.deepStrictEqual(Object.keys(corpo2), ["grade"], JSON.stringify(corpo2));
   assert.strictEqual(corpo2.grade, 4);
+  /* (10) O aviso do auto-relato PERMANECE VISIVEL depois da
+   * submissao: e' a unica distincao visivel entre os dois canais
+   * (esta nota NAO vira evidencia verificada). */
+  const feedbackRelato = c2.els["srs-feedback"].textContent;
+  assert.ok(feedbackRelato.length > 0,
+    "o feedback do auto-relato tem que ficar visivel depois da submissao");
+  assert.ok(feedbackRelato.indexOf("não vira evidência verificada") >= 0,
+    "o auto-relato tem que avisar que nao vira evidencia verificada: "
+    + feedbackRelato);
+  assert.strictEqual(c2.els["srs-en"].textContent, "good morning");
+  assert.strictEqual(c2.els["srs-contador"].textContent, "Palavra 2 de 12");
 
   /* ---------- (j) item de `source='llm'`: SO auto-relato ---------- */
   const c3 = novoContexto([], [LLM]);

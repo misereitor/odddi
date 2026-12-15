@@ -493,6 +493,19 @@ def main():
                       set(corpo) == {"response", "opportunity_id"}
                       and "grade" not in corpo, str(corpo))
 
+            # (9) O FEEDBACK do acerto tem que PERMANECER VISIVEL depois
+            # da submissao — a re-renderizacao do card (que avanca para
+            # a proxima palavra) nao pode apaga-lo. Com a fila REAL (12
+            # palavras) e' aqui que o bug aparecia.
+            feedback_acerto = page.inner_text("#srs-feedback").strip()
+            contador = page.inner_text("#srs-contador").strip()
+            check("QA (9) o feedback do acerto esta VISIVEL depois da submissao",
+                  bool(feedback_acerto), f"feedback={feedback_acerto!r}")
+            check("QA (9) o feedback do acerto diz 'Acertou'",
+                  "Acertou" in feedback_acerto, feedback_acerto)
+            check("QA (9) o item avancou para a proxima palavra",
+                  "2 de " in contador, contador)
+
             # O auto-relato: o card mostra a traducao e manda SO {grade}.
             page.goto(base + "/plano#revisao", wait_until="networkidle")
             # De `/plano` para `/plano#revisao` e uma navegacao de MESMO
@@ -515,6 +528,16 @@ def main():
                 corpo = posts_srs[0][1] or {}
                 check("QA (8) o auto-relato mandou SO {grade} (sem response)",
                       set(corpo) == {"grade"}, str(corpo))
+
+            # (10) O aviso do auto-relato tem que PERMANECER VISIVEL: e'
+            # a unica distincao visivel entre os dois canais SRS (esta
+            # nota NAO vira evidencia verificada).
+            feedback_relato = page.inner_text("#srs-feedback").strip()
+            check("QA (10) o feedback do auto-relato esta VISIVEL",
+                  bool(feedback_relato), f"feedback={feedback_relato!r}")
+            check("QA (10) o auto-relato avisa que nao vira evidencia verificada",
+                  "não vira evidência verificada" in feedback_relato,
+                  feedback_relato)
 
             # (9) o item de `source='llm'` so oferece o auto-relato.
             page.goto(base + "/plano#revisao", wait_until="networkidle")
