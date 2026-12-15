@@ -15,6 +15,8 @@ COMMIT: feat(api): currículo, passos e plano de hoje
            nota de execução)
   db79ee3  feat(api): currículo, passos e plano de hoje   (a evidência e a
            nota corrigidas com os números finais das rodadas)
+  5f9147b  feat(api): currículo, passos e plano de hoje   (a evidência e a
+           nota com o hash final e o registro do commit derrubado)
 
   Um commit intermediário (`5ddfa15`) foi DERRUBADO com `git reset`
   (ele tinha `__pycache__` e `.omo/briefs/` staged por engano — o
@@ -52,7 +54,7 @@ $ python3 -m pytest -q
 ........................................................................ [ 89%]
 ........................................................................ [ 98%]
 ...........                                                              [100%]
-803 passed in 160.27s (0:02:40)
+803 passed in 156.06s (0:02:36)
 
 0 failed. (Baseline antes do todo 7: 750 testes verdes; o delta é o
 próprio `tests/test_learning_api_v2.py` — 53 testes.)
