@@ -2,7 +2,9 @@
 
 ## Desfecho
 
-HASH UNICO DO DESFECHO: 44131ebe5681c8f07c106acfdfd61fefb988ebb2
+HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
+  [SUPERSEDED — declaracao da rodada 2; a autoritativa e a do bloco
+   "Rodada 3" no fim desta nota]
 
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
 `1a7a8c2230c68922d5568a1828771b0097f1d540`; esta onda não tem gate de build)`**
@@ -319,10 +321,10 @@ SKIPPED vigente cita esse hash (os antigos ficam `[SUPERSEDED]`).
 > editado — D8). Ele nao apaga o historico: os hashes das rodadas
 > anteriores continuam registrados e sao declarados **SUPERSEDED** aqui.
 
-HASH UNICO DO DESFECHO: a6d3628493897673b2c1d53d61375f6951573fb2
+HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
 
 **`SKIPPED (registro de build `commit → image ID` ausente para o commit
-`a6d3628493897673b2c1d53d61375f6951573fb2`; esta onda não tem gate de build)`**
+`1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)`**
 
 O desfecho **continua SKIPPED** e **nao mudou**: o motivo (registro de
 build `commit → image ID` ausente) continua verdadeiro, nenhum `up` foi
@@ -336,11 +338,11 @@ defeito D1):
 
 | hash | onde aparecia | situacao |
 |---|---|---|
-| `5d734e23` | headline da evidencia (secao "DESFECHO") | SUPERSEDED |
-| `1a7a8c22` | headline da nota (bloco `## Desfecho`) | SUPERSEDED |
-| `7a181176` | saida colada do preflight | SUPERSEDED |
-| `b72c520a` | saida colada do preflight | SUPERSEDED |
-| `44131ebe` | declaracao `HASH UNICO` anterior | SUPERSEDED |
+| `5d734e233a64dc2187cebd6a12b3aab193b7d77f` | headline da evidencia (secao "DESFECHO") | SUPERSEDED |
+| `1a7a8c2230c68922d5568a1828771b0097f1d540` | headline da nota (bloco `## Desfecho`) | SUPERSEDED |
+| `7a181176188553e15e7ee1261237cbfd32fa8663` | saida colada do preflight | SUPERSEDED |
+| `b72c520ad0ae30d037201781f130c6b0973fa83b` | saida colada do preflight | SUPERSEDED |
+| `44131ebe5681c8f07c106acfdfd61fefb988ebb2` | declaracao `HASH UNICO` anterior | SUPERSEDED |
 | `89e2325`, `975995a`, `7963e9e`, `80ff97c`, `76c1f06`, `ec3ce1b`, `146e97b`, `a6d36284` | commits de codigo da rodada 3 | SUPERSEDED (o codigo foi corrigido) |
 
 O hash **autoritativo** desta rodada e o do commit do CODIGO

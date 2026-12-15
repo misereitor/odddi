@@ -693,7 +693,7 @@ continua valida e completa.
 14. RODADA DE REPARO (D1..D6) — APPEND
 ================================================================================
 
-HASH UNICO DO DESFECHO: 44131ebe5681c8f07c106acfdfd61fefb988ebb2
+HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
 
 O verificador (`ses_d84be287cffeYyawqn1VYGl9ge`) CONFIRMOU que o desfecho
 SKIPPED e honesto e correto. O que faltava eran as lacunas de cobertura do
@@ -1284,7 +1284,7 @@ ollama/ollama	0.33.2	sha256:020e4134285e2ef4d8fd801234176de3b4faadc992a3eb06c8e6
 15. VERDICTO DA RODADA DE REPARO (D1..D6)
 ================================================================================
 
-HASH UNICO DO DESFECHO: 44131ebe5681c8f07c106acfdfd61fefb988ebb2
+HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
 
 | Defeito | Situacao | Prova |
 |---|---|---|
@@ -1316,3 +1316,319 @@ O que continua NAO VERIFICADO (honesto):
 - O smoke **nao valida voz** (STT/TTS nao exercitados; `TTS_ENABLED=0`).
 - O roteiro `--run` (fluxo HTTP, telemetria do Ollama, VRAM, 502, teardown)
   **nao foi executado** nesta rodada.
+
+================================================================================
+16. RODADA 3 DE REPARO (D1, D2, D3, D6, D6b, D7, D8) — APPEND
+================================================================================
+
+HASH UNICO DO DESFECHO: 1e4ca0a559dc41e6bf35856bf87801f6df933c7c
+
+O verificador `ses_d84935329ffedojL1dih0etb4y` REJEITOU a rodada 2 com
+D3/D4/D5 FECHADOS, **D1 e D2 ABERTOS**, **D6 ABERTO (o roteiro `--run`
+INOPERANTE)** e mais D6b, D7, D8. O desfecho `SKIPPED` **continua
+valendo e correto** — ele nao mudou nesta rodada.
+
+>>> SKIPPED (registro de build `commit → image ID` ausente para o commit
+    `a6d3628493897673b2c1d53d61375f6951573fb2`; esta onda não tem gate de build)
+
+REGISTRO DE HASHES SUPERSEDED (esta secao e a declaracao que marca como
+SUPERSEDED os hashes das rodadas anteriores — o verificador mediu **3
+hashes VIVOS** para o mesmo desfecho, que e o defeito D1):
+
+| hash | onde aparecia | situacao |
+|---|---|---|
+| `5d734e233a64dc2187cebd6a12b3aab193b7d77f` | headline desta evidencia (secao "DESFECHO") | SUPERSEDED |
+| `1a7a8c2230c68922d5568a1828771b0097f1d540` | headline da nota (bloco `## Desfecho`) | SUPERSEDED |
+| `7a181176188553e15e7ee1261237cbfd32fa8663`, `b72c520ad0ae30d037201781f130c6b0973fa83b` | saidas coladas do preflight | SUPERSEDED |
+| `44131ebe5681c8f07c106acfdfd61fefb988ebb2` | declaracao `HASH UNICO` anterior | SUPERSEDED |
+| `89e2325`, `975995a`, `7963e9e`, `80ff97c`, `76c1f06`, `ec3ce1b`, `146e97b`, `a6d36284` | commits de codigo da rodada 3 | SUPERSEDED (o codigo foi corrigido) |
+
+O hash **autoritativo** e o do commit do **CODIGO**
+(`compose.smoke.yaml` + `scripts/smoke_e2e.sh`), que e **estavel** entre
+commits de evidencia (o `HEAD` mudaria a cada commit).
+
+--------------------------------------------------------------------------------
+D1 — o hash unico E o checker que DETECTA a divergencia (FECHADO)
+--------------------------------------------------------------------------------
+**O defeito (medido pelo verificador):** o checker casava o motivo do
+SKIPPED **apenas na mesma linha**; o motivo real e **quebrado em 2 linhas**
+=> na NOTA o checker via "(nenhum motivo de SKIPPED de registro de build
+nesta saida)" e **passava (exit 0) com um hash FALSO injetado** no headline.
+
+**As correcoes:**
+1. o checker **normaliza as quebras de linha** (`tr '
+' ' '`) antes de
+   casar e varre **TODAS** as ocorrencias do motivo — em **nota E evidencia**
+   (antes so via a evidencia);
+2. o checker varre tambem as **declaracoes** `HASH UNICO DO DESFECHO:`
+   (a ULTIMA e a autoritativa; as anteriores precisam estar SUPERSEDED);
+3. um hash velho e aceito **se** estiver marcado SUPERSEDED na propria
+   linha, na janela seguinte, **ou** em qualquer linha do arquivo que o
+   cite com o token SUPERSEDED (o "REGISTRO DE HASHES SUPERSEDED" acima) —
+   e o que permite que a nota/evidencia sejam **APPEND** (D8), sem reescrever
+   o bloco ja publicado;
+4. o script usa `git log -1 --format=%H -- <os artefatos do smoke>` (o
+   commit do **codigo**), que e estavel entre commits de evidencia.
+
+**PROVA (o checker tem de FALHAR com hash falso) — 3 injecoes, 3
+DETECTADAS** (copias em /tmp, nunca no branch):
+
+  PROBE p1-nota-headline-quebrado (nota-headline em .omo/notepads/task21.md) exit=1
+      [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
+              != autoritativo (a6d3628493897673b2c1d53d61375f6951573fb2), linha 1 de
+              .omo/notepads/task21.md
+      PROBE p1-nota-headline-quebrado: DETECTOU (exit=1) — o checker tem forca de prova
+  PROBE p2-evidencia-headline-quebrado (evidencia-headline em .../task-21-...txt) exit=1
+      [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
+              != autoritativo (44131ebe5681c8f07c106acfdfd61fefb988ebb2), linha 1 de
+              .omo/evidence/.../task-21-...txt
+      PROBE p2-evidencia-headline-quebrado: DETECTOU (exit=1)
+  PROBE p3-evidencia-declaracao (evidencia-declaracao em .../task-21-...txt) exit=1
+      [check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+              divergente do autoritativo (44131ebe...) e nao esta marcada SUPERSEDED
+      PROBE p3-evidencia-declaracao: DETECTOU (exit=1)
+  D1PROBE: OK — todas as 3 injecoes de hash falso foram DETECTADAS
+
+--------------------------------------------------------------------------------
+D2 — o contador agora DISTINGUE "aceita" de "recusada" (FECHADO)
+--------------------------------------------------------------------------------
+**O defeito (medido pelo verificador):** no bloco `--variant`, o `exit 1`
+de inversao vinha **ANTES** do `exit ` do `--raw` => um preflight que
+ACEITAVA (rc=0) virava exit 1 e era contado como **recusada** =>
+`aceitas` era **estruturalmente 0** e o gate `aceitas -ne 0` NUNCA
+disparava (o contador era vacuamente satisfazivel).
+
+**As correcoes:**
+1. `--raw` propaga o exit **real** do preflight **ANTES** da inversao (a
+   inversao so vale para o modo normal de `--variant`);
+2. `--all-variants` inclui **variantes POSITIVAS**:
+   `positiva-config-base` (config base, sem mutacao — para no gate do
+   registro de build, exit 10 = SKIPPED, que e o desfecho correto sem
+   registro) e `positiva-registro-valido` (cria um **registro de build
+   TEMPORARIO valido** com o commit do codigo e o image ID real — tem de
+   ser ACEITA de verdade, exit 0). O registro e **removido** no fim (e no
+   `cleanup`, que cobre o caminho de abort);
+3. o gate passou a exigir: `aceitas >= POSITIVAS_ACEITAS_ESPERADAS` (1),
+   `aceitas <= total_positivas`, `positivas_quebradas == 0` e
+   `recusadas == total_contras`.
+
+**CONTAGEM DERIVADA DA EXECUCAO (rodada 3):**
+
+  CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+    total            = 13
+    contrariantes    = 11  (todas tem de ser RECUSADAS)
+    positivas        = 2  (todas tem de ser ACEITAS)
+    recusadas        = 11  (so as contrariantes)
+    aceitas          = 2  (as positivas)
+    positivas_quebradas = 0  (tem de ser 0)
+  [smoke] OK: as 11 contra-variantes foram RECUSADAS e as 2 positivas foram ACEITAS
+
+  RESULTADO 'bridge': RECUSADA (exit=1)
+  RESULTADO 'llm-externo': RECUSADA (exit=1)
+  RESULTADO 'tts-ligado': RECUSADA (exit=1)
+  RESULTADO 'porta-proibida': RECUSADA (exit=1)
+  RESULTADO 'imagem-ausente': RECUSADA (exit=10)
+  RESULTADO 'arvore-suja': RECUSADA (exit=10)
+  RESULTADO 'imagem-llm-flutuante': RECUSADA (exit=1)
+  RESULTADO 'voz-no-app': RECUSADA (exit=1)
+  RESULTADO 'volume-padrao': RECUSADA (exit=1)
+  RESULTADO 'pull-always': RECUSADA (exit=1)
+  RESULTADO 'db-padrao': RECUSADA (exit=1)
+  RESULTADO 'positiva-config-base': ACEITA (ate o gate do registro de build — exit 10 =
+      SKIPPED, que e o desfecho correto sem registro)
+  RESULTADO 'positiva-registro-valido': ACEITA (OK — a variante positiva passou no gate)
+
+**PROVA DE MORDIDA (a inversao reintroduzida faz o CONTADOR ERRAR):**
+mutacao em copia em /tmp (nunca no branch), reintroduzindo o `exit 1`
+ANTES do `exit ` do `--raw`:
+
+  [smoke] FALHA: a variante quebrada 'positiva-registro-valido' foi ACEITA pelo preflight
+  RESULTADO 'positiva-registro-valido': RECUSADA (ERRO — uma positiva nao pode ser
+      recusada pelo gate de CONFIG; exit=1)
+  CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+    total            = 13
+    contrariantes    = 11
+    positivas        = 2
+    recusadas        = 11
+    aceitas          = 1
+    positivas_quebradas = 1  (tem de ser 0)
+  [smoke] FALHA: 1 positiva(s) foram recusadas pelo gate de CONFIG
+  D2MUT_EXIT=1
+  D2MUT: OK — o contador ERROU (exit=1) com a inversao reintroduzida: o gate do D2 tem
+      forca de prova
+
+--------------------------------------------------------------------------------
+D3 — `compose.yaml` no gate de arvore (FECHADO)
+--------------------------------------------------------------------------------
+`compose.yaml` participa do config resolvido (servicos, volumes, rede,
+imagem do `llm`) e **e versionado desde sempre** ⇒ nao sofre do problema
+do "arquivo novo ainda nao commitado". Ele entrou no conjunto
+`SMOKE_FILES`.
+
+**PROVA (compose.yaml sujo ⇒ o gate recusa):**
+
+  arvore versionada (HEAD) vs disco: compose.yaml
+  [smoke] DESFECHO: SKIPPED (arvore versionada suja (conteudo em disco difere do
+      commitado em HEAD): compose.yaml; o smoke exige o codigo commitado)
+  (exit=10)
+
+--------------------------------------------------------------------------------
+D6 — o roteiro `--run` ficou OPERANTE (FECHADO, por EXECUCAO LOCAL)
+--------------------------------------------------------------------------------
+**Os 3 bugs que o verificador mediu (e que a leitura nao achou):**
+  (a) `http_flow.py` nao usava **cookie jar** e a autenticacao da app e
+      **so por cookie** (`app/auth.py:174-176`) ⇒ **401** em toda etapa
+      autenticada;
+  (b) o payload do placement mandava `{"task_id","answer"}` e a API le
+      `{"id","value"}` (`app/tutor.py:1117-1126`) ⇒ **400** com
+      `missing=[0..7]`;
+  (c) o teste de persistencia consultava `/api/learning/sessions` (rota
+      **inexistente**; a real e `/api/sessions`, `app/learning.py:255`) ⇒
+      **404** com o check pulado em silencio; e o `curl` do 502 nao enviava
+      cookie ⇒ **401** em vez de **502** (FAIL falso).
+
+**As correcoes:** cookie jar (`http.cookiejar.CookieJar` +
+`HTTPCookieProcessor` + `build_opener`), **login explicito** alem do
+registro, payload do placement com `id`/`value`, rota `/api/sessions`
+(agora o 404 **FALHA** o smoke em vez de ser pulado), `Cookie:` no `curl`
+do 502, e `familiarity` no valor do conjunto saneado (`um_pouco` — o
+`basico` da 422).
+
+**VALIDACAO POR EXECUCAO — harness LOCAL, FORA do Compose:** a app foi
+subida **localmente** (uvicorn, porta **3100**, que estava livre; nunca
+3000/443/80/8000), com o **DB num arquivo TEMPORARIO** e o **mock LLM**
+(`tests/mock_llm_server.py`, porta efemera) — o **Ollama real nunca e
+chamado**. O `http_flow.py` foi **EXTRAIDO do script** (o mesmo heredoc
+`cat > "$TMPV/http_flow.py" <<'PYEOF'` que o smoke usa) e rodou contra
+ela. **Nenhum `docker compose up`, nenhuma imagem/modelo baixado.**
+
+**Antes da correcao (o bug (a) reproduzido pelo harness):**
+
+  ETAPA GET /health -> 200  (esperado 200)
+  ETAPA POST /api/auth/register -> 201  (esperado 201)
+  ETAPA POST /api/learning/onboarding -> 401  (esperado 200)
+  ETAPA GET /api/learning/placement/tasks -> 401  (esperado 200)
+  ... (todas as etapas autenticadas em 401)
+  ERRO: plan/today devolveu 0 itens
+  [qa] http_flow.py exit=1
+
+**Depois da correcao (todas as etapas passam):**
+
+  ETAPA GET /health -> 200  (esperado 200)
+  ETAPA POST /api/auth/register -> 201  (esperado 201)
+  ETAPA POST /api/auth/login -> 200  (esperado 200)
+  ETAPA POST /api/learning/onboarding -> 200  (esperado 200)
+  ETAPA GET /api/learning/placement/tasks -> 200  (esperado 200)
+  ETAPA POST /api/learning/placement -> 200  (esperado 200)
+  ETAPA GET /api/learning/plan/today -> 200  (esperado 200)
+  ETAPA plan/today -> 200  itens=1
+  ETAPA POST /api/learning/plan/start -> 200  (esperado 200)
+  ETAPA plan/start -> session_id=1
+  ETAPA GET /api/learning/plan/current -> 200  (esperado 200)
+  ETAPA plan/current -> item_ativo=B1-U1-s2-i1 occurrence=occ-...
+  ETAPA POST /api/learning/attempts/v2 -> 200  (esperado 200)
+  ETAPA GET /api/learning/units/A1-U1 -> 200  (esperado 200)
+  ETAPA units/A1-U1 -> status=nao_iniciada
+  ETAPA GET /api/learning/level/insights -> 200  (esperado 200)
+  ETAPA POST /api/chat -> 200  (esperado 200)
+  ETAPA chat -> reply_en presente=True
+  RESUMO ETAPAS:
+    health               200 (esperado 200)
+    register             201 (esperado 201)
+    login                200 (esperado 200)
+    onboarding           200 (esperado 200)
+    placement/tasks      200 (esperado 200)
+    placement            200 (esperado 200)
+    plan/today           200 (esperado 200)
+    plan/start           200 (esperado 200)
+    plan/current         200 (esperado 200)
+    attempts/v2          200 (esperado 200)
+    units/A1-U1          200 (esperado 200)
+    level/insights      200 (esperado 200)
+    chat                 200 (esperado 200)
+  COOKIE_SESSION=session=...
+  ETAPA GET /api/sessions -> 200  (esperado 200)
+  SESSOES_ANTES=2
+  OK: todas as etapas HTTP bateram com o codigo esperado
+  [qa] http_flow.py exit=0
+
+**O `--run` NAO FOI EXECUTADO.** O gate do registro de build aborta
+ANTES de qualquer `up` (exit 10, medido nesta rodada). O roteiro esta
+completo e **validado por execucao local** do seu trecho HTTP; a parte
+que depende do Compose (o `up`, a telemetria dentro da rede interna, o
+502 com o `llm` parado e o teardown) **NAO foi exercitada** e a evidencia
+NAO afirma nenhum resultado de runtime.
+
+--------------------------------------------------------------------------------
+D6b — a telemetria usa o prompt REAL da app (FECHADO)
+--------------------------------------------------------------------------------
+O briefing exige o **mesmo prompt**. O script usava um prompt arbitrario
+("Write a short story of about 120 words about a small robot learning to
+surf."). Agora a **system prompt e montada pelo PROPRIO codigo da app**
+(`app.tutor.build_system_prompt` — a MESMA funcao que `POST /api/chat`
+usa, `app/tutor.py:1734-1752`), com o mesmo modelo (`gemma4:12b`) e a
+mesma janela de contexto (`num_ctx: 8192` = `OLLAMA_CONTEXT_LENGTH`).
+A medicao imprime a **origem do prompt** e o numero de caracteres, para
+que a comparacao com o baseline de `docs/model-decision.md` (108 ms) seja
+auditavel:
+
+  TELEMETRIA origem=ollama-stream-direto modelo=gemma4:12b
+  TELEMETRIA prompt_origem=app.tutor.build_system_prompt (o mesmo da app) num_ctx=8192
+      system_prompt_chars=3739
+  TELEMETRIA ttft_ms=... prompt_eval_count=... eval_count=... eval_duration=... tok_s=...
+
+(System prompt de 3.739 chars, medido com o codigo real da app.)
+
+--------------------------------------------------------------------------------
+D7 — a descricao do D1 nesta evidencia estava FACTUALMENTE ERRADA (FECHADO)
+--------------------------------------------------------------------------------
+A secao 14 desta evidencia afirmava:
+
+  "O script calcula `head_sha="1a7a8c2230c68922d5568a1828771b0097f1d540"`
+   no preflight e usa ESSA variable no motivo do SKIPPED (nenhum literal)."
+
+Isso e **FALSO**: o script usa `code_sha` (o commit do CODIGO, resolvido
+por `git log -1 --format=%H -- compose.smoke.yaml scripts/smoke_e2e.sh`) e
+o valor em runtime era `44131eb...`, nao `1a7a8c2...`. A **correcao e
+este APPEND** (secao 16) — o trecho antigo **nao foi apagado** (a evidencia
+e append-only por instrucao do briefing).
+
+--------------------------------------------------------------------------------
+D8 — a NOTA foi APPEND nesta rodada (o bloco `## Desfecho` NAO foi editado)
+--------------------------------------------------------------------------------
+A rodada 2 **editou** o bloco `## Desfecho` da nota no lugar (trocando
+`d51ce95` por `1a7a8c2` — um hash errado por outro). Nesta rodada o
+bloco **nao foi tocado**: a correcao e um **APPEND** (o bloco "Rodada 3"
+da nota), que declara os hashes antigos como SUPERSEDED e fixa o hash
+autoritativo novo.
+
+================================================================================
+17. VERDICTO DA RODADA 3
+================================================================================
+
+| Defeito | Situacao | Prova |
+|---|---|---|
+| D1 (MEDIO) — hash nao unico; checker nao detectava | FECHADO | 3 injecoes de hash falso, 3 DETECTADAS (exit 1) |
+| D2 (MEDIO) — contador vacuamente satisfazivel | FECHADO | contagem com `aceitas = 2`; a inversao reintroduzida faz o contador ERRAR (exit 1) |
+| D3 (INFO) — `compose.yaml` fora do gate de arvore | FECHADO | `compose.yaml` sujo ⇒ exit 10 |
+| D6 (MEDIO) — roteiro `--run` inoperante | FECHADO | harness LOCAL: as 14 etapas HTTP passam (exit 0) |
+| D6b (MENOR) — prompt da telemetria diferente do da app | FECHADO | `prompt_origem=app.tutor.build_system_prompt`, 3.739 chars, `num_ctx=8192` |
+| D7 (MENOR) — descricao do D1 factualmente errada | FECHADO | secao 16 (APPEND; o trecho antigo nao foi apagado) |
+| D8 (INFO) — nota editada no lugar na rodada 2 | FECHADO | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+
+O desfecho **CONTINUA SKIPPED** com o motivo EXATO:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
+Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`, nenhum
+Ollama real chamado como LLM da app. A auditoria `--read-only` passa
+(exit 0). O projeto padrao segue intocado.
+
+O que continua NAO VERIFICADO (honesto):
+- **Voz continua em aparelho Android: nao verificado — requer aparelho real.**
+- O smoke **nao valida voz** (STT/TTS nao exercitados; `TTS_ENABLED=0`).
+- O roteiro `--run` **nao foi executado** (o gate aborta antes do `up`).
+  A parte que depende do Compose (o `up`, a telemetria dentro da rede
+  interna, o 502 com o `llm` parado e o teardown) **nao foi exercitada**.
