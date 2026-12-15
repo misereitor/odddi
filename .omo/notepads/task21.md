@@ -271,3 +271,42 @@ do gate de árvore.
   `modelos_voz:` no topo **sem** um serviço que o monte **não** produz
   config nenhum — o controle que prova a regressão é **remover o
   `!override` do serviço** (aí o `modelos_voz` volta de verdade).
+
+## D6 — dois BUGS do roteiro `--run` achados por LEITURA (corrigidos)
+
+O `--run` não roda (o gate aborta antes do `up`), mas foi conferido por
+leitura — e a leitura achou **dois bugs reais**:
+
+1. **Telemetria inacessível**: apontava para `http://llm:11434` a partir do
+   **host** — mas o `llm` **não publica porta** (só `expose: 11434`), então
+   só é alcançável de dentro da rede interna `smoke`. Agora a medição roda
+   num container **efêmero do mesmo projeto**
+   (`compose run --rm --no-deps --entrypoint python`), que entra na rede
+   interna. `compose run` **não** publica porta sem `--service-ports` (que o
+   script não usa).
+2. **Ordem do teste do 502**: o 502 estava **dentro** do `http_flow.py`, ou
+   seja, rodava com o `llm` **ainda de pé** (o `stop llm` vinha depois) — o
+   teste não testava o fallback. Agora ele é feito pelo **shell**, depois de
+   derrubar o `llm`, e o `http_flow.py` termina no `POST /api/chat` de pé.
+   O script também exige **502 + mensagem legível** no corpo e confere que
+   **nenhuma** sessão de chat foi persistida pelo 502.
+
+> O `--run` **continua não executado** — a evidência declara isso
+> explicitamente e não afirma nenhum resultado de runtime.
+
+## Detalhe do hash (D1) — por que o hash é do CÓDIGO
+
+O hash citado no motivo do SKIPPED é o **commit do código**
+(`git log -1 --format=%H -- compose.smoke.yaml scripts/smoke_e2e.sh`), não
+o `HEAD`. Motivo: o `HEAD` muda a cada commit de evidência, e a evidência
+cita o hash → regresso infinito. O commit do código é **estável**: commits
+que só tocam `.omo/` não o mudam.
+
+O `--check-consistency` verifica: (a) o hash autoritativo da evidência e da
+nota é igual ao commit do código do smoke no run; (b) todo motivo de
+SKIPPED vigente cita esse hash (os antigos ficam `[SUPERSEDED]`).
+
+> Cuidado: o hash do código **muda** quando o próprio script é editado
+> (o `git log` do path pega o commit novo). Por isso a ordem é: editar o
+> script → commitar → **depois** atualizar evidência/nota → commitar de
+> novo (esse segundo commit não muda o hash do código).
