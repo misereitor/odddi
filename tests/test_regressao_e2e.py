@@ -36,9 +36,12 @@ para que a janela de 7 dias da retenção e o dia local do plano sejam
 determinísticos — sem isso, o teste seria instável.
 """
 
+import io
 import json
+import math
 import sqlite3
 import sys
+import wave
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -48,6 +51,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import auth, curriculum, db, scoring
+from app import stt as stt_module
 from app.main import app
 
 # ---------------------------------------------------------------------------
@@ -945,3 +949,294 @@ def test_cadeia_publica_da_faixa_autorizacao_oferta_promocao(
     assert entrada["from"] == "A1"
     assert entrada["to"] == "A2"
     assert entrada["reason"]
+
+
+def _ate_ate_a_sondagem(client, session_id, itens, sondagem, prefixo, *, respondidos):
+    """Avança o cursor até a sondagem (respondendo o que falta)."""
+    indice_sondagem = itens.index(sondagem)
+    for posicao, item in enumerate(itens[:indice_sondagem]):
+        if any(item is r for r in respondidos):
+            continue
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _resposta_do_item(item),
+            submission_id=f"{prefixo}-meio-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+
+
+def _responder_ate_a_sondagem(client, db_file, user_id, avanca_relogio, *, email,
+                              resposta_da_sondagem, stt_proof_id=None, action="texto"):
+    """Roda o cenário até a sondagem da 3ª sessão e a RESPONDE.
+
+    `resposta_da_sondagem` = a resposta entregue (a chave curada para
+    o acerto; qualquer outra coisa para o erro). Devolve
+    `(session_id, bateria, corpo_da_resposta)`.
+    """
+    user, sessoes, baterias, retencao = _cenario_da_cadeia(
+        client, db_file, avanca_relogio, email=email
+    )
+    user_id = user["id"]
+    assert retencao["rate"] is not None and retencao["rate"] >= 0.80
+
+    avanca_relogio(T0 + DIA + timedelta(hours=26))
+    sessao = _abrir_plano(client)
+    session_id = int(sessao["session_id"])
+    itens = _itens_planos(sessao)
+    sondagens = [i for i in itens if str(i.get("kind")) == "sondagem"]
+    assert len(sondagens) == 1, f"sem sondagem na 3ª sessão: {sessao}"
+    sondagem = sondagens[0]
+
+    # A bateria da 3ª sessão (3 itens `verificada` da faixa ATUAL).
+    respondidos = []
+    for posicao, item in enumerate(itens):
+        if str(item.get("kind")) == "sondagem":
+            continue
+        if str(item.get("item_kind")) != "verificada":
+            continue
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _chave_de(str(item["item_id"])),
+            submission_id=f"ct-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+        respondidos.append(item)
+        if len(respondidos) >= scoring.BAND_MIN_VERIFIED_ITEMS:
+            break
+    bateria = _bateria_da_sessao(_tentativas(db_file, user_id), session_id)
+    assert bateria["itens"] >= scoring.BAND_MIN_VERIFIED_ITEMS, bateria
+
+    _ate_ate_a_sondagem(
+        client, session_id, itens, sondagem, "ct", respondidos=respondidos
+    )
+
+    resp = _submeter(
+        client,
+        session_id,
+        sondagem,
+        resposta_da_sondagem,
+        submission_id="ct-sondagem",
+        action=action,
+        stt_proof_id=stt_proof_id,
+    )
+    assert resp.status_code == 200, resp.text
+    return user, session_id, bateria, resp.json()
+
+
+def test_cadeia_contra_teste_sondagem_errada_nao_promove(
+    client, db_file, avanca_relogio
+):
+    """(8c) CONTRA-TESTE: a sondagem ERRADA → a faixa NÃO sobe.
+
+    A MESMA janela de autorização (2 sessões elegíveis com accuracy
+    >= 0.80 e retenção >= 0.80), mas a sondagem é respondida ERRADA:
+    a faixa NÃO sobe, o `reason` NOMEIA a condição ausente e a sessão
+    CONTINUA elegível (a sondagem errada bloqueia só a promoção).
+    """
+    user, session_id, bateria, corpo = _responder_ate_a_sondagem(
+        client,
+        db_file,
+        None,
+        avanca_relogio,
+        email="ana@example.com",
+        resposta_da_sondagem="resposta-errada-xyz",
+    )
+    user_id = user["id"]
+    assert corpo["evidence_state"] == "verificada", corpo
+    assert corpo["score"] == 0.0, corpo
+
+    _encerrar(client, session_id)
+
+    insights = _insights(client)
+    # A faixa NÃO sobe.
+    assert insights["nivel"] == "A1", (
+        f"a faixa subiu apesar da sondagem errada: {insights['nivel']}"
+    )
+    # O `reason` NOMEIA a condição ausente.
+    assert insights["reason"], "o `reason` está vazio"
+    assert "sondagem não acertada" in insights["reason"], insights["reason"]
+    # Nenhuma entrada no histórico (a faixa não mudou).
+    perfil = _historico(db_file, user_id)
+    assert not perfil["history"], f"histórico não deveria ter entrada: {perfil}"
+
+    # A sessão CONTINUA ELEGÍVEL (o erro da sondagem bloqueia só a
+    # promoção, não a elegibilidade nem a consecutividade).
+    elegiveis = scoring.eligible_sessions(
+        _sessoes(db_file, user_id), _tentativas(db_file, user_id)
+    )
+    assert any(int(s["id"]) == int(session_id) for s in elegiveis), (
+        "a sessão deixou de ser elegível"
+    )
+    # E a bateria da sessão NÃO foi contaminada pela sondagem (regra 15).
+    bateria_final = _bateria_da_sessao(_tentativas(db_file, user_id), session_id)
+    assert bateria_final["itens"] == bateria["itens"], bateria_final
+    assert bateria_final["accuracy"] == bateria["accuracy"], bateria_final
+    assert all(str(i).startswith("A1-") for i in bateria_final["item_ids"])
+
+
+def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
+    client, db_file, avanca_relogio, monkeypatch
+):
+    """(8c1) CONTRA-TESTE: a sondagem com STT de BAIXA CONFIANÇA.
+
+    A MESMA janela de autorização, com a sondagem respondida com a
+    RESPOSTA CERTA mas com uma prova STT de `confidence = 0.5` (prova
+    íntegra, texto inalterado) → a evidência é `desconhecida` (com
+    `score = 1.0`) → a faixa NÃO sobe e o `reason` nomeia "sondagem
+    não verificada".
+    """
+    import app.stt as stt
+
+    # O engine de STT FAKE (nenhum modelo, nenhuma GPU): devolve a
+    # transcrição com `confidence` baixa (o `avg_logprob` dá 0.5).
+    monkeypatch.setattr(stt, "_engine", _FakeEngineBaixaConfianca())
+    monkeypatch.setenv("STT_PROVIDER", "local")
+
+    # O cenário precisa de uma sessão COM `session_id` para a prova ser
+    # emitida (a prova é amarrada à sessão) — a 3ª sessão do cenário.
+    user, sessoes, baterias, retencao = _cenario_da_cadeia(
+        client, db_file, avanca_relogio, email="ana@example.com"
+    )
+    user_id = user["id"]
+
+    avanca_relogio(T0 + DIA + timedelta(hours=26))
+    sessao = _abrir_plano(client)
+    session_id = int(sessao["session_id"])
+    itens = _itens_planos(sessao)
+    sondagens = [i for i in itens if str(i.get("kind")) == "sondagem"]
+    assert len(sondagens) == 1, f"sem sondagem na 3ª sessão: {sessao}"
+    sondagem = sondagens[0]
+
+    respondidos = []
+    for posicao, item in enumerate(itens):
+        if str(item.get("kind")) == "sondagem":
+            continue
+        if str(item.get("item_kind")) != "verificada":
+            continue
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _chave_de(str(item["item_id"])),
+            submission_id=f"cc1-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+        respondidos.append(item)
+        if len(respondidos) >= scoring.BAND_MIN_VERIFIED_ITEMS:
+            break
+
+    _ate_ate_a_sondagem(
+        client, session_id, itens, sondagem, "cc1", respondidos=respondidos
+    )
+
+    # A PROVA DE STT: o aluno fala a resposta certa, o STT reconhece
+    # com BAIXA CONFIANÇA (0.5) — a prova é emitido pelo `/api/stt`
+    # (HTTP), amarrada à sessão, com o texto INALTERADO.
+    chave = _chave_de(str(sondagem["item_id"]))
+    audio = _wav_de_teste()
+    resp = client.post(
+        "/api/stt",
+        params={
+            "lang": "en",
+            "client_turn_id": "cc1-sondagem",
+            "session_id": int(session_id),
+        },
+        files={"file": ("clip.wav", audio, "audio/wav")},
+    )
+    assert resp.status_code == 200, resp.text
+    stt_body = resp.json()
+    assert stt_body["stt_proof_id"], "o /api/stt não emitiu comprovante"
+    assert stt_body["confidence"] < 0.75, stt_body["confidence"]
+
+    # A submissão com a prova: a RESPOSTA CERTA, o texto INALTERADO.
+    resp = _submeter(
+        client,
+        session_id,
+        sondagem,
+        chave,
+        submission_id="cc1-sondagem",
+        action="transcricao",
+        stt_proof_id=stt_body["stt_proof_id"],
+    )
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    # A evidência é `desconhecida` (baixa confiança) — com o score
+    # máximo (o item é FECHADO: o score é determinístico e não depende
+    # do STT) — mas a `desconhecida` NÃO move a faixa.
+    assert corpo["evidence_state"] == "desconhecida", corpo
+    assert corpo["score"] == 1.0, corpo
+
+    _encerrar(client, session_id)
+
+    insights = _insights(client)
+    assert insights["nivel"] == "A1", (
+        f"a faixa subiu apesar da sondagem não verificada: {insights['nivel']}"
+    )
+    assert insights["reason"], "o `reason` está vazio"
+    assert "sondagem não verificada" in insights["reason"], insights["reason"]
+    perfil = _historico(db_file, user_id)
+    assert not perfil["history"], f"histórico não deveria ter entrada: {perfil}"
+
+
+# ---------------------------------------------------------------------------
+# O engine de STT FAKE (o contra-teste 8c1 precisa de uma prova REAL,
+# emitida pelo `/api/stt`, com `confidence` BAIXA)
+# ---------------------------------------------------------------------------
+
+
+class _FakeSegment:
+    def __init__(self, text, avg_logprob=0.0, start=0.0, end=1.0):
+        self.text = text
+        self.avg_logprob = avg_logprob
+        self.start = start
+        self.end = end
+
+
+class _FakeInfo:
+    def __init__(self, language="en"):
+        self.language = language
+
+
+class _FakeModel:
+    def __init__(self, segments, language="en"):
+        self._segments = segments
+        self._language = language
+
+    def transcribe(self, wav_path, language=None, beam_size=5):
+        return iter(list(self._segments)), _FakeInfo(self._language)
+
+
+class _FakeEngineBaixaConfianca:
+    """O engine local FAKE: `confidence = 0.5` (abaixo de 0.75).
+
+    `confidence_from_avg_logprob(avg_logprob)` = `clamp(exp(avg_logprob))`
+    → `avg_logprob = ln(0.5)` dá exatamente 0.5.
+    """
+
+    def __init__(self, transcript="amigo"):
+        self.transcript = transcript
+        self.calls = []
+        self.model = _FakeModel(
+            [_FakeSegment(transcript, math.log(0.5))], "en"
+        )
+
+    def transcribe(self, wav_path, language=None):
+        self.calls.append({"path": wav_path, "language": language})
+        return stt_module.LocalWhisperEngine._transcribe_once(
+            self, self.model, wav_path, language
+        )
+
+
+def _wav_de_teste():
+    """Um WAV 1s mono 16 kHz (o mesmo formato do `tests/test_stt_api.py`)."""
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(16000)
+        wf.writeframes(b"\x00\x00" * 16000)
+    return buf.getvalue()
