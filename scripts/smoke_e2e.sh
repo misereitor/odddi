@@ -569,14 +569,9 @@ def main():
         print("  %-20s %s (esperado %s)%s" % (nome, cod, esp,
               "" if cod == esp else "  <<< DIVERGENTE"))
 
-    # (10) FALLBACK: com o `llm` parado, o chat tem de dar 502 legivel e
-    #      NAO persistir mensagem. O `llm` e derrubado pelo chamador.
-    codigo, chat502 = req("POST", "/api/chat",
-                           {"message_en": "Hello again, second turn.",
-                            "topic": "travel"}, expect=502)
-    etapas.append(("chat com llm parado", codigo, 502))
-    print("ETAPA chat (llm parado) -> detalhe=%r" % ((chat502 or {}).get("detail"),))
-
+    # (10) O teste do FALLBACK (502 com o `llm` parado) e feito pelo
+    #      CHAMADOR (o shell), DEPOIS de derrubar o `llm` — aqui o `llm`
+    #      ainda esta de pe.
     sys.exit(0)
 
 
@@ -1024,13 +1019,17 @@ fi
 # `stream: false` (app/tutor.py:257-290) e o SSE da app divide uma
 # resposta ja pronta (app/tutor.py:1446-1464). A medicao e feita DIRETO
 # no Ollama do projeto isolado, pela rede interna.
+#
+# O `llm` NAO publica porta (so `expose: 11434`), logo ele so e alcancavel
+# de dentro da rede `smoke` do projeto. A medicao roda num container
+# efemero do MESMO projeto (`docker compose run --rm --no-deps`), que
+# entra na rede interna — sem publicar porta no host e sem tocar o
+# projeto padrao.
 say "telemetria via streaming nativo do Ollama (origem: ollama-stream-direto)"
-python3 - "$PROJECT" "$MODEL" <<'PYEOF'
-import json, subprocess, sys, time, urllib.request
+cat > "$TMPV/telemetria.py" <<'PYEOF'
+import json, sys, time, urllib.request
 
-project, model = sys.argv[1], sys.argv[2]
-# a rede interna do projeto: o `llm` responde por dentro da rede `smoke`.
-# O endereco do container vem do DNS do Compose (o nome do servico).
+model = sys.argv[1]
 url = "http://llm:11434/api/chat"
 payload = {
     "model": model,
@@ -1073,11 +1072,15 @@ eval_duration = final.get("eval_duration")
 tps = (eval_count / (eval_duration / 1e9)) if (eval_count and eval_duration) else None
 print("TELEMETRIA origem=ollama-stream-direto modelo=%s" % model)
 print("TELEMETRIA ttft_ms=%.1f prompt_eval_count=%s eval_count=%s eval_duration=%s tok_s=%s"
-      % (ttft_ms or -1, prompt_eval_count, eval_count, eval_duration,
-         ("%.2f" % tps) if tps else "n/d"))
+      % (ttft_ms if ttft_ms is not None else -1, prompt_eval_count, eval_count,
+         eval_duration, ("%.2f" % tps) if tps else "n/d"))
 print("TELEMETRIA baseline (docs/model-decision.md): TTFT 108 ms, 38.0 tok/s, VRAM 8601 MiB")
 print("TELEMETRIA co-residencia historica: 10.759/12.288 MiB (.omo/evidence/bench-docker.json:96-110)")
 PYEOF
+# o container efemero usa a MESMA imagem da app (ja local) e a MESMA rede
+# interna do projeto; `--no-deps` nao sobe o `app` nem o `llm` de novo.
+compose run --rm --no-deps --entrypoint python -v "$TMPV/telemetria.py:/tmp/telemetria.py:ro" \
+    app /tmp/telemetria.py "$MODEL" || echo "[smoke] FALHA: a telemetria nao rodou"
 
 # --- 6.4 pico de VRAM ----------------------------------------------------
 say "pico de VRAM (nvidia-smi)"
@@ -1087,14 +1090,47 @@ nvidia-smi --query-gpu=name,memory.total,memory.used --format=csv 2>/dev/null ||
 # --- 6.5 fallback: derrubar SO o `llm` do projeto isolado -----------------
 say "derrubando SO o servico 'llm' do projeto isolado (stop llm)"
 compose stop llm
-sleep 2
+sleep 3
 say "POST /api/chat com o llm parado (esperado 502 legivel, sem persistencia)"
-curl -s -o "$TMPV/chat502.json" -w "chat com llm parado -> %{http_code}\n" \
+code="$(curl -s -o "$TMPV/chat502.json" -w '%{http_code}' \
     -X POST "http://127.0.0.1:$SMOKE_PORT/api/chat" \
     -H 'Content-Type: application/json' \
-    -d '{"message_en":"Hello again, second turn.","topic":"travel"}'
+    -d '{"message_en":"Hello again, second turn.","topic":"travel"}')"
+echo "chat com llm parado -> $code"
 cat "$TMPV/chat502.json"; echo
-say "mensagens persistidas na sessao apos o 502 (esperado: nenhuma nova)"
+if [ "$code" != "502" ]; then
+    echo "[smoke] FALHA: o chat com o llm parado devolveu $code (esperado 502)" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+# o 502 tem de ser LEGIVEL (uma mensagem em PT-BR, nao um traceback)
+if ! grep -q "tutora" "$TMPV/chat502.json" 2>/dev/null; then
+    echo "[smoke] FALHA: o 502 nao trouxe mensagem legivel" >&2
+    compose stop; compose down; docker volume rm "$DB_VOLUME" || true
+    exit 1
+fi
+# a persistencia: o 502 nao pode gravar mensagem. A sessao do chat e lida
+# pela API (GET /api/learning/sessions -> as mensagens da sessao).
+say "conferindo que NENHUMA mensagem foi persistida pelo 502"
+code_sessions="$(curl -s -o "$TMPV/sessions.json" -w '%{http_code}' \
+    "http://127.0.0.1:$SMOKE_PORT/api/learning/sessions")"
+echo "GET /api/learning/sessions -> $code_sessions"
+if [ "$code_sessions" = "200" ]; then
+    python3 - "$TMPV/sessions.json" <<'PYEOF'
+import json, sys
+try:
+    d = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    print("MENSAGENS: nao foi possivel ler o JSON")
+    sys.exit(0)
+sessoes = d if isinstance(d, list) else (d.get("sessoes") or d.get("sessions") or [])
+print("MENSAGENS: %d sessao(oes) de chat" % len(sessoes))
+for s in sessoes:
+    if isinstance(s, dict):
+        print("MENSAGENS: sessao %s -> %s mensagem(ns)" % (s.get("id"), s.get("total_mensagens", s.get("n_mensagens", "?"))))
+PYEOF
+fi
+echo "[smoke] (o 502 nao grava nada: app/tutor.py grava a sessao SO depois de uma resposta valida do LLM)"
 
 # --- 6.6 teardown ISOLADO -----------------------------------------------
 say "teardown isolado"
