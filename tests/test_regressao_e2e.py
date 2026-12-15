@@ -201,6 +201,26 @@ def _chave_de(item_id: str) -> str:
     return str(item["answer_key"])
 
 
+def _chave_da_ocorrencia(item: dict) -> str:
+    """A resposta CERTA de um item ATRIBUÍDO (com a sua VARIANTE).
+
+    A variante `curta` (a exigência reduzida do plateau) troca a chave
+    pela PALAVRA curta da unidade — a chave que a OCORRÊNCIA congela
+    (é ela que o servidor avalia). A chave vem do MESMO módulo do
+    servidor (`app/plan.py`), que é a fonte da verdade do currículo;
+    a API pública NUNCA a expõe (a leitura aqui é do lado do
+    servidor, como o currículo é a fonte única).
+    """
+    if str(item.get("variante") or "") == "curta":
+        from app import plan as plan_module
+
+        indice = plan_module._indice_do_item(str(item.get("item_id") or ""))
+        return str(
+            plan_module._chave_curta(str(item.get("unit_id") or ""), indice)
+        )
+    return _chave_de(str(item["item_id"]))
+
+
 def _plano(client, unit_id=None):
     url = "/api/learning/plan/today"
     if unit_id:
@@ -262,7 +282,7 @@ def _resposta_do_item(item, *, correto=True):
     """A resposta ENTREGUE por um item (a chave curada ou a errada)."""
     if str(item.get("item_kind")) == "verificada":
         if correto:
-            return _chave_de(str(item["item_id"]))
+            return _chave_da_ocorrencia(item)
         return "resposta-errada-xyz"
     # Item de PRODUÇÃO: qualquer entrega não vazia é uma `praticada`.
     return PRODUCAO if correto else "xyz"
@@ -501,7 +521,7 @@ def test_fluxo_completo_do_aluno_ponta_a_ponta(client, db_file):
         client,
         session_id,
         verificada,
-        _chave_de(str(verificada["item_id"])),
+        _chave_da_ocorrencia(verificada),
         submission_id="reg-verificada-1",
     )
     assert resp.status_code == 200, resp.text
@@ -668,7 +688,7 @@ def _sessao_elegivel(client, db_file, user_id, prefixo, *, momento, avanca_relog
             client,
             session_id,
             item,
-            _chave_de(str(item["item_id"])),
+            _chave_da_ocorrencia(item),
             submission_id=f"{prefixo}-{posicao}-{item['item_id']}",
         )
         assert resp.status_code == 200, resp.text
@@ -882,7 +902,7 @@ def test_cadeia_publica_da_faixa_autorizacao_oferta_promocao(
             client,
             session_id,
             item,
-            _chave_de(str(item["item_id"])),
+            _chave_da_ocorrencia(item),
             submission_id=f"ato2-{posicao}-{item['item_id']}",
         )
         assert resp.status_code == 200, resp.text
@@ -923,7 +943,7 @@ def test_cadeia_publica_da_faixa_autorizacao_oferta_promocao(
         client,
         session_id,
         sondagem,
-        _chave_de(str(sondagem["item_id"])),
+        _chave_da_ocorrencia(sondagem),
         submission_id="ato3-sondagem-correta",
     )
     assert resp.status_code == 200, resp.text
@@ -1000,7 +1020,7 @@ def _responder_ate_a_sondagem(client, db_file, user_id, avanca_relogio, *, email
             client,
             session_id,
             item,
-            _chave_de(str(item["item_id"])),
+            _chave_da_ocorrencia(item),
             submission_id=f"ct-{posicao}-{item['item_id']}",
         )
         assert resp.status_code == 200, resp.text
@@ -1121,7 +1141,7 @@ def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
             client,
             session_id,
             item,
-            _chave_de(str(item["item_id"])),
+            _chave_da_ocorrencia(item),
             submission_id=f"cc1-{posicao}-{item['item_id']}",
         )
         assert resp.status_code == 200, resp.text
@@ -1136,7 +1156,7 @@ def test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove(
     # A PROVA DE STT: o aluno fala a resposta certa, o STT reconhece
     # com BAIXA CONFIANÇA (0.5) — a prova é emitido pelo `/api/stt`
     # (HTTP), amarrada à sessão, com o texto INALTERADO.
-    chave = _chave_de(str(sondagem["item_id"]))
+    chave = _chave_da_ocorrencia(sondagem)
     audio = _wav_de_teste()
     resp = client.post(
         "/api/stt",
@@ -1240,3 +1260,253 @@ def _wav_de_teste():
         wf.setframerate(16000)
         wf.writeframes(b"\x00\x00" * 16000)
     return buf.getvalue()
+
+
+# ---------------------------------------------------------------------------
+# (8e) O AJUSTE DO PLATEAU MANIFESTA-SE NOS DOIS DESTINOS E EM NENHUM OUTRO
+# ---------------------------------------------------------------------------
+
+
+def _plano_do_aluno(client, *, support_level, email="ana@example.com", user_id=None):
+    """O plano de hoje de um aluno com um `support_level` gravado.
+
+    O `support_level` é o que o MOTOR grava no plateau (o todo 5 é o
+    dono) — o teste só o PREPARA, pelo MESMO caminho de escrita do
+    motor (`user_learning.support_level`), sem tocar em `app/`.
+    """
+    user = _aluno(client, email=email)
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE user_learning SET support_level = ? WHERE user_id = ?",
+                (support_level, int(user["id"])),
+            )
+    finally:
+        conn.close()
+    plano = _plano(client)
+    subs = {}
+    for item in plano["itens"]:
+        for sub in (item.get("sub_itens") or []):
+            rotulo = str(sub.get("step_id") or "").rsplit("-", 1)[-1]
+            subs.setdefault(rotulo, sub)
+    return user, plano, subs
+
+
+def test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro(
+    client, db_file
+):
+    """(8e) O AJUSTE DO PLATEAU: `s3` com APOIO, `s2` com EXIGÊNCIA
+    REDUZIDA, `s4` sem NENHUMA das duas — e a bateria NÃO muda.
+
+    O que se prova, por HTTP:
+
+    - com `support_level='scaffold_alto'` (o que o motor grava no
+      plateau — todo 5), o item `s3` do plano seguinte **traz o APOIO**
+      (a frase-modelo da UNIDADE, que ensina) e o item `s2` tem a
+      **EXIGÊNCIA REDUZIDA** (resposta mais curta: uma palavra em vez
+      de uma frase);
+    - com `sem_scaffold`, o `s3` **não** traz apoio;
+    - o `s4` **não** recebe nenhuma das duas;
+    - **nenhuma** das duas altera a contagem da bateria
+      (`BAND_MIN_VERIFIED_ITEMS` continua 3).
+
+    O APOIO do `s3` NUNCA carrega a chave do item avaliado: a
+    frase-modelo vem da UNIDADE (com o branco `____`), e a resposta do
+    `s3` NÃO é a chave de nenhum item `verificada` — o apoio ENSINA,
+    não entrega a resposta.
+    """
+    # --- O CENÁRIO COM `scaffold_alto` (o plateau do motor) --------------
+    _, plano_alto, subs_alto = _plano_do_aluno(
+        client, support_level="scaffold_alto"
+    )
+    assert plano_alto["apoio"]["support_level"] == "scaffold_alto"
+    assert "s3" in plano_alto["apoio"]["passos"]
+    assert plano_alto["apoio"]["exigencia_reduzida"] is True
+
+    s3_alto = subs_alto["s3"]
+    s2_alto = subs_alto["s2"]
+
+    # (i) O `s3` TRAZ O APOIO.
+    assert s3_alto.get("apoio") is True, (
+        f"com scaffold_alto o s3 não traz apoio: {s3_alto.get('apoio')}"
+    )
+    apoio = s3_alto.get("support") or {}
+    frase = str(apoio.get("phrase") or "")
+    assert frase, "o s3 com apoio não traz a frase-modelo da unidade"
+    # A frase-modelo é da UNIDADE (ela tem o branco da produção).
+    assert "____" in frase, f"a frase-modelo não tem o branco: {frase!r}"
+    # O BANCO DE APOIO é da UNIDADE (palavras curadas dela).
+    banco = [str(p) for p in (apoio.get("word_bank") or [])]
+    assert banco, "o s3 com apoio não traz o banco de palavras da unidade"
+    vocab = {str(w["en"]) for w in curriculum.unit_vocab("A1-U1")}
+    assert all(p in vocab for p in banco), f"banco fora da unidade: {banco}"
+
+    # O APOIO NUNCA carrega a chave do item AVALIADO: a chave curada
+    # (o `answer_key` do servidor) de nenhum item `verificada` do plano
+    # pode aparecer no apoio do `s3`. A verificação lê o gabarito no
+    # CURRÍCULO (o servidor) — o gabarito nunca sai da API pública.
+    gabaritos = set()
+    for item in plano_alto["itens"]:
+        for sub in (item.get("sub_itens") or []):
+            if str(sub.get("item_kind")) != "verificada":
+                continue
+            bruto = curriculum.get_item(str(sub["item_id"])) or {}
+            if bruto.get("answer_key"):
+                gabaritos.add(str(bruto["answer_key"]))
+    assert gabaritos, "o plano não brought nenhum item verificável"
+    apoio_serializado = json.dumps(apoio, ensure_ascii=False).lower()
+    for gabarito in gabaritos:
+        assert gabarito.lower() not in apoio_serializado, (
+            f"o apoio do s3 carrega a chave do item avaliado: {gabarito!r}"
+        )
+
+    # (ii) O `s2` TEM A EXIGÊNCIA REDUZIDA (uma PALAVRA, não uma frase).
+    assert s2_alto.get("variante") == "curta", (
+        f"com scaffold_alto o s2 não é a variante curta: {s2_alto.get('variante')}"
+    )
+    assert s2_alto.get("item_type") == "translation", s2_alto.get("item_type")
+    enunciado = str(s2_alto.get("prompt_pt") or "")
+    assert "UMA palavra" in enunciado, (
+        f"o s2 curto não pede uma palavra: {enunciado!r}"
+    )
+    # A RESPOSTA ESPERADA é mais curta: uma palavra do vocabulário da
+    # unidade (e NÃO a frase de palavras-chave do `s2` normal).
+    assert "using the keywords" not in enunciado and "palavras-chave" not in enunciado
+
+    # (iii) A BATERIA NÃO MUDA (o ajuste NÃO soma nem tira itens).
+    assert plano_alto["bateria"]["alvo"] == scoring.BAND_MIN_VERIFIED_ITEMS
+    assert plano_alto["bateria"]["itens"] >= scoring.BAND_MIN_VERIFIED_ITEMS
+    assert plano_alto["bateria"]["completa"] is True
+    # Os itens da bateria são os MESMOS `item_id` (o `s2` continua
+    # sendo o MESMO item — só a VARIANTE da resposta muda).
+    ids_alto = sorted(
+        {
+            str(sub["item_id"])
+            for item in plano_alto["itens"]
+            for sub in (item.get("sub_itens") or [])
+            if str(sub.get("item_kind")) == "verificada"
+        }
+    )
+    assert len(ids_alto) >= scoring.BAND_MIN_VERIFIED_ITEMS
+
+    # --- O CENÁRIO COM `sem_scaffold` -----------------------------------
+    _, plano_sem, subs_sem = _plano_do_aluno(
+        client, support_level="sem_scaffold", email="bob@example.com"
+    )
+    assert plano_sem["apoio"]["support_level"] == "sem_scaffold"
+    assert plano_sem["apoio"]["passos"] == []
+    assert plano_sem["apoio"]["exigencia_reduzida"] is False
+
+    # (iv) Com `sem_scaffold`, o `s3` NÃO traz apoio.
+    assert subs_sem["s3"].get("apoio") is False, (
+        f"com sem_scaffold o s3 ainda traz apoio: {subs_sem['s3'].get('apoio')}"
+    )
+    # E o `s2` volta à exigência NORMAL (frase de palavras-chave).
+    assert subs_sem["s2"].get("variante") == "normal", (
+        f"com sem_scaffold o s2 não voltou ao normal: {subs_sem['s2'].get('variante')}"
+    )
+
+    # (v) A BATERIA TAMBÉM NÃO MUDA no cenário sem apoio (3 continua 3).
+    assert plano_sem["bateria"]["alvo"] == scoring.BAND_MIN_VERIFIED_ITEMS
+    ids_sem = sorted(
+        {
+            str(sub["item_id"])
+            for item in plano_sem["itens"]
+            for sub in (item.get("sub_itens") or [])
+            if str(sub.get("item_kind")) == "verificada"
+        }
+    )
+    assert ids_sem == ids_alto, (
+        f"o ajuste do plateau mudou a contagem da bateria: "
+        f"{ids_sem} != {ids_alto}"
+    )
+
+    # (vi) O `s4` NÃO RECEBE NENHUMA DAS DUAS (é a produção livre que
+    # conta para o domínio — regra 2).
+    # O `s4` só aparece no plano quando há fila de repetição; para
+    # observá-lo, o aluno precisa de um `s3` já praticado.
+    _sem_s4, plano_s4, subs_s4 = _plano_com_s4(
+        client, support_level="scaffold_alto", email="carla@example.com"
+    )
+    s4 = subs_s4.get("s4")
+    assert s4 is not None, "o cenário do s4 não trouxe o item de produção livre"
+    assert s4.get("apoio") in (None, False), (
+        f"o s4 recebeu o apoio do plateau: {s4.get('apoio')}"
+    )
+    assert s4.get("variante") == "normal", (
+        f"o s4 recebeu a exigência reduzida: {s4.get('variante')}"
+    )
+    # E o `s4` NUNCA entra na bateria (a produção livre não é `verificada`).
+    ids_s4 = [
+        str(sub["item_id"])
+        for item in plano_s4["itens"]
+        for sub in (item.get("sub_itens") or [])
+        if str(sub.get("item_kind")) == "verificada"
+    ]
+    assert not any(str(i).endswith("-s4-i1") for i in ids_s4), ids_s4
+
+
+def _plano_com_s4(client, *, support_level, email):
+    """O plano de um aluno que JÁ PRATICOU o `s3` (a fila oferece o `s4`).
+
+    A prática do `s3` é gravada pelo MESMO caminho de produção do
+    motor (`attempts/evidence_state='praticada'`) — o teste monta a
+    evidência do `s3` pela API, num dia anterior, e só então lê o
+    plano do dia seguinte (onde o `s4` entra como `repeat`).
+    """
+    user = _aluno(client, email=email)
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE user_learning SET support_level = ? WHERE user_id = ?",
+                (support_level, int(user["id"])),
+            )
+    finally:
+        conn.close()
+
+    # O dia 0: o `s3` é praticado (a entrega da produção guiada).
+    sessao = _abrir_plano(client)
+    session_id = int(sessao["session_id"])
+    itens = _itens_planos(sessao)
+    s3 = _item_por_step(itens, "s3")
+    assert s3 is not None, "o plano não trouxe o s3"
+    # O cursor: os itens ANTERIORES ao `s3` são respondidos antes.
+    indice = itens.index(s3)
+    for posicao, item in enumerate(itens[:indice]):
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _resposta_do_item(item),
+            submission_id=f"s4-prep-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+    resp = _submeter(
+        client,
+        session_id,
+        s3,
+        PRODUCAO,
+        submission_id="s4-prep-s3",
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["evidence_state"] == "praticada"
+    _encerrar(client, session_id)
+
+    # O dia seguinte: o `s4` entra na fila de repetição.
+    import app.learning as learn
+
+    learn._relogio_do_servidor = lambda: T0 + DIA
+    try:
+        plano = _plano(client)
+    finally:
+        learn._relogio_do_servidor = lambda: T0
+    subs = {}
+    for item in plano["itens"]:
+        for sub in (item.get("sub_itens") or []):
+            rotulo = str(sub.get("step_id") or "").rsplit("-", 1)[-1]
+            subs.setdefault(rotulo, sub)
+        if str(item.get("step_id") or "").endswith("-s4"):
+            subs["s4"] = item
+    return user, plano, subs
