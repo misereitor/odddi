@@ -2220,3 +2220,105 @@ a declarava obrigatoria foi CORRIGIDO (era uma instrucao falsa). As tags que
 ================================================================================
 24. VERIFICACAO DA RODADA 4
 ================================================================================
+
+--- 1) OS TRES MODOS ---
+
+  $ bash scripts/smoke_e2e.sh --preflight-only
+    exit=10
+    [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit
+        `46faab36ff678004012ecba98c5e9de1122be0bb`; esta onda não tem gate de build)
+
+  $ bash scripts/smoke_e2e.sh --all-variants
+    exit=0
+    CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+      total            = 13
+      contrariantes    = 11  (todas tem de ser RECUSADAS)
+      positivas        = 2  (todas tem de ser ACEITAS)
+      recusadas        = 11  (so as contrariantes)
+      aceitas          = 2  (as positivas)
+      positivas_quebradas = 0  (tem de ser 0)
+    [smoke] OK: as 11 contra-variantes foram RECUSADAS e as 2 positivas foram ACEITAS
+
+  $ bash scripts/smoke_e2e.sh --check-consistency
+    exit=0
+    [check] OK: hash unico do desfecho, consistente entre evidencia e nota
+
+--- 2) PROVAS DA RODADA 4 (9/9 mordem; copias em /tmp, nunca no branch) ---
+
+  D9 — hash FALSO marcado SUPERSEDED (tem de FALHAR):
+
+    PROBE d9-nota-motivo-vigente exit=1
+        [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef (linha 1 de
+                .omo/notepads/task21.md) NAO e um commit do repo — hash falso, mesmo marcado
+                SUPERSEDED
+        [check] FALHA: a consistencia do hash do desfecho NAO se verifica
+        PROBE d9-nota-motivo-vigente: DETECTOU (exit=1) — o hash falso marcado SUPERSEDED nao passa
+    PROBE d9-evidencia-motivo-vigente exit=1
+        PROBE d9-evidencia-motivo-vigente: DETECTOU (exit=1) — o hash falso marcado SUPERSEDED nao passa
+
+  D10 — codigo que a IMAGEM carrega, sujo (tem de ser RECUSADO):
+
+    PROBE d10-app-learning-py exit=10
+        arvore versionada (HEAD) vs disco: app/
+        [smoke] DESFECHO: SKIPPED (arvore versionada suja (conteudo em disco difere do
+            commitado em HEAD): app/; o smoke exige o codigo commitado)
+        PROBE d10-app-learning-py: MORDE (exit=10, gate de arvore)
+    PROBE d10-app-tutor-py exit=10      → MORDE (gate de arvore)
+    PROBE d10-app-db-py exit=10         → MORDE (gate de arvore)
+    PROBE d10-docs-runbook exit=10      → MORDE (gate de arvore)
+    PROBE d10-requirements exit=10      → MORDE (gate de arvore)
+    PROBE d10-compose-yaml exit=10      → MORDE (gate de arvore)
+    PROBE d10-compose-smoke exit=10     → MORDE (gate de arvore)
+
+    PROVAS QUE MORDERAM = 9
+    PROVAS QUE NAO MORDERAM = 0
+
+--- 3) OS CONTROLES ANTERIORES (regressao) ---
+
+  D1PROBE: OK — todas as 3 injecoes de hash falso foram DETECTADAS
+  D2MUT_EXIT=1
+  D2MUT: OK — o contador ERROU (exit=1) com a inversao reintroduzida: o gate do D2 tem
+      forca de prova
+  CONTROLES QUE MORDERAM = 17
+  CONTROLES QUE NAO MORDERAM = 0
+
+--- 4) HARNESS LOCAL DO `http_flow.py` (regressao do D6) ---
+
+  OK: todas as etapas HTTP bateram com o codigo esperado
+  [qa] http_flow.py exit=0
+
+--- 5) OS DEMAIS CONTROLES ---
+
+  audit_prod.sh --read-only   => exit 0 (ZERO operacao de Compose)
+  grep de segredo (briefing)  => 0 ocorrencias
+  gate de disco (bytes exatos)= RECUSA 26.843.545.599 / ACEITA 26.843.545.600
+  containers do smoke = 0 | volumes do smoke = 0 | redes do smoke = 0
+  projeto padrao intocado (app.db com o mesmo sha256/mtime/tamanho; volumes com o
+  mesmo CreatedAt; `docker images --digests` identico)
+
+================================================================================
+25. VERDICTO DA RODADA 4
+================================================================================
+
+| Defeito | Rodada 3 | Rodada 4 | Prova |
+|---|---|---|---|
+| D8b (MEDIO) — bloco de desfecho editado in-place + afirmacao falsa | ABERTO | **FECHADO** | a VERDADE esta registrada (secao 23) e o bloco ORIGINAL da rodada 2 esta reproduzido LITERALMENTE (nota e evidencia); nenhuma edicao in-place nova |
+| D9 (MENOR) — checker aceita hash falso marcado SUPERSEDED | ABERTO | **FECHADO** | 2/2 injecoes detectadas (exit 1) |
+| D10 (MENOR) — gate de arvore nao cobria `app/` | ABERTO | **FECHADO** | 7/7 sondas recusadas (exit 10) |
+| D11 (INFO) — prompt da telemetria != chat real | ABERTO | **FECHADO** | 4.341 chars, `IDENTICOS ao chat real? True` |
+| D12 (MENOR) — `!override` de networks redundante | ABERTO | **FECHADO** | tag removida; config resolvido IDENTICO (medido) |
+
+O desfecho **CONTINUA SKIPPED** e **nao mudou**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `46faab36ff678004012ecba98c5e9de1122be0bb`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado como LLM da app. O projeto padrao intocado.
+
+Continua NAO VERIFICADO (honesto):
+- **Voz continua em aparelho Android: nao verificado — requer aparelho real.**
+- O smoke **nao valida voz** (STT/TTS nao exercitados).
+- O roteiro `--run` **nao foi executado**; a parte que depende do Compose
+  (o `up`, a telemetria dentro da rede interna, o 502 com o `llm` parado e
+  o teardown) **nao foi exercitada**.

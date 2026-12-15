@@ -569,3 +569,36 @@ servico, e `!reset` no `build:`) foram **mantidas**.
 ## Controles negativos (rodada 4)
 
 Ver a secao de verificacao da evidencia (rodada 4).
+
+## Provas da rodada 4 (resumo)
+
+| Prova | Resultado |
+|---|---|
+| `--preflight-only` | **exit 10** — `SKIPPED (registro de build …)` |
+| `--all-variants` | **exit 0** — `total=13 / contr=11 / pos=2 / recusadas=11 / aceitas=2 / positivas_quebradas=0` |
+| `--check-consistency` (estado real) | **exit 0** |
+| D9: hash FALSO marcado SUPERSEDED (nota) | **exit 1** — detectado |
+| D9: hash FALSO marcado SUPERSEDED (evidência) | **exit 1** — detectado |
+| D10: `app/learning.py` sujo | **exit 10** — recusado |
+| D10: `app/tutor.py` sujo | **exit 10** — recusado |
+| D10: `app/db.py` sujo | **exit 10** — recusado |
+| D10: `docs/runbook.md` sujo | **exit 10** — recusado |
+| D10: `requirements.txt` sujo | **exit 10** — recusado |
+| D10: `compose.yaml` sujo | **exit 10** — recusado |
+| D10: `compose.smoke.yaml` sujo | **exit 10** — recusado |
+| regressão D1 (3 hash falsos) | **3/3 detectados** |
+| regressão D2 (inversão) | contador **errou** (exit 1) |
+| regressão controles (17) | **17/17 mordem** |
+| regressão D6 (harness local) | **14/14 etapas, exit 0** |
+| `audit_prod.sh --read-only` | **exit 0** (ZERO operação de Compose) |
+| grep de segredo | **0 ocorrências** |
+
+**9/9** provas novas da rodada 4 mordem; nenhuma regressão.
+
+## Continua NÃO verificado
+
+- **Voz contínua em aparelho Android: não verificado — requer aparelho real.**
+- O smoke **não valida voz** (STT/TTS não exercitados).
+- O roteiro `--run` **não foi executado** (o gate do registro aborta antes
+  do `up`); a parte que depende do Compose (o `up`, a telemetria na rede
+  interna, o 502 com o `llm` parado e o teardown) **não foi exercitada**.
