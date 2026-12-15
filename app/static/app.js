@@ -1055,71 +1055,380 @@ function cartaoFrase(phraseEn) {
   return cartao;
 }
 
-function cartaoCorrecao(correction, newVocab, repeatEn) {
-  var temCorrecao = !!(correction && (correction.corrected || correction.explanation_pt));
-  var palavras = Array.isArray(newVocab) ? newVocab : [];
-  if (!temCorrecao && palavras.length === 0) return null;
-  var cartao = elemento("div", "cartao-correcao");
-  cartao.appendChild(elemento("h3", null, "Correção"));
-  if (temCorrecao) {
-    if (correction.corrected) {
-      cartao.appendChild(elemento("p", null, "Em inglês: " + correction.corrected));
+/* ---------------- todo 16: ladder de reparo e correcao tolerante ----------------
+ *
+ * REGRAS NORMATIVAS que a tela obedece:
+ * - o DEGRAU EXIBIDO e o do SERVIDOR (`ladder_state` do todo 6, lido pelo
+ *   `rung` de `GET /api/learning/plan/current` do todo 7). O LLM apenas
+ *   SUGERE (`correction.rung_achieved`) e essa sugestao NUNCA e lida aqui
+ *   (regra 11: o LLM nao tem autoridade sobre degrau, tipo nem estado);
+ * - UMA intervencao por turno (`MAX_INTERRUPTIONS_PER_TURN = 1`) e UMA
+ *   familia por sessao (`ERROR_FAMILY_PER_SESSION = 1`);
+ * - a correcao e TOLERANTE: vem do servidor com `explanation_pt` (todo 10),
+ *   mas a tela sabe renderizar uma correcao sem explicacao — sempre com
+ *   texto em pt-BR, NUNCA com JSON cru, "{}" nem "null".
+ */
+
+/* Os 4 degraus do ladder (`app/errors.py:LADDER_RUNG_NAMES`), na ordem. */
+var DEGRAUS_LADDER = [
+  "recast", "clarification_request", "metalinguistic_clue", "explicit",
+];
+
+/* Rotulos em pt-BR: o aluno nunca ve o nome tecnico do degrau. */
+var ROTULOS_DEGRAU = {
+  recast: "Reformulação",
+  clarification_request: "Pergunta de esclarecimento",
+  metalinguistic_clue: "Pista sobre a frase",
+  explicit: "Explicação da regra",
+};
+
+/* O que o aluno faz em cada degrau (o "o que fazer a seguir"). */
+var ACOES_DEGRAU = {
+  recast: "Escreva de novo usando a frase reformulada pela Mia.",
+  clarification_request: "Responda à pergunta da Mia sobre o que você quis dizer.",
+  metalinguistic_clue: "Repare na pista que a Mia deu sobre a palavra ou a estrutura.",
+  explicit: "Leia a explicação da regra e escreva a frase de novo.",
+};
+
+/* As familias de erro (`app/errors.py:ERROR_FAMILIES`) em pt-BR. */
+var FAMILIAS_PT = {
+  tempo_verbal: "tempo verbal",
+  preposicao: "preposição",
+  ordem_pergunta: "ordem da pergunta",
+  cognato_falso: "cognato falso",
+  vocabulario: "vocabulário",
+  outro: "ajuste de vocabulário",
+};
+
+/* O indice do degrau (0..3) normalizado — fora da faixa, o primeiro
+ * degrau (a base do ladder). */
+function normalizaRung(rung) {
+  var n = Number(rung);
+  if (!Number.isFinite(n)) return 0;
+  n = Math.floor(n);
+  if (n < 0) return 0;
+  if (n > DEGRAUS_LADDER.length - 1) return DEGRAUS_LADDER.length - 1;
+  return n;
+}
+
+function rotuloDegrau(rung) {
+  return ROTULOS_DEGRAU[DEGRAUS_LADDER[normalizaRung(rung)]];
+}
+
+function acaoDoDegrau(rung) {
+  return ACOES_DEGRAU[DEGRAUS_LADDER[normalizaRung(rung)]];
+}
+
+/* O proximo degrau (o que vem DEPOIS do atual) — `null` no ultimo. */
+function proximoDegrau(rung) {
+  var n = normalizaRung(rung);
+  if (n >= DEGRAUS_LADDER.length - 1) return null;
+  return n + 1;
+}
+
+/* O degrau do SERVIDOR: `item_ativo.rung` do `plan/current` (derivado
+ * de `ladder_state`). A sugestao do LLM (`correction.rung_achieved`) NAO
+ * entra aqui — o valor autoritativo e o do servidor. */
+function degrauDoServidor(planCurrent) {
+  if (!planCurrent || typeof planCurrent !== "object") return 0;
+  var ativo = planCurrent.item_ativo;
+  if (!ativo || typeof ativo !== "object") return 0;
+  return normalizaRung(ativo.rung);
+}
+
+/* O estado de reparo do SERVIDOR (`nenhum`/`pendente`/`resolvido`). */
+function estadoDeReparoDoServidor(planCurrent) {
+  if (!planCurrent || typeof planCurrent !== "object") return "nenhum";
+  var ativo = planCurrent.item_ativo;
+  if (!ativo || typeof ativo !== "object") return "nenhum";
+  var estado = typeof ativo.repair_state === "string" ? ativo.repair_state : "";
+  return ["nenhum", "pendente", "resolvido"].indexOf(estado) >= 0 ? estado : "nenhum";
+}
+
+/* O estado da TELA do ladder (o degrau do servidor + a familia ativa
+ * da sessao + a intervencao ja exibida no turno). */
+var ladderAtual = { rung: 0, repair_state: "nenhum" };
+var familiaAtivaDaSessao = null;
+var intervencaoExibidaNoTurno = false;
+/* O texto do ALUNO no ultimo turno (o que ele escreveu) — o cartao de
+ * correcao mostra o ORIGINAL do aluno; a transcricao do STT NAO entra
+ * aqui (nada de audio/transcricao duplicado no DOM). */
+var ultimoTextoDoAluno = "";
+
+function resetarEstadoLadder() {
+  ladderAtual = { rung: 0, repair_state: "nenhum" };
+  familiaAtivaDaSessao = null;
+  intervencaoExibidaNoTurno = false;
+}
+
+/* Uma familia por sessao: a PRIMEIRA ativada NAO e substituida por
+ * outra — as demais nao trocam a mensagem ativa. */
+function ativaFamiliaDaSessao(familia) {
+  if (!familia || !FAMILIAS_PT[familia]) return familiaAtivaDaSessao;
+  if (!familiaAtivaDaSessao) familiaAtivaDaSessao = familia;
+  return familiaAtivaDaSessao;
+}
+
+/* A explicacao de FALLBACK (pt-BR) quando a correcao chega sem
+ * `explanation_pt`: o servidor ja a preenche (todo 10), mas a tela
+ * nunca mostra "{}"/"null"/JSON cru — ela completa com a familia
+ * ativa da sessao. */
+function explicacaoFallbackDaCorrecao(correcao, familiaSessao) {
+  var familia = familiaSessao
+    || (correcao && typeof correcao.family === "string" ? correcao.family : "");
+  if (familia && FAMILIAS_PT[familia]) {
+    return "Revise esta parte da frase: o ponto principal a corrigir agora é o uso de "
+      + FAMILIAS_PT[familia] + ".";
+  }
+  return "Revise esta parte da frase: ajuste o uso das palavras e a ordem para deixar a frase mais natural em inglês.";
+}
+
+/* A correcao NORMALIZADA (tolerante): so entram strings; a explicacao
+ * ausente vira a de fallback. A transcricao do aluno NUNCA entra aqui
+ * (o cartao nao carrega dado de audio/transcricao). */
+function normalizaCorrecao(correcao, familiaSessao, mostrarOriginal) {
+  if (!correcao || typeof correcao !== "object" || Array.isArray(correcao)) return null;
+  var corrected = typeof correcao.corrected === "string" ? correcao.corrected.trim() : "";
+  var original = typeof correcao.original === "string" ? correcao.original.trim() : "";
+  var explicacao = typeof correcao.explanation_pt === "string" ? correcao.explanation_pt.trim() : "";
+  if (!corrected && !original && !explicacao) return null;
+  /* A familia ativa da SESSAO nao e trocada por outra (uma familia por
+   * sessao): as demais nao substituem a mensagem ativa. */
+  var familia = ativaFamiliaDaSessao(
+    (correcao.family && FAMILIAS_PT[correcao.family]) ? correcao.family : null);
+  if (!explicacao) explicacao = explicacaoFallbackDaCorrecao(correcao, familia || familiaSessao);
+  return {
+    original: (mostrarOriginal === false) ? "" : original,
+    corrected: corrected,
+    explicacao: explicacao,
+    familia: familia || familiaSessao || null,
+    repeat_en: typeof correcao.repeat_en === "string" ? correcao.repeat_en : "",
+  };
+}
+
+/* As intervencoes CANDIDATAS do turno (as correcoes que chegaram).
+ * O TURNO mostra no MAXIMO UMA: o segundo erro do mesmo turno nao gera
+ * uma segunda intervencao — e a conversa NAO fica bloqueada. */
+function intervencoesDoTurno(payload, mostrarOriginal) {
+  var lista = [];
+  if (!payload || typeof payload !== "object") return lista;
+  var candidatas = [];
+  if (Array.isArray(payload.correction)) candidatas = candidatas.concat(payload.correction);
+  else if (payload.correction) candidatas.push(payload.correction);
+  if (Array.isArray(payload.corrections)) candidatas = candidatas.concat(payload.corrections);
+  for (var i = 0; i < candidatas.length; i++) {
+    var normalizada = normalizaCorrecao(candidatas[i], familiaAtivaDaSessao, mostrarOriginal);
+    if (normalizada) lista.push(normalizada);
+  }
+  return lista;
+}
+
+/* O LADDER visivel: os 4 degraus com rotulo em pt-BR e o degrau atual
+ * (do servidor) marcado. */
+function renderizarLadder(estado) {
+  var atual = estado || ladderAtual;
+  var rung = normalizaRung(atual && atual.rung);
+  var repairState = (atual && typeof atual.repair_state === "string")
+    ? atual.repair_state : "nenhum";
+  var lista = $("ladder-degraus");
+  if (lista) {
+    lista.textContent = "";
+    for (var i = 0; i < DEGRAUS_LADDER.length; i++) {
+      var item = elemento("li", "ladder-degrau" + (i === rung ? " degrau-atual" : ""));
+      item.setAttribute("data-rung", String(i));
+      if (i === rung) item.setAttribute("aria-current", "step");
+      item.appendChild(elemento("span", "ladder-numero", String(i + 1)));
+      item.appendChild(elemento("span", "ladder-nome", ROTULOS_DEGRAU[DEGRAUS_LADDER[i]]));
+      lista.appendChild(item);
     }
-    var acoesEn = elemento("div", "acoes");
-    var btnEn = elemento("button", "secundario", "▶ Ouvir correção em inglês");
-    btnEn.type = "button";
-    btnEn.addEventListener("click", async function () {
+  }
+  var estadoEl = $("ladder-estado");
+  if (estadoEl) {
+    var texto = "Agora: " + rotuloDegrau(rung) + " (degrau " + (rung + 1) + " de 4).";
+    if (repairState === "pendente") texto += " Há um reparo esperando por você.";
+    else if (repairState === "resolvido") texto += " O reparo foi resolvido.";
+    estadoEl.textContent = texto;
+  }
+  return { rung: rung, repair_state: repairState };
+}
+
+/* Aplica o estado do SERVIDOR (`plan/current`) na tela do ladder. */
+function aplicarEstadoLadder(planCurrent) {
+  ladderAtual = {
+    rung: degrauDoServidor(planCurrent),
+    repair_state: estadoDeReparoDoServidor(planCurrent),
+  };
+  renderizarLadder(ladderAtual);
+  return ladderAtual;
+}
+
+/* Le o degrau do servidor. Sem sessao de plano (ou servidor fora) o
+ * ladder nao se aplica — e NADA trava: a conversa segue. */
+async function atualizarEstadoLadder() {
+  try {
+    return aplicarEstadoLadder(await apiFetch("/api/learning/plan/current"));
+  } catch (e) {
+    renderizarLadder(ladderAtual);
+    return ladderAtual;
+  }
+}
+
+/* Dois textos SAO o mesmo texto? (a comparacao ignora a caixa e os
+ * espacos das pontas) */
+function mesmoTexto(a, b) {
+  if (!a || !b) return false;
+  return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
+
+/* O `original` da PRIMEIRA correcao do payload (o texto do aluno que
+ * o LLM quoting). Tolera `correction` como objeto OU lista. */
+function originalDoPayload(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  var candidatas = [];
+  if (Array.isArray(payload.correction)) candidatas = payload.correction;
+  else if (payload.correction) candidatas = [payload.correction];
+  if (Array.isArray(payload.corrections)) candidatas = candidatas.concat(payload.corrections);
+  for (var i = 0; i < candidatas.length; i++) {
+    var correcao = candidatas[i];
+    if (!correcao || typeof correcao !== "object") continue;
+    if (typeof correcao.original === "string" && correcao.original.trim()) {
+      return correcao.original.trim();
+    }
+  }
+  return "";
+}
+
+/* O ORIGINAL do aluno entra no cartao?
+ * - NO TURNO POR VOZ: **NUNCA** — o `original` e a TRANSCRICAO, que ja
+ *   esta na bolha do aluno e no painel de voz: repetirla no cartao
+ *   duplicaria o dado no DOM (MUST NOT (g));
+ * - NO TURNO POR TEXTO e na ABERTURA: **SIM** (o "antes" do
+ *   antes/depois). O texto do aluno aparece entao **UMA vez** no DOM:
+ *   quando o cartao carrega esse texto, a bolha do aluno NAO o repete
+ *   (ver `renderizarTurno`);
+ * - no HISTORICO: so quando o texto do aluno NAO esta visivel na
+ *   mensagem anterior (senao o texto do aluno apareceria 2x no DOM —
+ *   MUST NOT (g) tambem no reload). */
+function deveMostrarOriginal(original, textoAluno, origem) {
+  if (origem === "voice") return false;
+  if (origem === "historico") return !mesmoTexto(original, textoAluno);
+  return true;
+}
+
+/* O CARTAO DE CORRECAO ensinavel: o original, o corrigido, a razao em
+ * pt-BR e o que fazer a seguir (o degrau do ladder, do servidor). */
+function cartaoCorrecao(correcao, repeatEn, mostrarOriginal) {
+  if (!correcao) return null;
+  var cartao = elemento("div", "cartao-correcao");
+  cartao.setAttribute("data-ladder-rung", String(normalizaRung(ladderAtual.rung)));
+  cartao.appendChild(elemento("h3", null, "Correção"));
+  /* O degrau em uso agora (DO SERVIDOR): visivel no cartao. */
+  cartao.appendChild(elemento("p", "ladder-atual",
+    "Nível do reparo agora: " + rotuloDegrau(ladderAtual.rung) + "."));
+  if (mostrarOriginal && correcao.original) {
+    cartao.appendChild(elemento("p", "correcao-original",
+      "Você escreveu: “" + correcao.original + "”"));
+  }
+  if (correcao.corrected) {
+    cartao.appendChild(elemento("p", "correcao-corrigido",
+      "Assim em inglês: “" + correcao.corrected + "”"));
+  }
+  cartao.appendChild(elemento("p", "correcao-razao", "Por quê: " + correcao.explicacao));
+  var proximo = proximoDegrau(ladderAtual.rung);
+  var proximoTexto = acaoDoDegrau(ladderAtual.rung);
+  if (proximo !== null) {
+    proximoTexto += " Se ainda não sair, o próximo passo é: " + rotuloDegrau(proximo) + ".";
+  }
+  cartao.appendChild(elemento("p", "correcao-proximo", "O que fazer agora: " + proximoTexto));
+
+  var acoesEn = elemento("div", "acoes");
+  var btnEn = elemento("button", "secundario", "▶ Ouvir correção em inglês");
+  btnEn.type = "button";
+  btnEn.addEventListener("click", async function () {
+    try {
+      var dados = await fetchTtsReply(correcao.corrected, correcao.explicacao || null);
+      if (dados && dados.en_audio_url) await tocarAudio(dados.en_audio_url);
+      else mostrarErro("chat-erro", "Áudio em inglês indisponível no momento.");
+    } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
+  });
+  acoesEn.appendChild(btnEn);
+  cartao.appendChild(acoesEn);
+
+  /* R3: frase curta p/ ouvir e repetir, so quando houve correcao. */
+  var fraseRepetir = repeatEn || correcao.repeat_en || "";
+  if (fraseRepetir) {
+    var acoesRep = elemento("div", "acoes");
+    var btnRep = elemento("button", "secundario", "▶ Ouvir e repetir: " + fraseRepetir);
+    btnRep.type = "button";
+    btnRep.setAttribute("data-repeat-en", fraseRepetir);
+    btnRep.addEventListener("click", async function () {
       try {
-        var dados = await fetchTtsReply(correction.corrected, correction.explanation_pt || null);
-        if (dados && dados.en_audio_url) await tocarAudio(dados.en_audio_url);
-        else mostrarErro("chat-erro", "Áudio em inglês indisponível no momento.");
+        var dadosRep = await fetchTtsReply(fraseRepetir, null);
+        if (dadosRep && dadosRep.en_audio_url) await tocarAudio(dadosRep.en_audio_url);
+        else mostrarErro("chat-erro", "Áudio da frase para repetir indisponível no momento.");
       } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
     });
-    acoesEn.appendChild(btnEn);
-    cartao.appendChild(acoesEn);
-    /* R3: frase curta p/ ouvir e repetir, so quando houve correcao. */
-    var fraseRepetir = repeatEn || (correction && correction.repeat_en) || "";
-    if (fraseRepetir) {
-      var acoesRep = elemento("div", "acoes");
-      var btnRep = elemento("button", "secundario", "▶ Ouvir e repetir: " + fraseRepetir);
-      btnRep.type = "button";
-      btnRep.setAttribute("data-repeat-en", fraseRepetir);
-      btnRep.addEventListener("click", async function () {
-        try {
-          var dadosRep = await fetchTtsReply(fraseRepetir, null);
-          if (dadosRep && dadosRep.en_audio_url) await tocarAudio(dadosRep.en_audio_url);
-          else mostrarErro("chat-erro", "Áudio da frase para repetir indisponível no momento.");
-        } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
-      });
-      acoesRep.appendChild(btnRep);
-      cartao.appendChild(acoesRep);
-    }
-    if (correction.explanation_pt) {
-      cartao.appendChild(elemento("p", null, "Em português: " + correction.explanation_pt));
-      var acoesPt = elemento("div", "acoes");
-      var btnPt = elemento("button", "secundario", "▶ Ouvir explicação em português");
-      btnPt.type = "button";
-      btnPt.addEventListener("click", async function () {
-        try {
-          var dadosPt = await fetchTtsReply(correction.corrected, correction.explanation_pt || null);
-          if (dadosPt && dadosPt.pt_audio_url) await tocarAudio(dadosPt.pt_audio_url);
-          else mostrarErro("chat-erro", "Áudio em português indisponível no momento.");
-        } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
-      });
-      acoesPt.appendChild(btnPt);
-      cartao.appendChild(acoesPt);
-    }
+    acoesRep.appendChild(btnRep);
+    cartao.appendChild(acoesRep);
   }
-  if (palavras.length > 0) {
-    var titulo = elemento("p", null, "Palavras novas:");
-    cartao.appendChild(titulo);
-    var lista = document.createElement("ul");
-    palavras.forEach(function (item) {
-      var texto = item.en + (item.pt ? " = " + item.pt : "");
-      lista.appendChild(elemento("li", null, texto));
+
+  var acoesPt = elemento("div", "acoes");
+  var btnPt = elemento("button", "secundario", "▶ Ouvir explicação em português");
+  btnPt.type = "button";
+  btnPt.addEventListener("click", async function () {
+    try {
+      var dadosPt = await fetchTtsReply(correcao.corrected, correcao.explicacao || null);
+      if (dadosPt && dadosPt.pt_audio_url) await tocarAudio(dadosPt.pt_audio_url);
+      else mostrarErro("chat-erro", "Áudio em português indisponível no momento.");
+    } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
+  });
+  acoesPt.appendChild(btnPt);
+  cartao.appendChild(acoesPt);
+
+  /* O REPARO chega como SUGESTAO: o aluno aceita a frase ou tenta de
+   * novo. O clique NUNCA move o degrau — quem move e o resultado
+   * observavel do servidor (todo 6 (d) + todo 8 (r)). */
+  var acoesReparo = elemento("div", "acoes reparo-acoes");
+  if (correcao.corrected) {
+    var btnAceitar = elemento("button", "secundario", "Usar esta sugestão");
+    btnAceitar.type = "button";
+    btnAceitar.setAttribute("data-reparo", "aceitar");
+    btnAceitar.addEventListener("click", function () {
+      var entrada = $("message-input");
+      if (!entrada) return;
+      entrada.value = correcao.corrected;
+      salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, entrada.value);
+      entrada.focus();
     });
-    cartao.appendChild(lista);
+    acoesReparo.appendChild(btnAceitar);
   }
+  var btnTentar = elemento("button", "secundario", "Tentar de novo");
+  btnTentar.type = "button";
+  btnTentar.setAttribute("data-reparo", "tentar-de-novo");
+  btnTentar.addEventListener("click", function () {
+    var entrada = $("message-input");
+    if (entrada && entrada.focus) entrada.focus();
+  });
+  acoesReparo.appendChild(btnTentar);
+  cartao.appendChild(acoesReparo);
+  return cartao;
+}
+
+/* As PALAVRAS novas do turno (cartao proprio: sem correcao nao existe
+ * cartao de correcao na tela). */
+function cartaoPalavrasNovas(palavras) {
+  var lista = palavras;
+  if (!Array.isArray(lista)) lista = [];
+  if (lista.length === 0) return null;
+  var cartao = elemento("div", "cartao-palavras");
+  cartao.appendChild(elemento("p", null, "Palavras novas:"));
+  var ul = document.createElement("ul");
+  lista.forEach(function (item) {
+    var en = item && item.en ? String(item.en) : "";
+    var pt = item && item.pt ? " = " + String(item.pt) : "";
+    ul.appendChild(elemento("li", null, en + pt));
+  });
+  cartao.appendChild(ul);
   return cartao;
 }
 
@@ -1145,11 +1454,32 @@ function balaoTutor(payload, correction) {
   return balao;
 }
 
-function renderizarRespostaTutora(payload) {
+/* O limite de intervencoes e POR TURNO: quem INICIA um turno declara
+ * isso (`novoTurno`) — assim o cartao de um turno novo nunca herda o
+ * estado do turno anterior (e o `renderizarRespostaTutora` sozinho,
+ * fora de um turno, comeca um turno novo). */
+function renderizarRespostaTutora(payload, mostrarOriginal, novoTurno) {
   var lista = $("chat-messages");
   if (!lista) return null;
-  var cartao = cartaoCorrecao(payload.correction, payload.new_vocab, payload.repeat_en);
-  if (cartao) lista.appendChild(cartao);
+  if (novoTurno !== false) intervencaoExibidaNoTurno = false;
+  /* O `mostrarOriginal` ausente (a ABERTURA, que nao tem turno do
+   * aluno) NAO pode perder o original do cartao (criterio (e)): sem
+   * ele, o original e o do payload. */
+  if (mostrarOriginal === undefined || mostrarOriginal === null) {
+    mostrarOriginal = deveMostrarOriginal(
+      originalDoPayload(payload), "", "abertura");
+  }
+  /* UMA intervencao por turno: o segundo erro do mesmo turno NAO vira
+   * uma segunda intervencao — e a conversa NAO fica bloqueada. */
+  var intervencoes = intervencoesDoTurno(payload, mostrarOriginal);
+  var limite = intervencaoExibidaNoTurno ? 0 : 1;
+  for (var i = 0; i < intervencoes.length && i < limite; i++) {
+    var cartao = cartaoCorrecao(intervencoes[i], payload.repeat_en, mostrarOriginal);
+    if (cartao) lista.appendChild(cartao);
+  }
+  if (intervencoes.length > 0) intervencaoExibidaNoTurno = true;
+  var palavras = cartaoPalavrasNovas(payload.new_vocab);
+  if (palavras) lista.appendChild(palavras);
   var frase = cartaoFrase(payload.phrase_en);
   if (frase) lista.appendChild(frase);
   var balao = balaoTutor(payload, payload.correction);
@@ -1158,19 +1488,44 @@ function renderizarRespostaTutora(payload) {
   return balao;
 }
 
-function renderizarTurno(textoAluno, payload) {
+/* A ABERTURA da conversa: nao ha turno do aluno, entao nao ha bolha
+ * duplicando o `original` — o cartao e ensinavel por completo (criterio
+ * (e)) e a intervencao do turno recomeca. */
+function renderizarAberturaTutora(payload) {
+  intervencaoExibidaNoTurno = false;
+  return renderizarRespostaTutora(payload, undefined);
+}
+
+function renderizarTurno(textoAluno, payload, origem) {
   var lista = $("chat-messages");
   if (!lista) return null;
-  lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
-  return renderizarRespostaTutora(payload);
+  ultimoTextoDoAluno = (textoAluno || "").trim();
+  /* O `original` do payload (o texto do aluno que o LLM quoting) — o
+   * caminho de LISTA (`correction` como array) tambem e lido. */
+  var original = originalDoPayload(payload);
+  var mostrarOriginal = deveMostrarOriginal(original, ultimoTextoDoAluno, origem);
+  /* O texto do aluno aparece **UMA vez** no DOM: se o cartao vai
+   * carregar o `original` (o "antes" do antes/depois), a bolha do aluno
+   * NAO o repete (MUST NOT (g): nada duplicado no DOM). */
+  var originalNaBolha = mostrarOriginal && mesmoTexto(original, ultimoTextoDoAluno);
+  if (!originalNaBolha) {
+    lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
+  }
+  return renderizarRespostaTutora(payload, mostrarOriginal);
 }
 
 function renderizarHistorico(mensagens) {
   var lista = $("chat-messages");
   if (!lista) return;
   lista.textContent = "";
+  /* O texto do ALUNO do ultimo turno visto (o `text_en` da mensagem do
+   * aluno). O `original` da correcao e o MESMO texto: quando ele esta
+   * visivel na bolha, o cartao NAO o repete (MUST NOT (g) — no reload
+   * o texto do aluno apareceria 2x no DOM). */
+  var ultimoTextoDoAluno = "";
   (mensagens || []).forEach(function (msg) {
     if (msg.role === "user") {
+      ultimoTextoDoAluno = (msg.text_en || "").trim();
       lista.appendChild(elemento("div", "balao balao-aluno", msg.text_en || ""));
     } else {
       var correction = null;
@@ -1198,8 +1553,26 @@ function renderizarHistorico(mensagens) {
         phrase_en: (correction && correction.phrase_en) || metaHist.phrase_en || null,
         main_lang: (correction && correction.main_lang) || metaHist.main_lang || null,
       };
-      var cartao = cartaoCorrecao(correction, []);
-      if (cartao) lista.appendChild(cartao);
+      /* O historico usa o MESMO cartao tolerante do turno (uma correcao
+       * antiga sem `explanation_pt` continua legivel em pt-BR). O
+       * `original` so entra quando ele NAO esta visivel na bolha do
+       * aluno acima (MUST NOT (g) — o texto do aluno nao duplica). */
+      var originalHist = "";
+      if (correction && typeof correction === "object"
+        && typeof correction.original === "string") {
+        originalHist = correction.original.trim();
+      }
+      var mostrarOriginalHist = deveMostrarOriginal(
+        originalHist, ultimoTextoDoAluno, "historico");
+      /* Cada mensagem da tutora e um TURNO proprio: o limite de uma
+       * intervencao por turno vale por mensagem. */
+      intervencaoExibidaNoTurno = false;
+      var normalizada = normalizaCorrecao(
+        correction, familiaAtivaDaSessao, mostrarOriginalHist);
+      if (normalizada) {
+        var cartao = cartaoCorrecao(normalizada, "", mostrarOriginalHist);
+        if (cartao) lista.appendChild(cartao);
+      }
       var fraseHist = cartaoFrase(payloadHist.phrase_en);
       if (fraseHist) lista.appendChild(fraseHist);
       lista.appendChild(balaoTutor(payloadHist, correction));
@@ -1265,7 +1638,12 @@ async function enviarParaChat(texto, origem, signal, extras) {
   currentSessionId = dados.session_id;
   persistirSessaoSelecionada(currentSessionId);
   if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
-  renderizarTurno(limpo, dados);
+  /* O degrau do LADDER e o do SERVIDOR: o cliente le o `plan/current`
+   * (que expoe `rung` e `repair_state`) ANTES de desenhar o cartao —
+   * assim o cartao e o painel mostram o degrau vigente. A sugestao do
+   * LLM (`correction.rung_achieved`) NUNCA entra aqui (regra 11). */
+  await atualizarEstadoLadder();
+  renderizarTurno(limpo, dados, origem);
   recolherPreChat();
   atualizarBotaoEncerrar();
   /* Resposta chegou: libera o campo ja (o audio automatico nao segura o texto). */
@@ -2022,8 +2400,14 @@ async function enviarFalaAoChat(transcricao, turnId) {
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
     var chaveRender = turnId + "|" + dados.assistant_message_id;
+    /* O degrau do SERVIDOR e lido ANTES do cartao (o cartao mostra o
+     * degrau vigente). */
+    await atualizarEstadoLadder();
     if (!(dados.deduplicated && voz.renderizados[chaveRender])) {
-      renderizarTurno(transcricao, dados);
+      /* A voz mostra o ORIGINAL? Nao: a transcricao ja esta na bolha do
+       * aluno (e no painel de voz) — repetirla no cartao duplicaria o
+       * dado no DOM. */
+      renderizarTurno(transcricao, dados, "voice");
       voz.renderizados[chaveRender] = true;
     }
     recolherPreChat();
@@ -2131,7 +2515,7 @@ async function abrirTurnoVoz() {
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
-    renderizarRespostaTutora(dados);
+    renderizarAberturaTutora(dados);
     recolherPreChat();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
@@ -2517,7 +2901,10 @@ async function comecarConversa() {
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
-    renderizarRespostaTutora(dados);
+    /* O degrau do SERVIDOR antes do cartao (o cartao mostra o degrau
+     * vigente). */
+    await atualizarEstadoLadder();
+    renderizarAberturaTutora(dados);
     recolherPreChat();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
@@ -2613,6 +3000,10 @@ async function encerrarConversa() {
 function resetarTelaNovaConversa() {
   currentSessionId = null;
   contextoUnidadeId = null;
+  /* Todo 16: uma sessao nova = uma familia nova. O estado do ladder
+   * volta ao do SERVIDOR (que e lido de novo). */
+  resetarEstadoLadder();
+  renderizarLadder(ladderAtual);
   persistirSessaoSelecionada(null);
   var seletor = $("lista-sessoes");
   if (seletor) seletor.value = "";
@@ -2641,6 +3032,10 @@ async function initChat() {
   aplicarCopiaModoConversa(
     perfilModo && perfilModo.prefs ? perfilModo.prefs.conversation_mode : null);
   definirPillEstado("pronta");
+  /* Todo 16: o ladder comeca no degrau do SERVIDOR (a sessao de plano
+   * ativa). Sem sessao de plano, o ladder fica no degrau 0 — e a
+   * conversa segue normal. */
+  await atualizarEstadoLadder();
   /* R3: pre-chat — query params dos cards da home pre-selecionam e NAO
    * auto-abrem a sessao anterior (a abertura cria uma nova). */
   var veioComParams = aplicarQueryPreChat();
@@ -2757,12 +3152,15 @@ async function initChat() {
     seletor.addEventListener("change", async function () {
       currentSessionId = seletor.value ? Number(seletor.value) : null;
       persistirSessaoSelecionada(currentSessionId);
+      /* Trocar de sessao = trocar de familia ativa (uma por sessao). */
+      resetarEstadoLadder();
       if (!currentSessionId) {
         var lista = $("chat-messages");
         if (lista) lista.textContent = "";
         mostrarOculto("resumo-sessao", true);
         expandirPreChat();
         atualizarBotaoEncerrar();
+        renderizarLadder(ladderAtual);
         return;
       }
       try {
@@ -2771,6 +3169,7 @@ async function initChat() {
         mostrarOculto("resumo-sessao", true);
         recolherPreChat();
         atualizarBotaoEncerrar();
+        await atualizarEstadoLadder();
       } catch (e) { mostrarErro("chat-erro", "Não foi possível carregar a conversa: " + e.message); }
     });
   }
@@ -5119,5 +5518,35 @@ if (typeof module !== "undefined" && module.exports) {
     rotuloEstadoPasso: rotuloEstadoPasso,
     rotuloTipoPasso: rotuloTipoPasso,
     passoAtivoDaEscada: passoAtivoDaEscada,
+    DEGRAUS_LADDER: DEGRAUS_LADDER,
+    ROTULOS_DEGRAU: ROTULOS_DEGRAU,
+    ACOES_DEGRAU: ACOES_DEGRAU,
+    FAMILIAS_PT: FAMILIAS_PT,
+    normalizaRung: normalizaRung,
+    rotuloDegrau: rotuloDegrau,
+    acaoDoDegrau: acaoDoDegrau,
+    proximoDegrau: proximoDegrau,
+    degrauDoServidor: degrauDoServidor,
+    estadoDeReparoDoServidor: estadoDeReparoDoServidor,
+    normalizaCorrecao: normalizaCorrecao,
+    intervencoesDoTurno: intervencoesDoTurno,
+    explicacaoFallbackDaCorrecao: explicacaoFallbackDaCorrecao,
+    deveMostrarOriginal: deveMostrarOriginal,
+    mesmoTexto: mesmoTexto,
+    originalDoPayload: originalDoPayload,
+    ativaFamiliaDaSessao: ativaFamiliaDaSessao,
+    resetarEstadoLadder: resetarEstadoLadder,
+    renderizarLadder: renderizarLadder,
+    aplicarEstadoLadder: aplicarEstadoLadder,
+    atualizarEstadoLadder: atualizarEstadoLadder,
+    cartaoCorrecao: cartaoCorrecao,
+    cartaoPalavrasNovas: cartaoPalavrasNovas,
+    renderizarAberturaTutora: renderizarAberturaTutora,
+    enviarParaChat: enviarParaChat,
+    enviarFalaAoChat: enviarFalaAoChat,
+    comecarConversa: comecarConversa,
+    renderizarRespostaTutora: renderizarRespostaTutora,
+    renderizarTurno: renderizarTurno,
+    renderizarHistorico: renderizarHistorico,
   };
 }

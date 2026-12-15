@@ -129,6 +129,12 @@
     <button type="button" id="btn-voz-ver-completa" class="secundario" aria-expanded="true" aria-controls="chat-messages">ver conversa completa</button>
   </section>
 
+  <section class="cartao" id="ladder-painel" aria-labelledby="titulo-ladder">
+    <h2 id="titulo-ladder">Nível do reparo</h2>
+    <p id="ladder-estado" role="status" aria-live="polite">Agora: Reformulação (degrau 1 de 4).</p>
+    <ol id="ladder-degraus" class="ladder-degraus" aria-label="Degraus do reparo"></ol>
+  </section>
+
   <div id="chat-messages" aria-live="polite"></div>
 
   <section class="cartao oculto" id="resumo-sessao" aria-labelledby="titulo-resumo">
