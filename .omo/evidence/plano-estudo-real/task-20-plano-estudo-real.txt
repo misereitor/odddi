@@ -520,13 +520,297 @@ testes — 5 novos, 0 alterado, 0 removido.
    .../{evidence/plano-estudo-real => qa}/qa_task4.py |    0
    .../{evidence/plano-estudo-real => qa}/qa_task9.py |    0
    tests/test_regressao_e2e.py                        | 1512 ++++++++++++++++++++
-  23 files changed, 5103 insertions(+), 4 deletions(-)
+  23 files changed, 5103 insertions(+), 4 deletions(-)   <-- VALOR ERRADO (D3)
 
-  As 4 linhas alteradas (`-4`) são as 4 substituições de saneamento
-  descritas na seção 5 — nenhuma linha probatória foi removida.
+  O número acima foi escrito à MÃO e não bate com o medido. O valor
+  REAL (medido por comando, na seção 11) e o que vale:
+
+    $ git diff --shortstat 4bd3f69 HEAD
+    23 files changed, 5561 insertions(+), 21 deletions(-)
 
   `.omo/briefs/` NÃO é versionado por este branch (o `git rm --cached`
   o desversionou: o dono é o root).
+
+==============================================================================
+11) RODADA DE REPARO — o verificador `ses_d84b9f2a2ffelWEB2KgXkp18tB`
+    CONFIRMOU 8/10 e apontou 3 defeitos (D2, D3, D4) + 2 infos (D5, D6)
+==============================================================================
+
+Esta seção é um APPEND: ela registra o que foi corrigido depois da
+primeira entrega, com a PROVA DE MORDIDA de cada correção (a mutação
+aplicada numa CÓPIA em `/tmp` — nunca no branch — e as DUAS saídas:
+sem a mutação o teste passa; com a mutação o teste FALHA).
+
+O verificador CONFIRMOU (o que NÃO mudou):
+  * os 8 critérios de aceite passam;
+  * `pytest -q` → 993 passed (baseline `4bd3f69` = 988);
+  * `node --check` → exit 0; grep do aceite (6) → 0;
+  * 20/20 evidências presentes, com comando + saída;
+  * AST-diff de `tests/` → 0 assert removido, 0 alterado, 0 função
+    deletada;
+  * `git diff -- app/ scripts/ docs/ …` → VAZIO.
+
+------------------------------------------------------------------------------
+11.1) D2 (MÉDIO) — O 8c1 PROVAVA O CAMINHO ERRADO
+------------------------------------------------------------------------------
+
+O QUE O VERIFICADOR MEDIU:
+  * o engine FAKE transcrevia literalmente "amigo" e o teste submete a
+    CHAVE — logo o `text_hash` da prova NÃO batia com o texto
+    submetido e o `details_json` saía com `edited: true`;
+  * o caminho exercitado era o **P4 (texto editado)**, e não o **P6
+    (baixa confiança)** que o briefing pede;
+  * remover `if confidence_low: return "desconhecida"` de
+    `app/scoring.py` mantinha **5 passed** — o arquivo do 20 NÃO
+    mordia a mutação.
+
+POR QUE A MUTAÇÃO ISOLADA NÃO MORVIA (investigado na cópia `/tmp`):
+o motor tem DOIS guardas redundantes para o rebaixamento por baixa
+confiança — o MARCADOR (`confidence_low`, derivado do comprovante) e o
+VALOR (`confidence < STT_MIN_CONFIDENCE`, lido da prova). Com a prova
+real (`confidence=0.5`) os DOIS disparam juntos: remover só o marcador
+é um no-op de COMPORTAMENTO (é por isso que o verificador mediu "5
+passed"), e remover os DOIS é o que muda o resultado.
+
+O QUE FOI CORRIGIDO (NO TESTE — o produto está CORRETO):
+  * o engine FAKE agora tem `transcreve(texto)` e o 8c1 o chama com a
+    PRÓPRIA RESPOSTA do aluno → a prova é **ÍNTEGRA** e o texto
+    **INALTERADO** (o `text_hash` da prova = o do texto submetido);
+  * o 8c1 passa a AFIRMAR o caminho exercitado, lendo o
+    `details_json` gravado:
+      - `confidence_low is True`  (o marcador de baixa confiança);
+      - `edited is not True`       (NÃO é o caminho do texto editado);
+      - `origin == "fala"`         (a prova íntegra foi reconhecida);
+  * e fixa o CONTRATO NORMATIVO do marcador ISOLADO (o valor
+    ausente): com `confidence=None`, SÓ o marcador pode rebaixar — é
+    isso que torna a remoção do marcador OBSERVÁVEL.
+
+  $ grep -n "engine.transcreve\|confidence_low\|origin.*fala" \
+      tests/test_regressao_e2e.py
+  (as asserções novas estão em `test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove`)
+
+PROVA DE MORDIDA — CONTROLE 1 (D2):
+  A MUTAÇÃO EXATA do verificador (C8): remover
+  `if confidence_low: return "desconhecida"` de `app/scoring.py`.
+
+  SEM a mutação (baseline da cópia):
+    $ python3 -m pytest -q tests/test_regressao_e2e.py
+    .....                                                                    [100%]
+    5 passed in 9.33s
+
+  COM a mutação:
+    $ python3 -m pytest -q tests/test_regressao_e2e.py
+    E       AssertionError: o marcador de baixa confiança deixou de rebaixar a evidência
+    E       assert 'verificada' == 'desconhecida'
+    FAILED tests/test_regressao_e2e.py::test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove
+    1 failed, 4 passed in 10.97s
+
+  → **MORDE** ✅ (antes: 5 passed; agora: 1 failed)
+
+PROVA DE MORDIDA — CONTROLE 2 (D2):
+  Forçar `edited: true` no `details_json` do 8c1
+  (`marcadores['edited'] = True` em `app/scoring.py`).
+
+  COM a mutação:
+    E       assert True is not True
+    E        +  where True = <built-in method get of dict object at 0x7f260d01d540>('edited')
+    E        +    +  where True = {'action': 'transcricao', 'confidence_low': True,
+    E        +      'digest_bruto': '0ecf6c7305ccfdd42914de19e38b80eebcbe6efc4f8567f0fda61520df6e8a74', ...}.get
+    FAILED tests/test_regressao_e2e.py::test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove
+    1 failed, 4 passed in 9.34s
+
+  → **MORDE** ✅ (o 8c1 não pode mais ser o caminho do texto editado)
+
+PROVA DE MORDIDA — a mutação do verificador C8(v3) (as DUAS regras):
+  Remover as DUAS regras do rebaixamento por confiança:
+
+  COM a mutação:
+    E         + verificada
+    FAILED tests/test_regressao_e2e.py::test_cadeia_contra_teste_sondagem_nao_verificada_nao_promove
+    1 failed, 4 passed in 9.83s
+
+  → **MORDE** ✅
+
+------------------------------------------------------------------------------
+11.2) D4 (MÉDIO) — O AJUSTE VAZANDO PARA O `repeat`/`s4` NÃO ERA DETECTADO
+------------------------------------------------------------------------------
+
+O QUE O VERIFICADOR MEDIU:
+  * mutar `app/plan.py` para o item `repeat` trazer `variante="curta"`
+    (C12) ou `apoio=True` (C13) → **5 passed** (não morde);
+  * o motivo: as asserções do 8e olhavam só o `s4` que chega como
+    item de TOPO do `repeat`, e não o `apoio`/`variante` de um item
+    qualquer do plano.
+
+O QUE FOI CORRIGIDO (NO TESTE):
+  * a verificação do 8e passou a varrer o PLANO INTEIRO (itens de topo
+    E sub-itens) com `_vazou_ajuste(plano)`: o APOIO só pode ir para o
+    `s3` e a EXIGÊNCIA REDUZIDA só para o `s2` — qualquer outro item
+    que os receba é uma VAZÃO;
+  * foi acrescentado um SEGUNDO cenário para o `s4`
+    (`_plano_com_s4_na_tarefa_new`): o `s4` que entra como SUB-ITEM da
+    tarefa `new` (o outro caminho pelo qual o `s4` chega ao plano) — no
+    cenário antigo ele nunca aparecia, porque a tarefa `new` completava
+    a bateria com itens de OUTRA unidade da faixa;
+  * o cenário novo é montado PELA API (as práticas do `s3`/`s4` e as
+    avaliações dos itens fechados), sem `INSERT` direto em
+    `attempts`/`learning_sessions`.
+
+  Uma correção de ROTA ficou visível no caminho: o `unit_id` precisa
+  ir no CORPO do `plan/start` (e não só na query do GET) — sem ele o
+  servidor recalcula o plano do dia SEM a unidade e devolve
+  `409 plano_desatualizado`. Isso é o CONTRATO do produto (o `plan_id`
+  validado é o do plano com a unidade), e o teste passou a respeitá-lo.
+
+PROVA DE MORDIDA — CONTROLE 3 (D4):
+  O item `repeat` passa a trazer `apoio=True` (a mutação C13).
+
+  SEM a mutação (baseline):
+    5 passed in 9.33s
+
+  COM a mutação:
+    E       assert True in (None, False)
+    E        +  where True = <built-in method get of dict object at 0x7f93386c2540>('apoio')
+    E        +    +  where True = {'apoio': True, 'can_do': 'Cumprimentar pessoas e me apresentar em inglês',
+    E        +      'error_family': None, 'estimated_min': 4, ...}.get
+    FAILED tests/test_regressao_e2e.py::test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro
+    1 failed, 4 passed in 6.36s
+
+  → **MORDE** ✅
+
+PROVA DE MORDIDA — CONTROLE 4 (D4):
+  A EXIGÊNCIA REDUZIDA vaza para o `s4` (o `variante="curta"` no
+  sub-item `s4` da tarefa `new`).
+
+  COM a mutação:
+    E         - normal
+    E         + curta
+    FAILED tests/test_regressao_e2e.py::test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro
+    1 failed, 4 passed in 9.31s
+
+  → **MORDE** ✅
+
+PROVA DE MORDIDA — a mutação C12 do verificador (`repeat` com
+`variante="curta"`):
+
+  COM a mutação:
+    E         + curta
+    FAILED tests/test_regressao_e2e.py::test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro
+    1 failed, 4 passed in 6.88s
+
+  → **MORDE** ✅
+
+  E a bateria continua INTACTA pelo ajuste (o que o verificador
+  checou): `alvo=3`, `itens=5`, `completa=True` e os MESMOS `item_id`
+  entre `scaffold_alto` e `sem_scaffold` — as asserções do 8e
+  continuam travando isso.
+
+------------------------------------------------------------------------------
+11.3) D3 (MENOR) — O `--stat` FINAL SUBESTIMADO
+------------------------------------------------------------------------------
+
+O VERIFICADOR MEDIU: `git diff --shortstat 4bd3f69 HEAD` →
+`23 files changed, 5183 insertions(+), 4 deletions(-)`; a evidência
+citia `+5103` e a nota `+5132`.
+
+O NÚMERO REAL (medido por comando, agora):
+
+  $ git diff --shortstat 4bd3f69 HEAD
+  23 files changed, 5561 insertions(+), 21 deletions(-)
+
+  $ git diff --stat 4bd3f69 HEAD
+   .omo/evidence/plano-estudo-real/SUMMARY.md         |  116 ++
+   .../plano-estudo-real/task-1-plano-estudo-real.txt |  393 ++++
+   .../task-12-plano-estudo-real.txt                  |    2 +-
+   .../plano-estudo-real/task-15-plano-estudo-real.txt |  296 ++++
+   .../task-16-plano-estudo-real.txt                  |    2 +-
+   .../plano-estudo-real/task-19-plano-estudo-real.txt |  893 ++++++++++++
+   .../plano-estudo-real/task-2-plano-estudo-real.txt |  447 ++++++
+   .../plano-estudo-real/task-20-plano-estudo-real.txt |  533 ++++++
+   .../plano-estudo-real/task-3-plano-estudo-real.txt |  130 ++
+   .../plano-estudo-real/task-5-plano-estudo-real.txt |  359 +++++
+   .../plano-estudo-real/task-6-plano-estudo-real.txt |  346 +++++
+   .../plano-estudo-real/task-7-plano-estudo-real.txt |    4 +-
+   .omo/notepads/task20.md                            |  154 ++
+   .../plano-estudo-real => qa}/qa-todo11-srs.py      |    2 +-
+   .../plano-estudo-real => qa}/qa_task10.py          |    4 +-
+   .../plano-estudo-real => qa}/qa_task13.py          |    4 +-
+   .../plano-estudo-real => qa}/qa_task14.py          |    4 +-
+   .../plano-estudo-real => qa}/qa_task16.py          |    4 +-
+   .../plano-estudo-real => qa}/qa_task17.py          |    4 +-
+   .../plano-estudo-real => qa}/qa_task18.py          |    4 +-
+   .../{evidence/plano-estudo-real => qa}/qa_task4.py |    4 +-
+   .../{evidence/plano-estudo-real => qa}/qa_task9.py |    4 +-
+   tests/test_regressao_e2e.py                        | 1873 ++++++++++++++++++++
+  23 files changed, 5561 insertions(+), 21 deletions(-)
+
+  As 21 remoções são: as 4 substituições de saneamento (seção 5), as
+  17 linhas de caminho dos 9 scripts de QA movidos (seção 11.4) e as
+  substituições do `--stat` nesta própria evidência. Nenhuma linha
+  probatória foi removida.
+
+------------------------------------------------------------------------------
+11.4) O CAMINHO DA RAIZ NOS 9 SCRIPTS DE QA MOVIDOS (nota do root)
+------------------------------------------------------------------------------
+
+O root mediu que os 9 scripts movidos para `.omo/qa/` ficaram com o
+caminho da raiz 1 NÍVEL ERRADO (eles resolviam a raiz do repo FORA do
+repo). Correção aplicada no MESMO PADRÃO que o root usou no commit
+`7e2a7de` (na branch de integração):
+
+  * `Path(__file__).resolve().parents[3]` → `parents[2]` (8 scripts);
+  * `os.path.dirname(...)` x3 → x2 (o `qa-todo11-srs.py`);
+  * a linha de uso no docstring: `.omo/evidence/plano-estudo-real/qa_*`
+    → `.omo/qa/qa_*` (8 scripts).
+
+  A VERIFICAÇÃO (a raiz que cada script resolve agora):
+
+    $ python3 - <<'PY'   # (mede aexpressao de cada script)
+    qa-todo11-srs.py       -> /opt/odddi-wt/w4-todo20  OK
+    qa_task10.py           -> /opt/odddi-wt/w4-todo20  OK
+    qa_task13.py           -> /opt/odddi-wt/w4-todo20  OK
+    qa_task14.py           -> /opt/odddi-wt/w4-todo20  OK
+    qa_task16.py           -> /opt/odddi-wt/w4-todo20  OK
+    qa_task17.py           -> /opt/odddi-wt/w4-todo20  OK
+    qa_task18.py           -> /opt/odddi-wt/w4-todo20  OK
+    qa_task4.py            -> /opt/odddi-wt/w4-todo20  OK
+    qa_task9.py            -> /opt/odddi-wt/w4-todo20  OK
+
+  E OS 9 SCRIPTS CONTINUAM RODANDO (todos offline, DB temporário):
+
+    $ python3 .omo/qa/qa_task4.py        → TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM  (exit 0)
+    $ python3 .omo/qa/qa_task13.py       → total: 42 verificacoes / falhas: 0            (exit 0)
+    $ python3 .omo/qa/qa_task14.py       → QA todo 14: 40/40 ok                           (exit 0)
+    $ python3 .omo/qa/qa_task16.py       → QA todo 16: 48/48 ok                           (exit 0)
+    $ python3 .omo/qa/qa_task17.py       → QA do todo 17: 38/38 verificacoes OK          (exit 0)
+    $ python3 .omo/qa/qa_task18.py       → QA do todo 18: 15/15 ok                        (exit 0)
+    $ python3 .omo/qa/qa_task9.py        → TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM  (exit 0)
+    $ python3 .omo/qa/qa_task10.py       → total de verificações: 52 / falhas: 0           (exit 0)
+    $ python3 .omo/qa/qa-todo11-srs.py   → RESULTADO: todas as checagens do manual-QA passaram (exit 0)
+
+------------------------------------------------------------------------------
+11.5) D5/D6 — REGISTRADOS (sem correção nesta branch)
+------------------------------------------------------------------------------
+
+  * **D5 (INFO)** — o `git log` da branch expõe o e-mail real do autor
+    (o `task-7` foi saneado, o HISTÓRICO não). Não viola o aceite (6)
+    (que varre só `.omo/evidence/plano-estudo-real/`) e não é corrigido
+    aqui: reescrever o histórico dos commits seria uma operação
+    destrutiva e fora do escopo deste reparo (o briefing proíbe
+    reescrever os commits existentes). O root decide o destino do
+    histórico.
+  * **D6 (INFO)** — `.omo/qa/` tem os 9 scripts que existiam na base;
+    os das branches 15/19/21 são do root (que já moveu os 6 do todo 19
+    no commit `7e2a7de`). Não se mexeu nisso.
+
+  * **D1 (GRAVE)** — o aceite (6) reabre a cada merge porque as
+    branches 15/19/21 trazem scripts de QA com o termo de volta para
+    `.omo/evidence/plano-estudo-real/`. É DO ROOT (que já moveu e
+    saneou os 6 `qa_task19_*` e fará a varredura final). NESTA BRANCH
+    o grep continua em 0 e NENHUM termo sensível foi reintroduzido —
+    nem na evidência, nem no `SUMMARY.md`, nem na nota (o padrão do
+    aceite não é transcrito em lugar nenhum: ele CONTÉM o termo que a
+    própria evidência precisa zerar).
 
 ==============================================================================
 FIM DA EVIDÊNCIA DO TODO 20

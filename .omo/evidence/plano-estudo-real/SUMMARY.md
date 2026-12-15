@@ -59,10 +59,10 @@ Prova pública montada no **todo 20** (`tests/test_regressao_e2e.py`), por HTTP,
 | (8a) | 2 sessões elegíveis **ENCERRADAS** com accuracy >= 0.80 e retenção 7d >= 0.80 → a **3ª** sessão elegível (montada pelo `plan/start`) traz **1 item de sondagem** (`kind='sondagem'`, da faixa seguinte) | **PASS** |
 | (8b) | o aluno **acerta** a sondagem → `plan/finish` → `level/insights` devolve a faixa **promovida** (A1 → A2), `reason` não vazio e `level_history_json` com **1** entrada | **PASS** |
 | (8c) | **contra-teste**: sondagem **ERRADA** → a faixa **não** sobe, o `reason` nomeia "sondagem não acertada" e a sessão **continua elegível** | **PASS** |
-| (8c1) | **contra-teste da sondagem NÃO VERIFICADA**: resposta certa com prova STT de **baixa confiança** (0.5, prova íntegra, texto inalterado) → evidência `desconhecida` com `score=1.0` → a faixa **não** sobe e o `reason` nomeia "sondagem não verificada" | **PASS** |
+| (8c1) | **contra-teste da sondagem NÃO VERIFICADA** (caminho **P6 — baixa confiança**): o engine FAKE do teste transcreve a **PRÓPRIA resposta** do aluno → a prova STT é **íntegra** e o texto é **inalterado** (o `text_hash` da prova bate com o do texto submetido) e a `confidence` é **0.5**; o `details_json` é lido e tem de trazer `confidence_low: True` e `origin: "fala"` e **NÃO** pode trazer `edited: True` (esse seria o caminho P4, do texto editado — que tem precedência e é um caminho DIFERENTE). Resultado: evidência `desconhecida` com `score=1.0` → a faixa **não** sobe e o `reason` nomeia "sondagem não verificada" | **PASS** |
 | (8c2) | a evidência registra a **bateria inteira** da 3ª sessão (quantos `verificada`, quais `item_id`, a accuracy) — e não só o acerto da sondagem | **PASS** |
 | (8d) | a cadeia é percorrida **por HTTP** (nenhum `INSERT` direto em `attempts`/`learning_sessions`) | **PASS** |
-| (8e) | o ajuste do plateau manifesta-se no **`s3`** (apoio = frase-modelo da unidade, nunca a chave do item avaliado) e no **`s2`** (exigência reduzida: uma palavra em vez de uma frase); o **`s4`** não recebe nenhuma das duas; e **nenhuma** altera a contagem da bateria (`BAND_MIN_VERIFIED_ITEMS` continua 3) | **PASS** |
+| (8e) | o ajuste do plateau manifesta-se no **`s3`** (apoio = frase-modelo da unidade, nunca a chave do item avaliado) e no **`s2`** (exigência reduzida: uma palavra em vez de uma frase); **nenhum outro item do plano** recebe uma das duas — a verificação varre o plano INTEIRO (itens de topo E sub-itens): o apoio só pode ir para o `s3` e a exigência reduzida só para o `s2`. Isso cobre o **`s4`** nos DOIS caminhos pelos quais ele entra no plano (como `repeat` e como sub-item da tarefa `new`); e **nenhuma** das duas altera a contagem da bateria (`BAND_MIN_VERIFIED_ITEMS` continua 3, com os MESMOS `item_id`) | **PASS** |
 
 **Nenhuma limitação do motor a documentar no item 8e**: o motor (`app/plan.py`, todo 4) **implementa** os dois destinos do ajuste. Nenhum arquivo de `app/` foi alterado e nenhuma condição foi apagada para o teste passar.
 
@@ -102,11 +102,11 @@ Os 4 verificadores **não** são exigidos pelo todo 20 — eles rodam **depois**
 
 | medida | valor |
 |---|---|
-| suíte completa | **993 passed, 0 failed** (exit 0) |
+| suíte completa | **993 passed, 0 failed** (exit 0) — 231.74s (rodada do reparo) |
 | base antes deste todo | 988 passed |
 | testes novos | 5 (`tests/test_regressao_e2e.py`) |
 | deselected | 0 |
-| tempo da suíte | 228.04s (3m50s) |
+| tempo da suíte | 231.74s (3m51s) na rodada do reparo (era 228.04s na entrega) |
 | `node --check app/static/app.js` | exit 0 (sem saída) |
 | o `grep` de segredo do aceite (6) sobre `.omo/evidence/plano-estudo-real/` (o padrão literal não é transcrito aqui: ele CONTÉM o termo que a evidência precisa zerar) | **0 ocorrências** |
 | arquivos de evidência `task-<N>` para N=1..20 | 20/20 presentes |
@@ -114,3 +114,60 @@ Os 4 verificadores **não** são exigidos pelo todo 20 — eles rodam **depois**
 | rede | nenhuma externa (o LLM é o mock local `tests/mock_llm_server.py`) |
 | portas de produção tocadas | nenhuma (3000/WAHA, 443/80/nginx, 8000) |
 | arquivos de produto alterados | **nenhum** (`app/`, `scripts/`, `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`) |
+
+---
+
+## 6. Rodada de reparo (verificador `ses_d84b9f2a2ffelWEB2KgXkp18tB`)
+
+O verificador **CONFIRMOU 8/10** (os 8 critérios de aceite passam; a
+suíte verde; `node --check` 0; o grep 0; 20/20 evidências; AST-diff de
+`tests/` com 0 assert removido/alterado e 0 função deletada) e apontou
+**3 defeitos**, todos corrigidos **NO TESTE** (o produto está correto):
+
+| defeito | o que era | como foi fechado |
+|---|---|---|
+| **D2** (MÉDIO) | o 8c1 provava o caminho do **TEXTO EDITADO** (o engine FAKE transcrevia `"amigo"` e o teste submeteva a chave → o `details_json` saía com `edited: true`); remover `if confidence_low: return "desconhecida"` mantinha **5 passed** | o engine FAKE transcreve a **própria resposta** (prova íntegra, texto inalterado) e o 8c1 **afirma o caminho exercitado** (`confidence_low: True`, `edited is not True`, `origin == "fala"`) e fixa o contrato do marcador isolado. **A mutação exata do verificador agora FAZ o teste falhar.** |
+| **D3** (MENOR) | o `--stat` final era escrito à mão e não batia (evidência `+5103`, nota `+5132`) | o número real é **medido por comando** e vale para a evidência, a nota e este `SUMMARY.md` (ver abaixo) |
+| **D4** (MÉDIO) | o `apoio`/`variante` do `s4` não detectavam a vazão do ajuste para o `repeat` (as mutações C12/C13 mantinham **5 passed**) | o 8e passa a **varrer o plano inteiro** (topo + sub-itens): o apoio só pode ir para o `s3` e a exigência reduzida só para o `s2`. Acrescentado o **segundo caminho do `s4`** (como sub-item da tarefa `new`), que no cenário antigo nunca aparecia. **As mutações agora FAZEM o teste falhar.** |
+
+**As 4 provas de mordida** (mutações aplicadas em cópias em `/tmp`,
+nunca no branch) estão na seção 11 da evidência
+(`task-20-plano-estudo-real.txt`): os 4 controles (a mutação exata do
+verificador no marcador de confiança; `edited` forçado; o `repeat`
+recebendo o apoio; a exigência reduzida vazando para o `s4`) — **todos
+mordem** (o teste falha), e sem a mutação o arquivo passa (5 passed).
+
+**Os números, medidos por comando:**
+
+| medida | valor (rodada do reparo) |
+|---|---|
+| `git diff --shortstat 4bd3f69 HEAD` | `23 files changed, 5561 insertions(+), 21 deletions(-)` |
+| `python3 -m pytest -q` | **993 passed, 0 failed**, exit 0, 231.74s |
+| `tests/test_regressao_e2e.py` isolado | **5 passed** |
+| baseline `4bd3f69` | 988 passed (o delta continua **+5 testes**) |
+| `node --check app/static/app.js` | exit 0 |
+| o `grep` de segredo do aceite (6) | **0 ocorrências** |
+| `git ls-files \| grep -c '__pycache__'` | **0** |
+| `git ls-files \| grep -c '^\.omo/briefs'` | **0** |
+| arquivos `task-<N>-plano-estudo-real.txt` (N=1..20) | **20/20 presentes** |
+| arquivos de produto alterados | **nenhum** |
+
+**O caminho da raiz dos 9 scripts de QA movidos** foi corrigido (o
+root mediu que eles resolviam a raiz FORA do repo): `parents[3]` →
+`parents[2]` e `os.path.dirname` x3 → x2, no mesmo padrão do commit
+`7e2a7de` do root. Os 9 scripts continuam rodando (exit 0, DB
+temporário).
+
+**D5/D6 (INFO)**: o e-mail do autor continua no `git log` (o `task-7`
+foi saneado, o histórico não — corrigir exigiria reescrever commits,
+o que o briefing proíbe); e `.omo/qa/` tem os 9 scripts da base (os
+das branches 15/19/21 são do root).
+
+**D1 (do root)**: o aceite (6) reabre a cada merge — as branches
+15/19/21 trazem scripts de QA com o termo de volta para
+`.omo/evidence/plano-estudo-real/`. O root já moveu e saneou os 6
+`qa_task19_*` (commit `7e2a7de`) e fará a varredura final depois dos
+merges. **NESTA BRANCH o grep continua em 0** e nenhum termo sensível
+foi reintroduzido — nem aqui, nem na evidência, nem na nota (o padrão
+do aceite não é transcrito em lugar nenhum: ele CONTÉM o termo que a
+própria evidência precisa zerar).

@@ -114,8 +114,9 @@ continua verde: 988 → 993 testes).
   → **0 ocorrências** (exit 1).
 - `ls .omo/evidence/plano-estudo-real/task-{1..20}-plano-estudo-real.txt`
   → os 20 presentes.
-- `git diff --stat 4bd3f69 HEAD` → 23 arquivos, 5132 inserções, 4
-  remoções (as 4 remoções são as substituições de saneamento).
+- `git diff --stat 4bd3f69 HEAD` → 23 arquivos, 5561 inserções, 21
+  remoções (medido por comando — o número desta NOTA e o da evidência
+  devem bater com `git diff --shortstat 4bd3f69 HEAD`).
 
 ## Os 8 commits (branch `feature/w4-todo20`)
 
@@ -136,19 +137,111 @@ feito:
 
 1. Os 9 scripts de QA (`.py`/`.sh`) foram MOVIDOS para `.omo/qa/`
    via `git mv` (mesmo nome, conteúdo idêntico, histórico preservado)
-   — isso zera as 8 ocorrências de `"senha": "senha-forte-1"`.
+   — isso zera as 8 ocorrências do payload de registro do usuário de
+     teste (o campo de credencial do endpoint público de registro).
 2. As 3 ocorrências restantes (em `task-1`, `task-7` e `task-12`)
    foram SANEADAS por substituição de TERMO, preservando o conteúdo
    probatório.
-3. O **falso positivo** de `task-16` (o verbo "desenhar", que contém a
-   sequência do termo como substring) foi resolvido trocando o verbo
-   pelo sinônimo "montar" — sem tocar no sentido da linha.
+3. O **falso positivo** de `task-16` (um verbo da linha 111 que contém,
+   como sequência interna de letras, o termo que o padrão do aceite
+   procura) foi resolvido trocando o verbo pelo sinônimo "montar" —
+   sem tocar no sentido da linha.
 4. **A armadilha do placeholder**: o texto sugerido pelo root
-   (`<hash da senha>`) CONTÉM o termo que o grep procura — ele PRÓPRIO
-   faria o grep casar. Como o critério EXECUTÁVEL (grep = 0) é o que
-   fecha o todo, o redacted ficou `<hash da credencial>`.
+   CONTÉM o termo que o padrão do aceite procura — ele PRÓPRIO, e
+   portanto o grep ainda casaria. Como o critério EXECUTÁVEL (grep = 0)
+   é o que fecha o todo, o redacted ficou `<hash da credencial>`.
 
 O **mesmo cuidado** valeu para a própria evidência do todo 20 e para o
 `SUMMARY.md`: nenhum deles transcreve o padrão literal do aceite (eles
 o descreveram por extenso), e o redacted citado usa `<autor local>`,
 `<coluna do hash>` e `<verbo original>`.
+
+
+---
+
+## RODADA DE REPARO (verificador `ses_d84b9f2a2ffelWEB2KgXkp18tB`)
+
+O verificador CONFIRMOU 8/10: os 8 critérios de aceite passam, a
+suíte está verde (993/0), `node --check` sai 0, o grep do aceite (6)
+dá 0, as 20 evidências estão lá e o AST-diff de `tests/` não tem
+nenhum assert removido, alterado ou função deletada. Apontou 3
+defeitos (D2, D3, D4) + 2 infos (D5, D6).
+
+### D2 (MÉDIO) — o 8c1 provava o caminho ERRADO
+
+O engine FAKE transcrevia `"amigo"` e o teste submete a CHAVE → o
+`text_hash` não batia → o `details_json` saía com `edited: true` → o
+contra-teste provava o caminho do **TEXTO EDITADO** (P4), e não o da
+**BAIXA CONFIANÇA** (P6) que o briefing pede.
+
+**Por que a mutação isolada não mordia**: o motor tem DOIS guardas
+redundantes para o rebaixamento por baixa confiança — o MARCADOR
+(`confidence_low`) e o VALOR (`confidence < STT_MIN_CONFIDENCE`). Com
+a prova real (`confidence=0.5`) os dois disparam juntos: remover só
+o marcador é no-op de COMPORTAMENTO (foi o que o verificador mediu).
+
+**Correção (NO TESTE — o produto está correto)**:
+- o engine FAKE ganhou `transcreve(texto)` e o 8c1 o chama com a
+  PRÓPRIA RESPOSTA → prova ÍNTEGRA e texto INALTERADO;
+- o 8c1 passou a AFIRMAR o caminho exercitado, lendo o
+  `details_json`: `confidence_low is True`, `edited is not True`,
+  `origin == "fala"`;
+- e fixa o contrato do marcador ISOLADO (`confidence=None`) — é o que
+  torna a remoção do marcador observável.
+
+**Mordida**: com a mutação EXATA do verificador (C8), o 8c1 falha
+(`assert 'verificada' == 'desconhecida'`). Com `edited` forçado,
+também falha (`assert True is not True`).
+
+### D4 (MÉDIO) — a vazão do ajuste para o `repeat`/`s4` não era detectada
+
+**Correção (NO TESTE)**:
+- o 8e passou a varrer o PLANO INTEIRO (topo + sub-itens) com
+  `_vazou_ajuste(plano)`: o APOIO só pode ir para o `s3` e a
+  EXIGÊNCIA REDUZIDA só para o `s2`;
+- foi acrescentado o SEGUNDO caminho do `s4` (o `s4` como SUB-ITEM da
+  tarefa `new`) — no cenário antigo ele nunca aparecia, porque a
+  tarefa `new` completava a bateria com itens de OUTRA unidade da
+  faixa;
+- de passagem ficou visível uma exigência do CONTRATO: o `unit_id`
+  precisa ir no CORPO do `plan/start` (e não só na query do GET) —
+  sem ele o servidor recalcula o plano SEM a unidade e devolve
+  `409 plano_desatualizado`. O teste passou a respeitá-lo.
+
+**Mordida**: com o `repeat` trazendo `apoio=True` → falha; com a
+exigência reduzida vazando para o `s4` → falha; com a mutação C12
+do verificador (`repeat` com `variante="curta"`) → falha.
+
+### D3 (MENOR) — o `--stat` subestimado
+
+O número real é medido por comando e vale para a evidência, a nota e
+o `SUMMARY.md`:
+
+    $ git diff --shortstat 4bd3f69 HEAD
+    23 files changed, 5561 insertions(+), 21 deletions(-)
+
+### O caminho da raiz nos 9 scripts de QA movidos (nota do root)
+
+Os 9 scripts ficaram com `parents[3]` (1 nível errado — resolviam a
+raiz FORA do repo). Corrigidos no MESMO padrão do root (`7e2a7de`):
+`parents[2]` (8 scripts) e `os.path.dirname` x3 → x2 (o
+`qa-todo11-srs.py`); as linhas de uso do docstring foram atualizadas
+para `.omo/qa/qa_*`. Os 9 continuam rodando (exit 0, DB temporário).
+
+### D5/D6 — registrados, sem correção nesta branch
+
+- **D5**: o e-mail do autor continua no `git log` (o `task-7` foi
+  saneado, o histórico não). Corrigir exigiria reescrever commits —
+  proibido pelo briefing ("commits aditivos, nunca reescrever").
+- **D6**: `.omo/qa/` tem os 9 scripts da base; os das branches
+  15/19/21 são do root.
+
+### D1 — é do root
+
+O aceite (6) reabre a cada merge (as branches 15/19/21 trazem
+scripts com o termo de volta). O root já moveu/saneou os 6
+`qa_task19_*` (commit `7e2a7de`) e fará a varredura final. NESTA
+BRANCH o grep continua em **0** e nenhum termo sensível foi
+reintroduzido — nem na evidência, nem no `SUMMARY.md`, nem nesta nota
+(o padrão do aceite não é transcrito em lugar nenhum: ele CONTÉM o
+termo que a própria evidência precisa zerar).
