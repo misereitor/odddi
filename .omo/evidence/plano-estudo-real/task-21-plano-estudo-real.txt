@@ -997,9 +997,9 @@ SAIDA DO PREFLIGHT (rodada de reparo)
 --------------------------------------------------------------------------------
 
 === PREFLIGHT [compose.smoke.yaml] ===
-df -B1 --output=avail / = 43036381184 bytes
+df -B1 --output=avail / = 42998333440 bytes
 gate: bytes_livres >= 25 * 1024**3 = 26843545600
-OK gate de disco: 43036381184 >= 26843545600
+OK gate de disco: 42998333440 >= 26843545600
 OK auto-teste do gate: 25 GiB - 1 byte (26843545599) RECUSADO
 arvore versionada (HEAD) vs disco: <identicos>
 OK arvore versionada limpa (conteudo commitado == conteudo em disco)
@@ -1120,7 +1120,7 @@ OK todos os asserts do config resolvido passaram
 ollama: sha256:f20f6fefe882b1a162f5a0fb1db92d0709b21fa7ba82efbf86405dcb7d6d1c1b 2026-08-28T20:08:42.541436857Z
 [smoke] inspecionando a imagem da app: ingles-ia-local-app:latest
 app: sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
-git rev-parse HEAD = 44131ebe5681c8f07c106acfdfd61fefb988ebb2
+git rev-parse HEAD = 9c76fb72d26dd3ba269fd04b0a5efa9f68d68a4f
 commit do CODIGO do smoke (compose.smoke.yaml + scripts/smoke_e2e.sh) = 44131ebe5681c8f07c106acfdfd61fefb988ebb2
 git diff --stat HEAD -- compose.smoke.yaml scripts/smoke_e2e.sh = '<vazio: checkout limpo>'
 app: Created/Id/Size = sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd 2026-12-11T22:36:05.956550728Z 4175353511
@@ -1136,7 +1136,6 @@ registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
 [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
-EXIT=10
 
 --------------------------------------------------------------------------------
 SAIDA DO --all-variants (contagem derivada da execucao)
@@ -1220,7 +1219,6 @@ CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
   recusadas = 11
   aceitas   = 0  (tem de ser 0)
 [smoke] OK: todas as 11 contra-variantes foram RECUSADAS
-EXIT=0
 
 --------------------------------------------------------------------------------
 GATE DE DISCO
@@ -1247,7 +1245,7 @@ AUDITORIA DE PRODUCAO (--read-only)
 [audit_prod] projeto resolvido: ingles-ia-local (volume=ingles-ia-local_dados_db) DB_PATH=/data/db/app.db
 [audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
 [audit_prod] relatorio -> /opt/odddi-wt/w4-todo21/.omo/evidence/prod-audit.json
-[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.01 (>= 25) verdict_pass=True
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.13 (>= 25) verdict_pass=True
 [audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
 [exit=0]
 
