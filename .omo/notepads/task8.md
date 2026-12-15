@@ -203,3 +203,170 @@ NENHUM commit foi reescrito (nenhum `git reset --amend`).
 - Nenhum dado real de aluno em log/fixture/evidencia.
 - Nenhum arquivo rastreado fora do escopo: usei `git add <arquivos
   explicitos>` (nunca `git add -A`).
+
+
+=========================================================================
+REPARO (verificador independente: CONFIRMED 0.78 — D1 e D2 GRAVES)
+=========================================================================
+
+## O que foi corrigido
+
+### D1 (GRAVE) — o cursor REGRESSAVA (lost update)
+- **CAUSA**: o `assignment_json` era lido FORA do lock e regravado
+  DENTRO dele — um `plan/skip` concorrente gravava `cursor=2` entre as
+  duas coisas e a submissao gravava `cursor=1` (regressao) e apagava o
+  `status='pulado'`.
+- **CORRECAO**: dentro do `with _escrita():` o `assignment_json` e
+  RE-LIDO, o item ATIVO e recalculado, a DERIVACAO e recalculada sobre
+  a OCORRENCIA ATUAL e o cursor gravado sai do estado lido DENTRO do
+  lock. A guarda da posicao tambem passa a ser avaliada DENTRO do lock
+  (o `skip` concorrente move o cursor -> a submissao e recusada com
+  409 `item_nao_ativo` e NADA e gravado; o estado concorrente nao e
+  sobrescrito).
+- **TESTE**: `test_d1_o_cursor_nao_regressa_com_um_skip_concorrente`
+  (o skip concorrente e uma escrita SEPARADA, via outra conexao).
+  **MORDE**: contra o codigo antigo o cursor voltava a 1
+  (`assert 1 == 2`).
+
+### D2 (GRAVE) — o degrau do ladder era gravado FORA da transacao
+- **CAUSA**: o `app/errors.py:persist_ladder_state` abria a PROPRIA
+  conexao (travaria o lock `BEGIN IMMEDIATE`), entao o degrau era
+  gravado DEPOIS do `with _escrita():`. Sob falha: 500 ao cliente,
+  evidencia do reparo JA COMMITADA e SEM degrau, e o replay P0 nao
+  curava (200 idempotente sem degrau) -> `repair_state='resolvido'` +
+  `rung=0` falsos para sempre.
+- **CORRECAO**:
+  1. `app/errors.py:persist_ladder_state` ganhou `conn=` (o mesmo
+     contrato de `app/level.py:evaluate_session`); `get_ladder_state` e
+     `session_family` tambem (a LEITURA sai da mesma transacao);
+  2. `app/learning.py` grava o degrau DENTRO do `with _escrita():`
+     (com `conn=conn`) — evidencia + cursor + degrau = uma operacao
+     ATOMICA (regra 17): a falha desfaz TUDO e o cliente reenvia;
+  3. o REPLAY CURA o degrau faltante (`_curar_degrau_faltante`).
+- **TESTES**: `test_d2_a_falha_do_degrau_desfaz_a_evidencia_e_o_reenvio_cura`
+  e `test_d2_o_replay_cura_o_degrau_faltante`.
+  **MORDEM**: as duas falham contra o codigo antigo.
+
+### D3 (MEDIO) — o replay devolvia um corpo diferente do original
+- **CAUSA**: `_resposta_do_replay` devolvia `answer_key=None` e
+  `unit_status`/`next_step_id` podiam vir `null` (o `answer_key` e o
+  que o runner precisa para o feedback do item fechado — todo 15).
+- **CORRECAO**: `_resposta_do_replay(linha, user_id)` reconstroi o MESMO
+  corpo: o `answer_key` do item FECHADO (reconstruido do item de
+  CURRICULO + da variacao `curta` da ocorrencia, via
+  `_ocorrencia_da_tentativa`), o `unit_status` (o derive real) e o
+  `next_step_id`.
+- **TESTE**: `test_d3_o_replay_devolve_o_mesmo_corpo`. **MORDE**: sim.
+
+### D4 (MEDIO) — o `option_index` revelava o gabarito
+- **CAUSA**: o `score_closed_item` devolve `option_index` (o indice da
+  opcao ESCOLHIDA) e o `_sem_gabarito` nao o removia — com a resposta
+  CORRETA ele e o indice da CHAVE.
+- **CORRECAO**: `option_index` entrou na `_DETALHES_COM_GABARITO` do
+  `app/scoring.py` — nunca vai para o `details_json`. O
+  `score_closed_item` continua devolvendo o diagnostico (o
+  `tests/test_scoring.py` fica inalterado).
+- **TESTE**: `test_d4_o_option_index_nao_vai_para_o_details_json`.
+  **MORDE**: sim.
+
+### D5 (MEDIO) — a entrega VAZIA dominava a unidade
+- **CAUSA**: a recusa de `response` vazia so cobria o item `verificada`
+  (duas entregas vazias no `s4`, em dias distintos -> DUAS `praticada`
+  -> `dominada`).
+- **CORRECAO**: a entrega precisa ser NAO VAZIA em QUALQUER item -> 422
+  `resposta_vazia`. A justificativa do briefing e explicita ("producao
+  vazia nao gera credito") e a regra 2 define `praticada` como "o aluno
+  entregou uma producao".
+- **ESCOLHA (documentada)**: RECUSA (422) para qualquer item, em vez de
+  gravar `desconhecida` sem credito. A recusa e mais honesta: o
+  cliente sabe que NAO ENTREGOU nada e pode reenviar; uma
+  `desconhecida` silenciosa seria indistinguivel de uma falha de STT.
+- **TESTES**: `test_d5_a_entrega_vazia_em_item_de_producao_nao_domina_a_unidade`
+  e `test_d5_a_entrega_vazia_em_item_de_producao_dos_dois_dias_nao_domina`.
+  **MORDEM**: as duas falham contra o codigo antigo.
+
+### D6 (MENOR) — a precedencia (iii-bis) (409) vinha antes de (iii) (422)
+- **CORRECAO**: a ordem normativa do briefing foi restaurada: a (iii)
+  (o item do cliente esta ATRIBUIDO no plano do dia ->
+  `_item_atribuido_ao_plano` -> 422 `item_nao_atribuido`) vem ANTES da
+  (iii-bis) (409 `item_nao_ativo`). Os DOIS caminhos ficam provados:
+  - item de outra unidade NAO atribuida -> 422 `item_nao_atribuido`;
+  - item de outra unidade ATRIBUIDA mas na occurrence ATIVA -> 409
+    `item_nao_ativo` (a occurrence continua sendo a autoridade sobre o
+    que e o item ativo).
+- **TESTES**: `test_item_de_outra_unidade_que_nao_foi_atribuido_422` e
+  `test_item_de_outra_unidade_na_occurrence_ativa_409` (antes so
+  havia o 409). **MORDE**: o 422 falha contra o codigo antigo.
+- **RISCO**: nenhum outro criterio foi tocado (a suite inteira verde,
+  `tests/test_redesign3.py`/`tests/test_learning.py` inalterados).
+
+### D7 (MENOR) — o reparo podia ser repetido depois de um reparo VALIDO
+- **CAUSA**: a guarda so olhava se existe uma evidencia ERRADA (que
+  continua existindo depois de um reparo valido) -> o novo
+  `repair: true` era ACEITO, gravava uma 3a evidencia com o mesmo
+  `repair_of` e re-avancava o degrau (o reparo valido era desfeito sem
+  novo erro do aluno).
+- **CORRECAO**: se a ocorrencia ja tem um reparo VALIDO
+  (`_reparo_resolvido`), o novo `repair: true` e recusado com 409
+  `reparo_pendente` (o item esta resolvido; a unica saida e o
+  `plan/skip`). O `repair_of` continua apontando para o erro ORIGINAL.
+- **TESTE**: `test_d7_o_reparo_nao_pode_ser_repetido_depois_de_um_reparo_valido`.
+  **MORDE**: sim (o reparo repetido era 200).
+
+### D8 (MENOR) — o `--stat` da evidencia era impreciso
+- **CORRECAO**: a evidencia tem agora, na secao do REPARO, o
+  `git diff --stat da2e7a8 HEAD` CORRETO (11 arquivos). A secao
+  original (7 arquivos) foi mantida como registro do que foi medido na
+  EPOCA (a evidencia nao e reescrita).
+
+## Verificacao (apos o reparo)
+- `python3 -m pytest -q tests/test_attempts_v2.py` -> **67 passed**
+- `python3 -m pytest -q tests/test_attempts_v2.py -k "d1 or d2 or d3 or d4
+  or d5 or d7 or outra_unidade"` -> **11 passed** (os testes de
+  regressao)
+- `python3 -m pytest -q` (suite completa) -> **870 passed, 0 failed**
+- `python3 -m pytest -q tests/test_errors.py tests/test_scoring.py` -> 114
+  passed (o `app/errors.py` mudou)
+- `python3 -m pytest -q tests/test_redesign3.py tests/test_learning.py` ->
+  47 passed (INALTERADOS)
+- `python3 -m pyflakes app/learning.py app/scoring.py app/errors.py
+  app/db.py tests/test_attempts_v2.py` -> exit 0
+- `git diff da2e7a8 HEAD -- app/level.py | wc -l` -> **0** (INTOCADO)
+- `git diff da2e7a8 HEAD -- tests/test_redesign3.py
+  tests/test_learning.py | wc -l` -> **0** (INALTERADOS)
+- `node --check app/static/app.js` -> exit 0 (o JS NAO foi tocado)
+
+## Commits do reparo
+- 7fa3ef5 — feat(api): attempts v2, derive de unidade e vínculo de sessão
+- 73e05ce — feat(api): attempts v2, derive de unidade e vínculo de sessão
+- (a commit final, com a evidencia e a nota, usa a MESMA mensagem)
+
+NENHUM commit foi reescrito (nenhum `git reset --amend`).
+
+## A PROVA DA "MORDIDA" (o metodo)
+1. `git checkout 5b91be8 -- app/learning.py app/scoring.py app/errors.py`
+   (o codigo ANTIGO, com os testes NOVOS);
+2. `python3 -m pytest -q tests/test_attempts_v2.py -k "d1 or d2 or d3 or
+   d4 or d5 or d7"` -> **6 failed, 1 passed** (o D1 nao mordia: o gancho
+   mexia no MESMO dict — o teste foi REESCRITO para fazer o skip
+   concorrente numa CONEXAO SEPARADA, e ai passou a morder);
+3. depois da correcao do D1, o mesmo comando -> **7 failed** (todos os
+   sete mordem);
+4. o codigo novo foi restaurado -> **11 passed**.
+
+## Flake (nao e regressao)
+`tests/test_stt.py::test_no_temp_leftovers` falhou numa execucao da
+suite completa: ele compara o `glob("/tmp/stt-*")` de ANTES e DEPOIS da
+chamada, e o `/tmp` e compartilhado com qualquer outro processo (um
+`stt-in-*` de uma execucao concorrente basta). Passa isolado, passa com
+o codigo antigo e passou em todas as execucoes seguintes. O arquivo de
+teste NAO foi alterado (esta fora do escopo do reparo).
+
+## Cleanup
+- Nenhum container/porta de producao tocado (3000/443/80/8000, nginx,
+  WAHA, mockbird).
+- O `DB_PATH` dos testes e temporario (`tmp_path` + `monkeypatch`); o
+  LLM e o mock local.
+- Nenhum dado real de aluno em log/fixture/evidencia.
+- Os arquivos temporarios de QA ficaram FORA do tracked (em
+  `/tmp/opencode/`).
