@@ -379,6 +379,33 @@ def _qa(navegador, base, app):
     registra(not pagina.locator("#home-recomendado-link").is_disabled(),
              "sem plano nao trava o CTA",
              f"rotulo={pagina.locator('#home-recomendado-link').inner_text()!r}")
+    # (D2) O rotulo do estado "sem plano" NAO promete iniciar uma sessao
+    # que o plano nao tem.
+    rotulo = pagina.locator("#home-recomendado-link").inner_text()
+    registra("Começar a sessão de hoje" not in rotulo,
+             "(D3) o rotulo do 'sem plano' nao promete iniciar sessao",
+             f"rotulo={rotulo!r}")
+    # (D2) O CLIQUE no estado "sem plano" NAO chama o `plan/start` (que
+    # terminaria em 409 `plano_desatualizado` cru): ele RECARREGA o
+    # `plan/today` (a acao prometida pelo rotulo) e fica sem erro.
+    zera()
+    pagina.click("#home-recomendado-link")
+    pagina.wait_for_timeout(1500)
+    starts = conta("/api/learning/plan/start")
+    registra(len(starts) == 0,
+             "(D2) o clique no 'sem plano' NAO chama o plan/start",
+             f"requests={len(starts)}")
+    hoje = conta("/api/learning/plan/today")
+    registra(len(hoje) >= 1,
+             "(D2) o clique no 'sem plano' recarrega o plan/today",
+             f"requests_today={len(hoje)}")
+    erro_txt = pagina.locator("#home-plano-erro").inner_text()
+    registra(not erro_txt.strip(),
+             "(D2) o clique no 'sem plano' nao termina com erro cru",
+             f"erro={erro_txt!r}")
+    registra("/conversa" not in pagina.url,
+             "(D2) o clique no 'sem plano' nao navega para /conversa",
+             f"url={pagina.url}")
 
     # ---------------------------------------------------------------- (6)
     titulo("(6) CLIQUE — o CTA cria a sessao (plan/start REAL) e navega p/ /conversa")
@@ -562,6 +589,38 @@ def _qa(navegador, base, app):
         ).fetchone()
     registra(True, "contagem de sessoes de plano no banco (informativo)",
              f"sessoes_plano={int(linhas['n'])}")
+
+    # ---------------------------------------------------------------- (6c-d)
+    titulo("(6c-d) 409 unidade_conflitante — NAO retenta (1 start, sem recarregar)")
+    estado.clear()
+    estado.update({
+        "/plan/today": (200, PLANO_3_ITENS),
+        "/plan/current": (200, {"sessao": None}),
+    })
+    # O `plan/start` responde 409 com OUTRO motivo: o cliente NAO pode
+    # retentar (so o `plano_desatualizado` tem retentativa automatica).
+    estado["/plan/start"] = (409, {"detail": {
+        "reason": "unidade_conflitante",
+        "message": "ha uma sessao de plano aberta para outra unidade",
+    }})
+    zera()
+    pagina.goto(f"{base}/", wait_until="networkidle")
+    pagina.wait_for_selector("#home-recomendado-link:not([disabled])", timeout=15000)
+    pagina.click("#home-recomendado-link")
+    pagina.wait_for_timeout(1500)
+    starts = conta("/api/learning/plan/start")
+    registra(len(starts) == 1,
+             "409 unidade_conflitante: 1 request a plan/start (sem retentativa)",
+             f"requests={len(starts)}")
+    hoje = conta("/api/learning/plan/today")
+    registra(len(hoje) == 1,
+             "409 unidade_conflitante: o plan/today NAO e recarregado",
+             f"requests_today={len(hoje)}")
+    erro_txt = pagina.locator("#home-plano-erro").inner_text()
+    registra("unidade_conflitante" in erro_txt,
+             "o erro mostra o motivo do 409", f"erro={erro_txt!r}")
+    registra("/conversa" not in pagina.url,
+             "o CTA nao navega com o 409 nao retentativado", f"url={pagina.url}")
 
     contexto.close()
 
