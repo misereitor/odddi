@@ -105,3 +105,50 @@ app/static/app.js
 app/static/conversa.html
 app/static/style.css
 tests/test_frontend.py
+
+================================================================
+6) RE-VERIFICACAO (apos o ajuste de ORDEM: o degrau do servidor e
+   lido ANTES de desenhar o cartao, para o cartao mostrar o degrau
+   vigente)
+================================================================
+$ node --check app/static/app.js
+(sem saida: exit 0 — OK)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"
+.............                                                            [100%]
+13 passed, 57 deselected in 1.89s
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder" --collect-only
+tests/test_frontend.py::test_ladder_correcao_tolerante_renderiza_explicacao_pt_br_sem_json_cru
+tests/test_frontend.py::test_ladder_correcao_com_explicacao_do_servidor_e_preservada
+tests/test_frontend.py::test_ladder_sem_correcao_a_conversa_segue_sem_cartao_e_sem_erro
+tests/test_frontend.py::test_ladder_os_quatro_degraus_tem_rotulo_pt_br_e_o_atual_e_visivel
+tests/test_frontend.py::test_ladder_uma_intervencao_por_turno_com_dois_erros
+tests/test_frontend.py::test_ladder_uma_familia_por_sessao_a_primeira_vence
+tests/test_frontend.py::test_ladder_o_reparo_chega_como_sugestao_e_o_degrau_e_o_do_servidor
+tests/test_frontend.py::test_ladder_a_correcao_ensinavel_mostra_original_corrigido_razao_e_proximo
+tests/test_frontend.py::test_ladder_a_transcricao_nao_vaza_nem_duplica_no_cartao_de_correcao
+tests/test_frontend.py::test_ladder_o_text_content_do_chat_nao_contem_chaves_internas
+tests/test_frontend.py::test_ladder_no_fluxo_integrado_o_degrau_exibido_e_o_do_servidor
+tests/test_frontend.py::test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm
+tests/test_frontend.py::test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor
+
+13/70 tests collected (57 deselected) in 0.27s
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task16.py (Playwright 390x844)
+=== QA todo 16: 34/34 ok ===
+
+$ python3 -m pytest -q   (suite completa)
+........................................................................ [ 93%]
+............................................................             [100%]
+924 passed in 237.30s (0:03:57)
+
+$ git diff --stat 16a7a03..HEAD
+ .omo/evidence/plano-estudo-real/qa_task16.py       | 403 ++++++++++++
+ .../task-16-plano-estudo-real.txt                  | 107 ++++
+ .omo/notepads/task16.md                            | 175 ++++++
+ app/static/app.js                                  | 479 +++++++++++++--
+ app/static/conversa.html                           |   6 +
+ app/static/style.css                               |  51 ++
+ tests/test_frontend.py                             | 675 ++++++++++++++++++++-
+ 7 files changed, 1828 insertions(+), 68 deletions(-)

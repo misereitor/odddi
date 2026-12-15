@@ -2279,3 +2279,33 @@ def test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm(cliente_ladder, mo
     exibido = cliente_ladder.get("/api/learning/plan/current").json()["item_ativo"]
     assert exibido["rung"] == 1, "o valor exibido e o do servidor: " + str(exibido)
     assert corpo.get("rung") is None, "o chat nao devolve degrau proprio"
+
+
+def test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor():
+    """(b)/(f) O cartao mostra o degrau VIGENTE (o do servidor, lido no
+    `plan/current` antes do render) — e nao um degrau velho nem a
+    sugestao do LLM."""
+    script = r"""
+const m = require(process.argv[1]);
+const assert = require("assert");
+slots["ladder-degraus"] = criaEl("ol");
+slots["ladder-estado"] = criaEl("p");
+slots["chat-messages"] = criaEl("div");
+/* O SERVIDOR avanca o degrau (o reparo falho do todo 8) e o LLM sugere
+ * outro. */
+m.aplicarEstadoLadder({item_ativo: {rung: 2, repair_state: "pendente"}});
+m.renderizarTurno("I go yesterday.", {
+  reply_en: "I went yesterday.",
+  correction: {original: "I go yesterday.", corrected: "I went yesterday.",
+               explanation_pt: "passado", rung_achieved: 0},
+}, "text");
+const cartao = slots["chat-messages"].querySelectorAll("cartao-correcao")[0];
+assert.strictEqual(cartao.getAttribute("data-ladder-rung"), "2",
+  "o cartao carrega o degrau vigente do servidor");
+assert.ok(cartao.textContent.includes(m.ROTULOS_DEGRAU.metalinguistic_clue),
+  "o rotulo do degrau vigente: " + cartao.textContent);
+assert.ok(!cartao.textContent.includes(m.ROTULOS_DEGRAU.recast),
+  "a sugestao do LLM (degrau 0) NAO aparece: " + cartao.textContent);
+console.log("NODE_LADDER_OK");
+"""
+    _roda_ladder(script)

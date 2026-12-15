@@ -101,7 +101,7 @@
 verdes sem alteração (só foram adicionados os 12 novos). Nenhum outro arquivo
 de teste foi tocado.
 
-## Testes novos (12 — casam com o `-k "correcao or ladder"`)
+## Testes novos (13 — casam com o `-k "correcao or ladder"`)
 
 | Teste | Prova |
 |---|---|
@@ -117,13 +117,14 @@ de teste foi tocado.
 | `test_ladder_o_text_content_do_chat_nao_contem_chaves_internas` | (7) o `textContent` sem `corrected`/`explanation_pt`/`rung_achieved`/`original`/`reply_en`/`new_vocab`/`correction` |
 | `test_ladder_no_fluxo_integrado_o_degrau_exibido_e_o_do_servidor` | (3b)/(3d) **fluxo integrado**: o reparo falho avança o `rung` do `plan/current` em 1; o **replay** não o move; o reparo válido zera |
 | `test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm` | (3c) mock LLM sugerindo `rung_achieved: 3` → o valor **exibido** continua sendo o do servidor (1) |
+| `test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor` | (b)/(f) o cartão carrega o degrau **vigente** (o `plan/current` é lido **antes** do render) |
 
 O harness de DOM (`_LADDER_DOM_JS`) é um DOM mínimo em node que registra a
 **árvore** (para o `textContent` do `#chat-messages` e para contar os cartões) —
 o `app.js` roda de verdade (`require`), igual ao padrão dos outros testes de
 frontend do repo.
 
-## Commits (2, com a MESMA mensagem)
+## Commits (3, com a MESMA mensagem)
 
 - `52e3a5d` — `feat(ui): ladder de reparo e cartao de correcao tolerante`
   (`app/static/app.js`, `app/static/conversa.html`, `app/static/style.css`,
@@ -131,19 +132,30 @@ frontend do repo.
 - `c5d9f0f` — `feat(ui): ladder de reparo e cartao de correcao tolerante`
   (`.omo/evidence/plano-estudo-real/qa_task16.py` +
   `.omo/evidence/plano-estudo-real/task-16-plano-estudo-real.txt`)
+- `969737e` → **commit final** `feat(ui): ladder de reparo e cartao de
+  correcao tolerante` (`.omo/notepads/task16.md` + o ajuste de ORDEM do
+  degrau + o 13º teste).
 
 Nenhum `git reset --amend` / reescrita de commit anterior.
+
+## Ajuste de ordem (feito no 3º commit)
+
+O `plan/current` é lido **ANTES** de desenhar o cartão (o `atualizarEstadoLadder`
+veio para antes do `renderizarTurno` / `renderizarRespostaTutora` no chat de
+texto, na voz contínua e na abertura). Sem isso, o cartão do turno mostraria o
+degrau **antigo** (o lido no boot) em vez do vigente. O 13º teste
+(`test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor`) trava essa ordem.
 
 ## Verificação
 
 - `node --check app/static/app.js` → **exit 0** (sem saída)
 - `python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"` →
-  **12 passed**, 57 deselected (coleta = **12** ≥ 1)
-- `python3 -m pytest -q tests/test_frontend.py` → **69 passed** (57 antigos + 12 novos)
-- `python3 -m pytest -q` (suíte completa) → **923 passed**, 0 falhas
+  **13 passed**, 57 deselected (coleta = **13** ≥ 1)
+- `python3 -m pytest -q tests/test_frontend.py` → **70 passed** (57 antigos + 13 novos)
+- `python3 -m pytest -q` (suíte completa) → **924 passed**, 0 falhas
 - QA Playwright 390×844 (`.omo/evidence/plano-estudo-real/qa_task16.py`) →
   **34/34 ok** (backend real em porta efemera + mock LLM + DB temporário)
-- `git diff --stat 16a7a03..HEAD` → 4 arquivos, nada fora do escopo
+- `git diff --stat 16a7a03..HEAD` → 7 arquivos, nada fora do escopo
 
 ## QA (Playwright 390×844) — o que foi provado
 

@@ -1564,12 +1564,12 @@ async function enviarParaChat(texto, origem, signal, extras) {
   currentSessionId = dados.session_id;
   persistirSessaoSelecionada(currentSessionId);
   if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
-  renderizarTurno(limpo, dados, origem);
-  /* O degrau do LADDER e o do SERVIDOR: apos o turno, o cliente le o
-   * `plan/current` (que expoe `rung` e `repair_state`) e redesenha o
-   * ladder. A sugestao do LLM (`correction.rung_achieved`) NUNCA entra
-   * aqui (regra 11). */
+  /* O degrau do LADDER e o do SERVIDOR: o cliente le o `plan/current`
+   * (que expoe `rung` e `repair_state`) ANTES de desenhar o cartao —
+   * assim o cartao e o painel mostram o degrau vigente. A sugestao do
+   * LLM (`correction.rung_achieved`) NUNCA entra aqui (regra 11). */
   await atualizarEstadoLadder();
+  renderizarTurno(limpo, dados, origem);
   recolherPreChat();
   atualizarBotaoEncerrar();
   /* Resposta chegou: libera o campo ja (o audio automatico nao segura o texto). */
@@ -2326,6 +2326,9 @@ async function enviarFalaAoChat(transcricao, turnId) {
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
     var chaveRender = turnId + "|" + dados.assistant_message_id;
+    /* O degrau do SERVIDOR e lido ANTES do cartao (o cartao mostra o
+     * degrau vigente). */
+    await atualizarEstadoLadder();
     if (!(dados.deduplicated && voz.renderizados[chaveRender])) {
       /* A voz mostra o ORIGINAL? Nao: a transcricao ja esta na bolha do
        * aluno (e no painel de voz) — repetirla no cartao duplicaria o
@@ -2333,7 +2336,6 @@ async function enviarFalaAoChat(transcricao, turnId) {
       renderizarTurno(transcricao, dados, "voice");
       voz.renderizados[chaveRender] = true;
     }
-    await atualizarEstadoLadder();
     recolherPreChat();
     atualizarBotaoEncerrar();
     await carregarSessoes(true);
@@ -2825,8 +2827,10 @@ async function comecarConversa() {
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
-    renderizarRespostaTutora(dados, false);
+    /* O degrau do SERVIDOR antes do cartao (o cartao mostra o degrau
+     * vigente). */
     await atualizarEstadoLadder();
+    renderizarRespostaTutora(dados, false);
     recolherPreChat();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
