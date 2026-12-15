@@ -673,15 +673,21 @@ def _texto_editado(prova, response: Any) -> bool:
     return str(hash_reconhecido) != text_hash(response)
 
 
-def _acertos_total(evidence_state: str, score: float | None) -> tuple[int, int]:
+def _acertos_total(
+    evidence_state: str, score: float | None, *, repair: bool = False
+) -> tuple[int, int]:
     """`acertos`/`total` coerentes com o estado da evidência.
 
     - `verificada`: total = 1 (o item AVALIADO — acerto OU erro conta
       no denominador); acertos = 1 quando o score >= 0.8.
     - `praticada`/`desconhecida`: total = 0 (NÃO entram em nenhum
       denominador — não são acerto nem erro).
+    - o REPARO (`repair=True`): total = 0 — o reparo NAO soma um
+      segundo item na bateria (a evidencia que conta e a do ERRO
+      original, todo 8 (r)); o `score` continua gravado (e o que
+      decide se o reparo e valido).
     """
-    if evidence_state == "verificada":
+    if evidence_state == "verificada" and not repair:
         acertos = 1 if (score is not None and score >= STEP_COMPLETE_MIN_SCORE) else 0
         return acertos, 1
     return 0, 0
@@ -695,7 +701,11 @@ def _inserir_attempt(c, campos: dict) -> int:
     `score`, `detail`, `marcadores`, `session_id`, `occurrence_id`,
     `stt_proof_id`, `repair_of`, `review_opportunity_id`.
     """
-    acertos, total = _acertos_total(campos["evidence_state"], campos["score"])
+    acertos, total = _acertos_total(
+        campos["evidence_state"],
+        campos["score"],
+        repair=campos.get("repair_of") is not None,
+    )
     if campos.get("acertos_total") is not None:
         acertos, total = (int(campos["acertos_total"][0]), int(campos["acertos_total"][1]))
     detalhes = _montar_details(
@@ -1087,10 +1097,15 @@ def evidence_rate(attempts: Iterable[Any], window: Any = None, now=None) -> floa
 
 
 def _item_avaliado(linha: Any) -> bool:
-    """A linha representa um item AVALIADO (denominador da taxa)."""
+    """A linha representa um item AVALIADO (denominador da taxa).
+
+    O REPARO (`repair_of` preenchido) NAO e um item avaliado novo: a
+    evidencia do ERRO original e a que conta (todo 8 (r)) — o reparo
+    nao soma um segundo item nem muda a accuracy.
+    """
     estado = _valor(linha, "evidence_state")
     if estado == "verificada":
-        return True
+        return not _e_reparo(linha)
     if estado is None:
         # Legacy (sem `evidence_state`): conta só se tem denominador.
         try:
@@ -1218,12 +1233,19 @@ def _resumo_da_sessao(linhas: list) -> dict:
     - `evaluated_items`: itens `verificada` AVALIADOS de qualquer canal
       (é o que torna a sessão elegível — regra 7).
     - `accuracy`: sempre da BATERIA (nunca do SRS).
+
+    O REPARO (`repair_of` preenchido) NAO entra na bateria: a evidencia
+    que conta e a do ERRO original (todo 8 (r)) — o reparo nao soma um
+    segundo item, nao troca o denominador e nao promove a faixa por si
+    so (quem promove e a PROXIMA sessao, com a janela relida).
     """
     bateria = _bateria_verificada(linhas)
     avaliados = {
         _valor(linha, "item_id")
         for linha in linhas
-        if _valor(linha, "evidence_state") == "verificada" and _acertou_na_bateria(linha)
+        if _valor(linha, "evidence_state") == "verificada"
+        and _acertou_na_bateria(linha)
+        and not _e_reparo(linha)
     } - {None}
     avaliados |= {
         _valor(linha, "review_opportunity_id")
@@ -1246,7 +1268,11 @@ def _resumo_da_sessao(linhas: list) -> dict:
         and _valor(linha, "kind") in PRODUCTION_KINDS
     ]
     acertos = sum(
-        1 for linha in linhas if _acerto_estrito(linha) and _acertou_na_bateria(linha)
+        1
+        for linha in linhas
+        if _acerto_estrito(linha)
+        and _acertou_na_bateria(linha)
+        and not _e_reparo(linha)
     )
     return {
         "verified_items": len(bateria),
@@ -1254,6 +1280,15 @@ def _resumo_da_sessao(linhas: list) -> dict:
         "practiced_items": len(praticadas),
         "accuracy": (acertos / len(bateria)) if bateria else 0.0,
     }
+
+
+def _e_reparo(linha: Any) -> bool:
+    """A linha e um REPARO (`attempts.repair_of` preenchido).
+
+    O reparo nao entra na bateria da sessao (todo 8 (r)): a evidencia
+    que conta e a do ERRO original.
+    """
+    return _valor(linha, "repair_of") is not None
 
 def _acertou_na_bateria(linha: Any) -> bool:
     """Item `verificada` AVALIADO (tem denominador) e fora da bateria.
@@ -1272,23 +1307,35 @@ def _acertou_na_bateria(linha: Any) -> bool:
 
 
 def _bateria_verificada(linhas: Iterable[Any]) -> set:
-    """Itens `verificada` DISTINTOS da bateria fechada da sessão."""
+    """Itens `verificada` DISTINTOS da bateria fechada da sessão.
+
+    O REPARO (`repair_of` preenchido) NAO entra: a evidencia que conta
+    na bateria e a do ERRO original (todo 8 (r)) — o reparo nao soma um
+    segundo item nem troca o denominador.
+    """
     return {
         _valor(linha, "item_id")
         for linha in linhas
-        if _valor(linha, "evidence_state") == "verificada" and _acertou_na_bateria(linha)
+        if _valor(linha, "evidence_state") == "verificada"
+        and _acertou_na_bateria(linha)
+        and not _e_reparo(linha)
     } - {None}
 
 
 def _bateria_da_unidade(unit_id: str, linhas: Iterable[Any]) -> set:
     """Itens `verificada` DISTINTOS da bateria da UNIDADE (sem o canal
-    SRS e sem a sondagem — regra 15)."""
+    SRS e sem a sondagem — regra 15).
+
+    O REPARO (`repair_of` preenchido) nao entra: a evidencia que conta
+    e a do ERRO original (todo 8 (r)).
+    """
     return {
         _valor(linha, "item_id")
         for linha in linhas
         if _valor(linha, "unit_id") == unit_id
         and _valor(linha, "evidence_state") == "verificada"
         and _acertou_na_bateria(linha)
+        and not _e_reparo(linha)
     } - {None}
 
 

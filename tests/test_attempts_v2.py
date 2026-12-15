@@ -229,6 +229,20 @@ def _sessao_de_plano_de_outro_dia(client, user, dias=1):
     return session_id
 
 
+def _avancar_ate(client, session_id, itens, alvo):
+    """Responde os itens ANTERIORES ao `alvo` (o cursor e uma posicao)."""
+    indice = itens.index(alvo)
+    for item in itens[:indice]:
+        resp = _submeter(
+            client,
+            session_id,
+            item,
+            _chave_de(str(item["item_id"])),
+            submission_id=f"avanca-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+
+
 def _item_ativo(client):
     corpo = client.get("/api/learning/plan/current").json()
     return corpo["item_ativo"]
@@ -733,11 +747,17 @@ def test_reparo_valido_zera_o_degrau_e_preserva_a_bateria(client):
     assert _submeter(client, session_id, ativo, "errado-xyz", submission_id="s1").status_code == 200
     antes = _item_ativo(client)
     assert antes["occurrence_id"] == ativo["occurrence_id"]
+    retencao_antes = scoring.retention_7d(user["id"], now=T0)
     reparo = _submeter(client, session_id, ativo, _chave_de(item_id), submission_id="s2", repair=True)
     assert reparo.status_code == 200, reparo.text
     corpo = reparo.json()
     assert corpo["evidence_state"] == "verificada"
     assert corpo["score"] == 1.0
+    # A retencao SRS fica INALTERADA (numerador, denominador e `rate`).
+    retencao_depois = scoring.retention_7d(user["id"], now=T0)
+    assert retencao_depois["n"] == retencao_antes["n"]
+    assert retencao_depois["answered"] == retencao_antes["answered"]
+    assert retencao_depois["rate"] == retencao_antes["rate"]
     # O cursor NAO avanca (o reparo mantem o item ativo).
     assert _item_ativo(client)["occurrence_id"] == ativo["occurrence_id"]
     linhas = _tentativas(user["id"])
@@ -1033,6 +1053,79 @@ def test_prova_valida_de_item_fechado_fica_verificada(client):
     assert prova["consumed_at"] is not None
 
 
+def test_fala_integra_de_item_livre_da_praticada(client):
+    """(12a) A fala INTEGRA (prova valida, `text_hash` igual e
+    `confidence >= 0.75`) num item de PRODUCAO LIVRE ->
+    `evidence_state='praticada'` (sem nota)."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    # Um item de PRODUCAO (aberto, sem gabarito): o `s3` guiado. Ele
+    # so fica ATIVO depois de os itens fechados da frente serem
+    # respondidos (o cursor e uma posicao na lista achatada).
+    livre = None
+    for item in itens:
+        if item.get("item_kind") == "praticada":
+            livre = item
+            break
+    assert livre is not None, itens
+    _avancar_ate(client, session_id, itens, livre)
+    texto = "my free production in english"
+    prova_id = _prova_stt(user["id"], session_id, texto, confidence=0.9, client_turn_id="s1")
+    resp = _submeter(
+        client,
+        session_id,
+        livre,
+        texto,
+        submission_id="s1",
+        action="transcricao",
+        stt_proof_id=prova_id,
+    )
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    assert corpo["evidence_state"] == "praticada"
+    assert corpo["score"] is None  # producao livre NAO tem nota
+    # A chave (o gabarito) NUNCA sai em item de producao.
+    assert "answer_key" not in corpo
+    detalhes = json.loads(_tentativas(user["id"])[-1]["details_json"])
+    assert detalhes.get("origin") == "fala"
+
+
+def test_voz_de_confianca_baixa_em_item_livre_da_desconhecida(client):
+    """(2d) O item `praticada` de voz com comprovante de
+    `confidence=0.5` -> `evidence_state='desconhecida'`, sem credito."""
+    user = _aluno(client)
+    session_id, itens, _ = _abrir_plano(client, user)
+    livre = None
+    for item in itens:
+        if item.get("item_kind") == "praticada":
+            livre = item
+            break
+    assert livre is not None, itens
+    _avancar_ate(client, session_id, itens, livre)
+    texto = "my free production in english"
+    prova_id = _prova_stt(user["id"], session_id, texto, confidence=0.5, client_turn_id="s1")
+    resp = _submeter(
+        client,
+        session_id,
+        livre,
+        texto,
+        submission_id="s1",
+        action="transcricao",
+        stt_proof_id=prova_id,
+    )
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    assert corpo["evidence_state"] == "desconhecida"
+    assert corpo["score"] is None
+    detalhes = json.loads(_tentativas(user["id"])[-1]["details_json"])
+    assert detalhes.get("confidence_low") is True
+    # Sem credito: o passo `s3` NAO fica `concluido_praticado` (a
+    # evidencia `desconhecida` nao e entrega).
+    detalhe = client.get("/api/learning/units/A1-U1").json()
+    estados = {p["step_id"]: p["estado"] for p in detalhe["steps"]}
+    assert estados[str(livre["step_id"])] != "concluido_praticado"
+
+
 def test_texto_editado_da_desconhecida_com_edited(client):
     """(12b)/(P4) O texto EDITADO -> `desconhecida` + `edited=True`."""
     user = _aluno(client)
@@ -1258,7 +1351,7 @@ def test_confianca_baixa_da_desconhecida_sem_422(client):
     corpo = resp.json()
     assert corpo["evidence_state"] == "desconhecida"
     assert corpo["score"] == 1.0
-    detalhes = json.loads(_tentativas(user["id"])[0]["details_json"])
+    detalhes = json.loads(_tentativas(user["id"])[-1]["details_json"])
     assert detalhes.get("confidence_low") is True
 
 
