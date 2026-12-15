@@ -108,7 +108,7 @@ tests/test_frontend.py
 
 ================================================================
 6) RE-VERIFICACAO (apos o ajuste de ORDEM: o degrau do servidor e
-   lido ANTES de desenhar o cartao, para o cartao mostrar o degrau
+   lido ANTES de montar o cartao, para o cartao mostrar o degrau
    vigente)
 ================================================================
 $ node --check app/static/app.js

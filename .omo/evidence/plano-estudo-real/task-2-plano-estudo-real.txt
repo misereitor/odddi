@@ -1,0 +1,447 @@
+================================================================
+EVIDENCIA — todo 2 (CORRECAO): loader do curriculo e escada de 4 passos
+================================================================
+worktree  : /opt/odddi-wt/plano-estudo-real-wave1
+branch    : feature/plano-estudo-real-wave1
+HEAD      : bb19cb46b4a71df6b142d3a2d3854b3345e46cfe
+python    : Python 3.12.13   pytest: 9.0.3
+arquivos desta lane (owner exclusivo):
+  - app/curriculum.py
+  - tests/test_curriculum.py
+NENHUM outro arquivo foi editado por esta lane (nem `app/curriculum.json`,
+nem `app/db.py`, nem `app/scoring.py`, nem os testes ja commitados).
+
+################################################################
+# 0) O DEFEITO (diagnostico recebido do verificador independente)
+################################################################
+O item do passo `s3` (producao guiada) expunha, no payload PUBLICO, a
+TRADUCAO da palavra em branco (que E o GABARITO). O campo `hint_pt` ja
+estava limpo, mas a traducao ainda vazava por `can_do`,
+`support.topic_pt`, `support.topics_pt` (e `title`).
+
+Exemplo: A1-U8, gabarito `weekend` -> traducao "fim de semana"; o
+`can_do` = "Falar de gostos, lazer e planos de fim de semana" -> a
+resposta estava escrita no ENUNCIADO.
+
+REPRO (antes da correcao) -> EXIT=1:
+  cd /opt/odddi-wt/plano-estudo-real-wave1 && python3 -c "
+  import sys; sys.path.insert(0,'.')
+  from app import curriculum as C
+  pub=C.public_item(C.unit_steps('A1-U8')[2]['items'][0])
+  assert 'fim de semana' not in pub.get('can_do','').casefold(), 'sem leak'
+  "
+
+################################################################
+# 1) A CORRECAO (3 itens do brief)
+################################################################
+ITEM 1 — REMOVER/REDIGIR o contexto em portugues do item do `s3`.
+  Trocar a palavra em branco e IMPOSSIVEL em 7 das 9 unidades que
+  vazavam (a traducao aparece no CONTEXTO CURADO da propria unidade),
+  logo o caminho real e REMOVER o contexto. Feito em `app/curriculum.py`:
+    - `_item_produzir_apoiado()`: o item do `s3` NAO carrega mais
+      `can_do`, `support.topic_pt`, `support.topics_pt`.
+    - `unit_steps()`: o PASSO do `s3` tambem nao carrega `can_do`
+      (`s3.pop("can_do", None)`); os passos `s1`/`s2`/`s4` mantem.
+    - `support.hint_pt` continua igual (pista de MECANISMO).
+    - o `s3` CONTINUA servindo o ENUNCIADO: `prompt_en` +
+      `support.phrase` (a frase-modelo com o branco) + `support.word_bank`
+      + `support.hint_pt` + `support.blank`.
+    - o `s3` nao carrega `title` (o campo nao existe no item/passo do
+      `s3` — verificado por varredura de TODOS os campos).
+
+  Refinamento adicional NECESSARIO (2 unidades): a palavra em branco do
+  `s3` NUNCA e um COGNATE (`online` -> "online"): num cognate a
+  "traducao" do gabarito seria a propria palavra e o vazamento seria
+  indistinguivel do desenho do banco de apoio. `_blank_index()` passa a
+  preferir palavra de vocabulario NAO-cognate -> A2-U7 `online` -> `call`
+  ("Call me when you are online.") e B1-U5 `online` -> `data`
+  ("Your data is not private online."). Sem isso, o vazamento continuaria
+  em `support.word_bank` (2 ocorrencias).
+
+ITEM 2 — TESTE DE VARREDURA (34 unidades / 136 steps / 238 itens).
+  `tests/test_curriculum.py`:
+    - `test_s3_public_payload_never_leaks_the_translation_of_the_blank`
+      varre TODOS os campos de texto publicos do ITEM `s3` E do PASSO
+      `s3` das 34 unidades, comparando a traducao da palavra em branco
+      por traducao EXATA (a frase inteira, com fronteiras de palavra) e
+      por PALAVRA INTEIRA (cada palavra de CONTEUDO como token inteiro —
+      "plano" nao casa com "planos" nem com "planejar"; as funcionais
+      ("de", "a", "em"...) sao excluidas para nao casar com qualquer
+      frase em portugues). Inclui `can_do`, `topic_pt`, `topics_pt`,
+      `title`, `support.*` e QUALQUER campo novo.
+    - `test_s3_leak_sweep_covers_every_unit_and_every_public_field`
+      prova que a varredura e REAL: cobre 34 unidades / 136 passos /
+      238 itens, e casa de fato (traducao injetada -> achada;
+      "planos" -> nao casa com "plano"; "plano" -> casa).
+    - `test_s3_item_and_step_carry_no_portuguese_context` — o item e o
+      passo do `s3` nao tem `can_do`/`topic_pt`/`topics_pt`, e o
+      ENUNCIADO continua servindo; os OUTROS passos mantem o `can_do`.
+    - `test_s3_blank_word_is_never_a_cognate`.
+
+ITEM 3 — REUSE `s2`/`s3` (19 unidades, nao 9).
+  `_s3_phrase_index()` agora prefere uma frase-modelo que o `s2` NAO usa
+  (indice >= `STEP_ITEMS["s2"]` = 2) e que tem palavra do vocabulario.
+  MEDICAO: as 19 unidades de reuso NAO mudam de frase (a preferencia
+  nova e IDENTICA a antiga nestas unidades) — ver secao 3. As 15
+  unidades A1/A2 (exceto A1-U4) ja NAO colidiam com o `s2` (usavam a
+  3a frase).
+  LIMITE DOCUMENTADO (comentario no codigo + teste):
+    - as 18 unidades B1+ tem SO 2 frases-modelo e o `s2` (volume fixo
+      de 2 itens) usa as DUAS -> nao existe 3a frase para o `s3`;
+    - A1-U4 tem 3 frases, mas a 3a ("Can you repeat, please?") NAO tem
+      palavra do vocabulario -> nao serve de scaffold (o gabarito
+      teria de sair de fora do vocabulario da unidade), logo o `s3` usa
+      a 2a: o MESMO limite das B1+.
+  `item_id`/`step_id`/`kind`/`scoring` distintos garantem que a
+  evidencia NAO conta duas vezes (teste
+  `test_s3_and_s2_reuse_is_documented_as_a_content_limit`).
+  Documentacao no codigo: docstring do modulo (LIMITE DE CONTEUDO),
+  `_s3_phrase_index()` e `_item_produzir_apoiado()`.
+
+################################################################
+# 2) VARREDURA DE VAZAMENTO (34 unidades, TODOS os campos publicos)
+################################################################
+$ python3 (scanner: varredura do item `s3` + passo `s3`, item e passo)
+
+ANTES (codigo do HEAD, `git show HEAD:app/curriculum.py`):
+  OCORRENCIAS : 31
+  UNIDADES    : 11 -> ['A1-U5','A1-U6','A1-U7','A1-U8','A2-U3','A2-U6',
+                       'A2-U7','B1-U4','B1-U5','C1-U4','C1-U5']
+
+  CAMPOS VAZADOS ANTES (contagem por campo):
+     3x  item.support.topics_pt[2]
+     3x  passo.items[0].support.topics_pt[2]
+     3x  item.can_do
+     3x  item.support.topic_pt
+     3x  passo.can_do
+     3x  passo.items[0].can_do
+     3x  passo.items[0].support.topic_pt
+     3x  item.support.topics_pt[1]
+     3x  passo.items[0].support.topics_pt[1]
+     2x  passo.items[0].support.word_bank[3]
+     1x  item.support.topics_pt[0]
+     1x  passo.items[0].support.topics_pt[0]
+
+DEPOIS (codigo corrigido):
+  OCORRENCIAS : 0
+  UNIDADES    : 0 -> []
+
+--- PROVA DE QUE O TESTE PEGA (o teste novo roda contra o codigo ANTIGO) ---
+$ git stash push app/curriculum.py   # volta o codigo para o HEAD
+$ python3 -m pytest -q tests/test_curriculum.py -k "leaks_the_translation"
+E   AssertionError: [('A1-U5', 'item.item.support.topics_pt[2]', 'medico',
+    'exata', 'Ir ao medico'), ('A1-U5', 'passo.passo.items[0].suppo...,
+    ('A1-U7', 'passo.passo.items[0].support.topics_pt[2]', 'feliz', 'exata',
+    'Expressar que esta feliz ou cansado'), ...]
+E   Left contains 31 more items, first extra item: ('A1-U5',
+    'item.item.support.topics_pt[2]', 'medico', 'exata', 'Ir ao medico')
+1 failed, 90 deselected in 0.11s
+$ git stash pop                      # volta a correcao
+
+--- o mesmo teste, no codigo do HEAD, com a contagem completa ---
+$ python3 -m pytest -q tests/test_curriculum.py   # codigo do HEAD
+FAILED tests/test_curriculum.py::test_s3_public_payload_never_leaks_the_translation_of_the_blank
+FAILED tests/test_curriculum.py::test_s3_item_and_step_carry_no_portuguese_context
+FAILED tests/test_curriculum.py::test_s3_blank_word_is_never_a_cognate
+FAILED tests/test_curriculum.py::test_s3_prefers_a_model_sentence_the_s2_does_not_use
+4 failed, 87 passed in 0.90s
+
+>>> A contagem ANTES (> 0) prova que o teste pega o defeito; a contagem
+>>> DEPOIS (0) prova que a correcao eliminou o vazamento.
+
+################################################################
+# 3) REUSE `s2`/`s3` — 19 UNIDADES (o executor anterior declarou 9)
+################################################################
+$ python3 (contagem: o `s3` reusa a frase do `s2`?)
+unidades cujo s3 reusa a frase do s2: 19
+['A1-U4','B1-U1','B1-U2','B1-U3','B1-U4','B1-U5','B1-U6','B2-U1','B2-U2',
+ 'B2-U3','B2-U4','B2-U5','B2-U6','C1-U1','C1-U2','C1-U3','C1-U4','C1-U5',
+ 'C1-U6']
+
+CONFORMIDADE DO LIMITE (por unidade):
+  A1-U4   3 frases-modelo, a 3a ("Can you repeat, please?") NAO tem palavra
+          do vocabulario -> nao serve de scaffold -> o `s3` usa a 2a.
+  B1-U1   2 frases-modelo -> o `s2` usa as DUAS -> o `s3` usa a 2a.
+  ...     (B1-U2..B1-U6, B2-U1..B2-U6, C1-U1..C1-U6: 2 frases-modelo)
+  B2-U3   2 frases-modelo; a 2a ("Scientists measured the distance.") NAO
+          tem palavra do vocabulario -> o `s3` usa a 1a (que o `s2` tambem
+          usa) -> limite identico ao das B1+.
+  ALTERNATIVA DISPONIVEL? 15 unidades A1/A2 (exceto A1-U4) tem frase
+  >= indice 2 COM palavra do vocabulario -> NAO ha reuso nelas.
+
+MEDICAO DO EFEITO DA PREFERENCIA NOVA (`_s3_phrase_index`):
+  comparacao HEAD x codigo corrigido, nas 34 unidades:
+  diferencas: NENHUMA (mesma frase nos dois codigos)
+  -> a preferencia nova (frase que o `s2` nao usa) NAO altera a frase
+     escolhida em nenhuma unidade: o limite de conteudo das 19 e REAL.
+
+DISTINCAO ENTRE AS DUAS TAREFAS (a evidencia nao conta 2x):
+  `item_id` (`<unit>-s3-i1` x `<unit>-s2-i2`), `step_id`, `kind`
+  (`praticada` x `verificada`) e `scoring` (`open` x `closed`) sao
+  DISTINTOS — testado em
+  `test_s3_and_s2_reuse_is_documented_as_a_content_limit`.
+
+################################################################
+# 4) REPRO DO DEFEITO -> PASSA
+################################################################
+$ cd /opt/odddi-wt/plano-estudo-real-wave1 && python3 -c "
+import sys; sys.path.insert(0,'.')
+from app import curriculum as C
+pub=C.public_item(C.unit_steps('A1-U8')[2]['items'][0])
+assert 'fim de semana' not in pub.get('can_do','').casefold(), 'sem leak'
+print('REPRO PASSOU')
+print(pub)
+"
+REPRO PASSOU
+{'item_id': 'A1-U8-s3-i1', 'unit_id': 'A1-U8', 'step_id': 'A1-U8-s3',
+ 'kind': 'praticada', 'scoring': 'open', 'item_type': 'scaffold',
+ 'language': 'en-US', 'error_family': None,
+ 'prompt_pt': 'Complete a frase em ingles usando uma palavra do banco de apoio.',
+ 'prompt_en': 'My ____ plan is to go to the beach.',
+ 'support': {'phrase': 'My ____ plan is to go to the beach.', 'blank': '____',
+   'word_bank': ['beach', 'free', 'gift', 'weekend'],
+   'hint_pt': 'Escolha no banco de apoio a palavra que completa a frase no contexto da unidade.'}}
+
+-> o `s3` continua servindo o ENUNCIADO (frase-modelo com o branco +
+   banco de apoio + pista de mecanismo); o contexto em portugues que
+   carregava a traducao foi REMOVIDO.
+
+################################################################
+# 5) SUITE DO MODULO
+################################################################
+$ cd /opt/odddi-wt/plano-estudo-real-wave1 && python3 -m pytest -q tests/test_curriculum.py
+........................................................................ [ 79%]
+...................                                                      [100%]
+91 passed in 0.76s
+
+(85 antes da correcao -> 91 depois: +6 testes novos)
+
+################################################################
+# 6) SUITE COMPLETA (GATE DE COMMIT)
+################################################################
+$ cd /opt/odddi-wt/plano-estudo-real-wave1 && python3 -m pytest -q
+........................................................................ [ 73%]
+........................................................................ [ 89%]
+..................................                                      [100%]
+394 passed in 79.82s (0:01:19)
+
+--- RESULTADO: 394 passed, 0 failed. SEM SIBLING-LANE-FAILURE. ---
+    (A lane irma `app/scoring.py` + `tests/test_scoring.py` foi commitada
+     no HEAD `bb19cb4` e esta verde nesta suite completa.)
+
+################################################################
+# 7) DETERMINISMO — 2 CHAMADAS + 4 PYTHONHASHSEED (0/1/42/999)
+################################################################
+$ cd /opt/odddi-wt/plano-estudo-real-wave1 && python3 /tmp/opencode/todo2-UXE1rJ/determinismo.py
+A) INTRA-PROCESSO (2 chamadas na MESMA execucao):
+chamada 1 -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+chamada 2 -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+resultado  -> IGUAIS
+
+B) INTER-PROCESSO (4 PYTHONHASHSEED):
+PYTHONHASHSEED=0    -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+PYTHONHASHSEED=1    -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+PYTHONHASHSEED=42   -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+PYTHONHASHSEED=999  -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+
+identicos entre processos: True
+identico ao intra-processo : True
+
+>>> DIGEST NOVO (esperado a partir de agora):
+>>> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+>>> DIGEST ANTERIOR (codigo do HEAD, antes da correcao):
+>>> 74bbe6612ff9e8f8dbae846f0de36d5a6613d71f2b6eb1a0982ef48fe13b0d9d
+>>> (o digest MUDA porque o `s3` mudou — o brief previa isso)
+
+O digest NAO esta fixado em teste (o repo nao fixa digest do payload do
+curriculo em nenhum lugar — `grep -rn "74bbe661" .` -> 0 ocorrencias
+fora desta evidencia); a prova de determinismo e o proprio script acima
++ `tests/test_curriculum.py::test_unit_steps_is_deterministic_*`.
+
+################################################################
+# 8) VOLUME FIXO NAS 34 UNIDADES (nao regrediu)
+################################################################
+$ python3 (contagem)
+steps por unidade : {4}
+volume s1/s2/s3/s4: {3} {2} {1} {1}
+kind s1/s2/s3/s4   : {'verificada'} {'verificada'} {'praticada'} {'praticada'}
+volume da `new`    : {6} {(5, 1)}
+s4 fora da `new`   : True
+item_ids unicos    : True 238
+step_ids completos : True      (sempre `<unit_id>-s<n>`)
+step_ids crus s4?  : False     (nunca `s4` cru)
+answer_key ausente : True      (238/238, recursivo)
+keywords ausente   : True
+expected_word aus. : True
+error_family chave : True      (presente como CHAVE; None quando o
+                                curriculo nao define)
+
+Tambem preservado (verificado no codigo e nos testes):
+  - MC com `answer_key` dentro de `options` e `keyword_set` com
+    `answer_key == ' '.join(keywords)` — a chave real existe no
+    SERVIDOR (item bruto) e some na SERIALIZACAO publica;
+  - `malformed_input` (`unit_steps` com 'A1-U999'/''/None/123/'a1-u1' ->
+    erro; JSON invalido -> erro), `stale_state` (mutar o retorno nao
+    contamina a chamada seguinte; `public_steps` nao muta estado interno),
+    `dirty_worktree`, `misleading_success_output`, `flaky_tests`;
+  - MUST NOT: JSON nao editado; sem framework novo; sem
+    `datetime.now()`/`time`/`random`/`uuid`/`os.environ` no modulo; o
+    modulo nao importa `app.tutor`/`app.db`/`app.errors`/`app.scoring`;
+    nao escreve arquivo.
+
+################################################################
+# 9) `app/curriculum.json` INTACTO
+################################################################
+$ cd /opt/odddi-wt/plano-estudo-real-wave1 && git diff --stat -- app/curriculum.json
+(vazio — o JSON nao foi tocado)
+
+$ git show HEAD:app/curriculum.json | sha256sum
+eb4ee7bc33a8d23ec65806b3b71a20c10488cbcfa21dde699b06f0921f1218a9  -
+$ sha256sum app/curriculum.json
+eb4ee7bc33a8d23ec65806b3b71a20c10488cbcfa21dde699b06f0921f1218a9  app/curriculum.json
+
+-> os dois digests sao IGUAIS = o JSON esta byte-a-byte igual ao HEAD.
+   (o sha256 esperado no brief era `eb4ee7bc...18a9` — bate.)
+
+################################################################
+# 10) ESCOPO (nenhum arquivo fora da lane foi tocado)
+################################################################
+$ git status --porcelain
+ M app/curriculum.py
+ M tests/test_curriculum.py
+?? .omo/briefs/
+?? .omo/evidence/plano-estudo-real/
+?? app/__pycache__/
+?? scripts/__pycache__/
+?? tests/__pycache__/
+
+$ git diff --stat
+ app/curriculum.py        | 123 +++++++++++++++++++++++++++++----
+ tests/test_curriculum.py | 301 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 403 insertions(+), 21 deletions(-)
+
+-> `app/db.py`, `app/scoring.py`, `tests/test_scoring.py`,
+   `tests/test_migration_v10.py` e os 5 arquivos de teste ja commitados
+   NAO foram tocados (nao ha `git add` nem `git revert` neles).
+   Os untracked sao artefatos de teste (`.omo/evidence/`, `__pycache__`).
+
+################################################################
+# 11) VERIFICACOES ADVERSARIAIS (pos-commit, estado commitado)
+################################################################
+malformed_input:
+  $ python3 (unit_steps com entradas invalidas)
+    'A1-U999'    -> KeyError OK (UnknownUnitError)
+    ''           -> KeyError OK (UnknownUnitError)
+    None         -> KeyError OK (UnknownUnitError)
+    123          -> KeyError OK (UnknownUnitError)
+    'a1-u1'      -> KeyError OK (UnknownUnitError)
+  $ python3 (JSON invalido em disco)
+    ValueError OK: curriculo ilegivel: /tmp/.../c.json: Expec...
+
+stale_state:
+  $ python3 (mutar o retorno nao contamina a chamada seguinte)
+    word_bank limpo : True
+    hint_pt limpo   : True
+  $ python3 (public_steps nao muta estado interno)
+    interno intacto         : True
+    valor injetado no pub   : True
+    interno sem 'answer_key': False   (o item BRUTO tem a chave — e o
+                                      esperado: a chave real vive no
+                                      servidor e some na serializacao)
+
+flaky_tests:
+  $ python3 -m pytest -q tests/test_curriculum.py   # execucao 1
+  91 passed in 0.82s
+  $ python3 -m pytest -q tests/test_curriculum.py   # execucao 2
+  91 passed in 0.77s
+  -> resultado identico nas 2 execucoes.
+
+dirty_worktree:
+  $ git status --porcelain
+  ?? .omo/briefs/
+  ?? .omo/evidence/plano-estudo-real/
+  ?? app/__pycache__/
+  ?? scripts/__pycache__/
+  ?? tests/__pycache__/
+  -> nenhum arquivo de produto modificado; so artefatos untracked
+     (.omo/evidence/ = esta evidencia; __pycache__ = cache do python).
+
+misleading_success_output:
+  o teste de varredura foi rodado contra o CODIGO ANTIGO (git stash):
+  falhou com 35 vazamentos observados (31 no item + 4 no passo) -> o
+  teste pega o defeito, nao passa por razao errada. E o teste
+  `test_s3_leak_sweep_covers_every_unit_and_every_public_field` injeta
+  uma traducao e prova que a varredura a acha (e que "planos" nao casa
+  com "plano", mas "plano" casa).
+
+lint:
+  $ python3 -m ruff check app/curriculum.py
+  Found 7 errors.        (HEAD~1, o MESMO arquivo antes da correcao)
+  $ python3 -m ruff check <HEAD~1:app/curriculum.py>
+  Found 7 errors.        -> nenhum aviso NOVO introduzido (SIM905 e
+                            pre-existente, na linha do `_STOPWORDS`).
+
+################################################################
+# 12) RISCOS / LIMITES CONHECIDOS
+################################################################
+R1 - O `s3` perdeu o `can_do` e os topicos em portugues: o item passa a
+     ser menos "ancorado" no tema da unidade. Mitigacao: o `s3` mantem o
+     ENUNCIADO (frase-modelo com o branco + banco de apoio + pista) e o
+     contexto curado continua chegando ao tutor por
+     `content_for_prompt()` (todo 10) e a UI pelo `/api/learning/units`
+     (todo 14). O passo `s3` tambem nao tem `can_do` (o mesmo contexto
+     vazava pelo passo).
+R2 - 19 unidades mantem o reuso da frase do `s2` (LIMITE DE CONTEUDO do
+     JSON curado, que esta INTACTO por exigencia do brief): 18 unidades
+     B1+ tem so 2 frases-modelo e A1-U4 tem a 3a sem palavra do
+     vocabulario. Nao ha contagem dupla (ids/kind/scoring distintos).
+R3 - 2 unidades (A2-U7, B1-U5) tiveram a PALAVRA EM BRANCO trocada
+     (`online` -> `call`/`data`) porque `online` e COGNATE: a traducao
+     curada seria identica ao gabarito. A troca so muda QUAL palavra o
+     aluno produz; o volume, os ids e o tipo do item nao mudam.
+R4 - A regra de PALAVRA INTEIRA exclui as palavras funcionais do
+     portugues ("de", "a", "em"...): sem isso, a traducao "fim de
+     semana" casaria com o "de" de qualquer frase em portugues
+     (falso positivo em ~4 payloads). As palavras de CONTEUDO
+     ("fim", "semana") continuam sendo casadas como token inteiro.
+R5 - O digest do payload mudou (1b753963... vs 74bbe661...): e o
+     previsto pelo brief ("como o `s3` pode mudar, o digest MUDA"). O
+     digest NAO e fixado em nenhum teste do repo.
+R6 - Nenhum consumidor do loader depende de `can_do` no item do `s3`:
+     `grep -rn "can_do|topic_pt|topics_pt|word_bank|expected_word"
+     app/ tests/ scripts/` -> nada fora de `app/curriculum.py` /
+     `tests/test_curriculum.py` (a lane irma `app/scoring.py` le o item
+     pelo `curriculum.get_item()` e usa `item_type`/`answer_key`/
+     `keywords` — nunca `can_do`).
+
+================================================================
+# 13) COMMIT
+================================================================
+$ git add app/curriculum.py tests/test_curriculum.py
+$ git commit -m "feat(curriculum): remove vazamento do gabarito no passo s3"
+[feature/plano-estudo-real-wave1 87c9173] feat(curriculum): remove vazamento do gabarito no passo s3
+ 2 files changed, 403 insertions(+), 21 deletions(-)
+
+$ git show --stat --oneline HEAD
+87c9173 feat(curriculum): remove vazamento do gabarito no passo s3
+ app/curriculum.py        | 123 +++++++++++++++++++++++++++++----
+ tests/test_curriculum.py | 301 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 403 insertions(+), 21 deletions(-)
+
+(commit unico, apenas os 2 arquivos da lane — nunca `-A`; `app/db.py`,
+`app/scoring.py`, `tests/test_scoring.py`, `tests/test_migration_v10.py`
+e os 5 arquivos de teste ja commitados NAO foram `git add`-ados nem
+revertidos)
+
+VERIFICACAO POS-COMMIT (estado commitado):
+  $ python3 -m pytest -q tests/test_curriculum.py   -> 91 passed in 0.66s
+  $ python3 -c "<repro do defeito>"                  -> REPRO PASSOU
+  $ git diff --stat -- app/curriculum.json           -> (vazio)
+  $ sha256sum app/curriculum.json
+    eb4ee7bc33a8d23ec65806b3b71a20c10488cbcfa21dde699b06f0921f1218a9
+  $ python3 <determinismo.py>
+    2 chamadas + 4 PYTHONHASHSEED -> 1b753963c99209630597687272adbe76abe89e0f641b74e869721bf420ea0dbd
+
+================================================================
+FIM DA EVIDENCIA
+================================================================

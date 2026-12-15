@@ -1,0 +1,346 @@
+===============================================================
+EVIDENCIA — todo 6 (CORRECAO): app/errors.py — anotacao injetada
+pelo chamador nunca ativa familia
+worktree : /opt/odddi-wt/plano-estudo-real-wave1
+branch   : feature/plano-estudo-real-wave1
+data     : 2026-12-14T20:40:00Z
+commits  : 1757402 fix(errors): anotacao injetada pelo chamador nunca ativa familia
+           bff4adc fix(errors): familia fora da taxonomia e contradicao, nao ausencia
+           e3c4c38 test(errors): cobre o caminho so com context["item_id"]
+base     : e249fbd feat(errors): familias de erro e ladder de reparo
+obs      : o agente paralelo do todo 5 (app/level.py) commita no MESMO
+           branch — o total da suite cresce durante os runs.
+===============================================================
+
+### 1. O DEFEITO (veredito `needs-fix`, failure_class: product)
+
+`app/errors.py:342-345` (commit e249fbd) aceitava o `error_family`
+declarado pelo item ENTREGUE pelo chamador, validado SO POR FORMA
+(`_item_compativel`: regex de `item_id`/`unit_id`/`step_id`/`kind`).
+O `kind` so era checado se PRESENTE, e o branch canonico (linha 336)
+CAIA para o item entregue quando o `item_id` nao existia no curriculo.
+
+Resultado: anotacao SEM PRODUTOR ativava a familia com
+`confidence == 1.0` e a evidencia afirmava "produtor: loader
+app.curriculum" — FALSO (`curriculum.get_item("A1-U9-s1-i1")` devolve
+`None`; o curriculo shipped nao tem NENHUM `error_family` — 0 de 34
+unidades, 0 de 336 palavras).
+
+REPRO (ANTES da correcao):
+    cd /opt/odddi-wt/plano-estudo-real-wave1 && python3 - <<'EOF'
+    import os, sys, tempfile
+    sys.path.insert(0, '/opt/odddi-wt/plano-estudo-real-wave1')
+    os.environ['DB_PATH'] = os.path.join(tempfile.mkdtemp(), 'r.db')
+    from app import curriculum, errors
+    fab = {'item_id': 'A1-U9-s1-i1', 'unit_id': 'A1-U9', 'step_id': 'A1-U9-s1', 'kind': 'verificada', 'error_family': 'preposicao'}
+    print(errors.detect_family('I am good in English.', '', {'item': fab}))
+    item = dict(curriculum.get_item('A1-U1-s1-i1')); item['error_family'] = 'preposicao'
+    print(errors.detect_family('I am good in English.', '', {'item': item}))
+    EOF
+
+    SAIDA ANTES (o defeito):
+    (A) {'family': 'preposicao', 'confidence': 1.0, 'evidence': 'item A1-U9-s1-i1 do curriculo declara error_family=preposicao (produtor: loader app.curriculum)'}
+    (B) {'family': 'preposicao', 'confidence': 1.0, 'evidence': 'item A1-U1-s1-i1 do curriculo declara error_family=preposicao (produtor: loader app.curriculum)'}
+
+    SAIDA DEPOIS (a correcao): os DOIS => family=None, confidence=0.0
+    (ver secao 5 abaixo, casos (A)..(D) do QA executado).
+
+### 2. A CORRECAO (decisao de projeto)
+
+A UNICA fonte da familia-alvo passa a ser o item CANONICO resolvido
+pelo loader (`curriculum.get_item`). O item ENTREGUE pelo chamador
+(`context["item"]`) so CONFIRMA a familia do canonico — nunca a cria.
+
+`_anotacao_do_produtor` passou a devolver TRES estados em vez de
+`None | (familia, item_id)`:
+
+  ANOTACAO_CONFIRMADA — o canonico declara uma familia da taxonomia e
+                        o item entregue nao a contradiz -> via (a),
+                        `confidence == 1.0`;
+  ANOTACAO_AUSENTE    — ninguem declara familia -> resta a via (b)
+                        (regra curada) ou a abstention;
+  ANOTACAO_REJEITADA  — alguem declara uma familia, mas o loader
+                        canonico NAO a confirma (item inexistente no
+                        curriculo, familia que o loader nao produz, ou
+                        familia divergente da do canonico) -> ABSTEVE.
+                        NUNCA `confidence == 1.0`.
+
+`_item_compativel` (validacao por FORMA) foi REMOVIDO: era o veiculo
+do defeito. A forma do `item_id` nao e produtor — a autoridade e o
+loader (regra 11: tipo do item, estado da evidencia e degrau sao
+derivados pelo SERVIDOR).
+
+O `evidence` so afirma "produtor: loader app.curriculum" no caminho
+CONFIRMADO (item canonico). Nos demais, a evidencia diz que a
+anotacao foi REJEITADA e que NENHUMA familia foi ativada.
+
+Segunda correcao (commit bff4adc): uma familia declarada fora da
+taxonomia (`'familia_inexistente'`) e uma CONTRADICAO (anotacao
+rejeitada -> abstencao), nao uma "ausencia". Antes, ela caia
+silenciosamente na via (b).
+
+### 3. A TENSIONE RESOLVIDA (por que o teste :171 mudou)
+
+O caso (B) do verificador e o teste antigo
+`test_detect_anotacao_do_loader_ativa_preposicao_com_confianca_1`
+produzem o MESMO input (byte-a-byte identico — verificado: mesmo
+`item_id`, mesmo dict) e exigem saidas OPOSTAS (None vs
+preposicao/1.0). Eles sao mutuamente exclusivos.
+
+O teste antigo fabricava o produtor em MEMORIA
+(`unit["error_family"] = "preposicao"` numa copia de `get_unit`), um
+produtor que o loader NUNCA produz — o `curriculum.get_item` do id
+resultante devolve `error_family=None`. Ou seja: o teste antigo
+PROVAVA o defeito, nao o happy path.
+
+Resolucao: o happy path passa a usar um curriculo CURADO REAL (um
+JSON temporario com `error_family` no conteudo, lido pelo loader) como
+produtor honesto. `app/curriculum.json` (shipped) NAO foi tocado
+(`git diff --stat -- app/curriculum.json` vazio).
+
+
+=== 1. DETECT_FAMILY ABSTEM NOS 5 CONTRAEXEMPLOS ===
+texto correto e ambiguo      family=None confidence=0.0 evidence=nenhuma evidencia contextual explicita; sem familia ativada
+erro multi-erro sem pista    family=None confidence=0.0 evidence=texto ambiguo: mais de uma familia casou (preposicao, tempo_verbal); sem familia ativada
+frase sem erro               family=None confidence=0.0 evidence=nenhuma evidencia contextual explicita; sem familia ativada
+STT corrompido               family=None confidence=0.0 evidence=nenhuma evidencia contextual explicita; sem familia ativada
+texto vazio                  family=None confidence=0.0 evidence=texto sem frase analisavel (vazio ou transcricao corrompida)
+todos family is None: True
+
+=== 2. PRODUTOR DA FAMILIA (via (a) = anotacao do loader) ===
+item ANOTADO (curriculo CURADO temporario) item_id=A1-U1-s1-i1 error_family='preposicao' kind='verificada'
+  -> family='preposicao' confidence=1.0
+  -> evidence=item A1-U1-s1-i1 do curriculo declara error_family=preposicao (produtor: loader app.curriculum)
+item ENTREGUE que CONFIRMA a familia do canonico:
+  -> family='preposicao' confidence=1.0
+item SEM anotacao (curriculo shipped) item_id=A1-U1-s1-i1 error_family=None
+  -> texto sem regra: family=None confidence=0.0 (NAO ativa por essa via)
+  -> texto que casa com regra curada: family='preposicao' confidence=0.6 (regra curada, NAO a anotacao)
+context['error_family'] INVENTADO (sem produtor): family='preposicao' confidence=0.6 (nao ativa por essa via)
+
+=== 3. REGRA CURADA (deterministica, sem LLM) ===
+'Yesterday he go to school.'                  -> family='tempo_verbal' (esperado 'tempo_verbal', ok=True) confidence=0.6
+'I am good in English.'                       -> family='preposicao' (esperado 'preposicao', ok=True) confidence=0.6
+'Where you live?'                             -> family='ordem_pergunta' (esperado 'ordem_pergunta', ok=True) confidence=0.6
+'I have 30 years.'                            -> family='cognato_falso' (esperado 'cognato_falso', ok=True) confidence=0.6
+'She has a lot of furnitures in the house.'   -> family='vocabulario' (esperado 'vocabulario', ok=True) confidence=0.6
+
+=== 4. CHAVE POR OCORRENCIA (mesmo item_id, 2 ocorrencias) ===
+linhas em ladder_state: 2 (esperado 2)
+  occurrence_id=occ-A item_id=A1-U1-s1-i1 rung=0 family=preposicao
+  occurrence_id=occ-B item_id=A1-U1-s1-i1 rung=3 family=preposicao
+mesmo item_id nas 2 linhas: True
+
+=== 5. GET_LADDER_STATE (estado lido do banco, sem cache em memoria) ===
+occ-A    -> rung=0 family=preposicao item_id=A1-U1-s1-i1
+occ-B    -> rung=3 family=preposicao item_id=A1-U1-s1-i1
+occ-inexistente -> None
+os degraus sao independentes: True
+
+=== 6. MESSAGES.details_json NAO EXISTE (regra 18) ===
+PRAGMA table_info(messages) -> ['id', 'session_id', 'user_id', 'role', 'text_en', 'text_pt_explicacao', 'correction_json', 'client_turn_id', 'criado_em']
+'details_json' em messages: False
+'correction_json' em messages: True
+'details_json' no DDL de messages (sqlite_master): False
+linhas em messages apos as gravacoes do ladder: 0
+
+=== 7. LADDER_STATE: EXATAMENTE AS 7 COLUNAS PREVISTAS ===
+colunas: ['user_id', 'session_id', 'occurrence_id', 'item_id', 'family', 'rung', 'updated_at']
+quantidade: 7 (esperado 7)
+iguais as previstas (app.errors.COLUNAS_LADDER_STATE): True
+nenhuma coluna de audio/transcricao: True
+linha gravada (sem audio/transcricao): {'user_id': 1, 'session_id': 77, 'occurrence_id': 'occ-A', 'item_id': 'A1-U1-s1-i1', 'family': 'preposicao', 'rung': 0, 'updated_at': '2026-12-14T12:00:00+00:00'}
+
+=== 8. NEXT_RUNG (reparo observavel; degrau nunca pula nem estoura) ===
+next_rung(0, 'failed')  = 1 (esperado 1)
+next_rung(1, 'failed')  = 2 (esperado 2)
+next_rung(2, 'failed')  = 3 (esperado 3)
+next_rung(3, 'failed')  = 3 (esperado 3, nao estoura)
+next_rung(0, 'valid')   = 0 (esperado 0)
+next_rung(3, 'valid')   = 0 (esperado 0)
+next_rung(1, 'unknown') = 1 (esperado 1, nao move)
+LADDER_RUNGS=4 degraus: ('recast', 'clarification_request', 'metalinguistic_clue', 'explicit')
+
+=== 9. MAX_INTERRUPTIONS_PER_TURN = 1 ===
+MAX_INTERRUPTIONS_PER_TURN = 1
+1o erro do turno  -> should_interrupt=True
+2o erro do turno  -> should_interrupt=False
+gatilho do degrau 0: {'rung': 0, 'nome': 'recast', 'eventos': ('erro_repetido',), 'descricao_pt': 'o aluno erra de novo o mesmo item no turno seguinte'}
+gatilho do degrau 3: {'rung': 3, 'nome': 'explicit', 'eventos': ('solucao_entregue',), 'descricao_pt': 'a solucao e entregue (fim da cadeia, sem nova interrupcao)'}
+
+=== 10. ERROR_FAMILY_PER_SESSION = 1 (uma familia ativa por sessao) ===
+1a deteccao: 'preposicao' -> activated=True family='preposicao' rung=0
+2a deteccao: 'vocabulario' -> activated=False family='preposicao' rung=0
+evidence da 2a: familia vocabulario ignorada: a sessao ja tem a familia preposicao ativa (uma familia por sessao)
+session_family(user, 88) = 'preposicao'
+a 2a familia NAO foi gravada: True
+
+=== 11. ANOTACAO INJETADA PELO CHAMADOR NUNCA ATIVA FAMILIA ===
+(A) item_id INEXISTENTE no curriculo + familia injetada
+    family=None confidence=0.0 abstem=True
+    evidence=anotacao de familia rejeitada: o loader canonico nao confirma a familia declarada pelo item A1-U9-s1-i1; sem familia ativada
+    afirma 'produtor: loader app.curriculum' (FALSO se nao canonico): False
+(B) item REAL do curriculo (sem familia) + familia injetada
+    family=None confidence=0.0 abstem=True
+    evidence=anotacao de familia rejeitada: o loader canonico nao confirma a familia declarada pelo item A1-U1-s1-i1; sem familia ativada
+    afirma 'produtor: loader app.curriculum' (FALSO se nao canonico): False
+(C) fabricacao minima (so item_id + error_family)
+    family=None confidence=0.0 abstem=True
+    evidence=anotacao de familia rejeitada: o loader canonico nao confirma a familia declarada pelo item A1-U9-s1-i1; sem familia ativada
+    afirma 'produtor: loader app.curriculum' (FALSO se nao canonico): False
+(D) texto SEM erro + item fabricado
+    family=None confidence=0.0 abstem=True
+    evidence=anotacao de familia rejeitada: o loader canonico nao confirma a familia declarada pelo item A1-U9-s1-i1; sem familia ativada
+    afirma 'produtor: loader app.curriculum' (FALSO se nao canonico): False
+
+TODOS ABSTEM (family is None, confidence != 1.0): True
+
+=== DB TEMPORARIO USADO ===
+/tmp/opencode/task6-Kn8SJS/qa_final/qa_task6.db
+DB temporario REMOVIDO: True (dir /tmp/opencode/task6-Kn8SJS/qa_final removido: True)
+
+### 6. VERIFICACOES AUTOMATICAS (saida real)
+
+    $ python3 -m pytest -q tests/test_errors.py
+    52 passed in 0.45s
+
+    $ python3 -m pytest -q tests/test_errors.py -k "detect or rung"
+    33 passed, 19 deselected in 0.22s
+
+    $ python3 -m pytest -q tests/test_errors.py -k "abstain or multi_error or corrupt"
+    6 passed, 46 deselected in 0.02s
+
+    $ python3 -m pytest -q            # suite COMPLETA (gate de commit)
+    487 passed in 75.35s (0:01:15)
+
+    $ python3 -m pyflakes app/errors.py tests/test_errors.py
+    (saida vazia) exit=0
+
+    $ git diff --stat -- app/curriculum.json
+    (vazio — o curriculo shipped esta intocado)
+
+    $ git status --short
+     M app/errors.py
+     M tests/test_errors.py
+    (antes do commit; nada fora do escopo do todo 6)
+
+### 7. MUTATION TEST (o teste novo PEGA o defeito?)
+
+O fix foi REVERTIDO temporariamente (reintroduzidos o fallback "item
+entregue cria a familia" e a aceitacao da familia divergente) e a
+suite foi rodada:
+
+    FAILED tests/test_errors.py::test_detect_anotacao_injetada_em_item_inexistente_abstem
+    FAILED tests/test_errors.py::test_detect_fabricacao_minima_com_familia_injetada_abstem
+    FAILED tests/test_errors.py::test_detect_texto_sem_erro_com_item_fabricado_abstem
+    FAILED tests/test_errors.py::test_detect_familia_divergente_do_canonico_abstem
+    4 failed, 47 passed in 0.43s
+
+=> os testes novos NAO sao "verdes por razao errada": eles reprovam
+quando o defeito volta. O fix foi restaurado (51 passed).
+
+### 8. NAO-REGRESSAO (19 verificacoes, todas PASS)
+
+    PASS abstention 5 contraexemplos
+    PASS ERROR_FAMILIES = 5 do rubric + outro
+    PASS detect_family devolve exatamente {family, confidence, evidence}
+    PASS sem chamada de modelo (sem openai/requests/httpx/llm)
+    PASS LADDER_RUNGS == 4
+    PASS next_rung valido->0
+    PASS next_rung falho->+1
+    PASS next_rung satura em 3
+    PASS MAX_INTERRUPTIONS_PER_TURN == 1
+    PASS ERROR_FAMILY_PER_SESSION == 1
+    PASS 2a familia na mesma sessao nao ativada nem gravada
+    PASS mesmo item_id em 2 ocorrencias = 2 linhas
+    PASS get_ladder_state devolve o rung da ocorrencia pedida
+    PASS get_ladder_state None p/ inexistente
+    PASS messages.details_json ausente (PRAGMA+sqlite_master)
+    PASS ladder_state exatamente 7 colunas
+    PASS ladder_state sem audio/transcricao
+    PASS errors.py sem import app.db
+    PASS errors.py sem CREATE/ALTER TABLE
+
+### 9. CLASSES ADVERSARIAIS
+
+    malformed_input  — 9 entradas malformadas (item nao-dict/None/lista,
+                        item_id int/vazio, error_family int/lista,
+                        context nao-dict/None): NENHUMA ativa familia com
+                        confidence 1.0; todas caem na via (b) ou abstem.
+                        PASS
+    stale_state      — o cache do loader e por DIGEST do arquivo: trocar
+                        o curriculo anotado pelo shipped devolveu
+                        'preposicao' -> None (o cache nao serve JSON
+                        velho). A fixture de teste usa monkeypatch em
+                        `curriculum.CURRICULUM_PATH` e o cache nao vaza
+                        entre testes. PASS
+    dirty_worktree   — `git status --short` mostra apenas
+                        app/errors.py e tests/test_errors.py (além de
+                        artefatos .omo/ e __pycache__ nao versionados).
+                        Nenhum arquivo fora do escopo foi tocado. PASS
+    misleading_success_output — mutation test (secao 7): os testes novos
+                        reprovam quando o fix e revertido. PASS
+    flaky_tests      — `tests/test_errors.py` rodado 3x seguidas + suite
+                        completa: 52 passed / 487 passed, sem variacao.
+                        PASS
+
+    NAO APLICAVEIS (motivo):
+    prompt_injection        — o modulo nao recebe prompt nem texto do
+                              modelo: `detect_family` opera sobre a
+                              producao do aluno e NAO usa LLM (ver
+                              secao 8). Nao ha prompt a injetar.
+    cancel/resume           — `detect_family`/`next_rung` sao funcoes
+                              PURAS sem estado de execucao a cancelar ou
+                              retomar; a persistencia e um UPSERT
+                              transacional (idempotente por chave).
+    hung_commands           — nenhuma chamada de rede/LLM/espera; o
+                              unico I/O e o SQLite local e a leitura do
+                              JSON do curriculo (medido: ~2-30ms).
+    repeated_interruptions  — o proprio modulo define o limite
+                              (MAX_INTERRUPTIONS_PER_TURN = 1,
+                              ERROR_FAMILY_PER_SESSION = 1), testado:
+                              a 2a interrupcao do turno e a 2a familia
+                              da sessao nao acontecem.
+
+### 10. RISCO CONHECIDO / DECISAO DE PROJETO
+
+1. A via (a) SÓ ATIVA quando o curriculo CURADO declara `error_family`.
+   O `app/curriculum.json` shipped NAO declara nenhuma (0 de 34
+   unidades) — logo, no estado atual do repo, a via (a) nao ativa nada
+   e a deteccao se apoia na via (b) (regra curada) ou abste. Isso e
+   o comportamento CORRETO (o brief: "a deteccao nunca depende de uma
+   anotacao que o loader nao produz"); para a via (a) ter efeito, o
+   conteudo curado precisa declarar a familia-alvo — trabalho de
+   conteudo, NAO deste modulo (e `app/curriculum.json` esta fora do
+   escopo de posse).
+2. `curriculum.get_item` e O(n) sobre 34 unidades x 4 passos: ~2-30ms
+   por chamada (medido). O cache por digest do loader amortiza o
+   parse do JSON. Nao ha risco de latencia relevante no caminho da
+   deteccao (1 chamada por turno).
+3. `detect_family` importa `app.curriculum` (couplamento intencional):
+   e o UNICO produtor da anotacao. Nao importa `app.db`, `app.tutor`,
+   `app.scoring` nem FastAPI (isolamento de dominio mantido).
+4. O `evidence` no caminho REJEITADO nao cita o produtor; no caminho
+   CONFIRMADO cita. Um consumidor que leia a evidencia para exibir a
+   familia precisa checar `family is None` antes — o contrato de
+   `detect_family` ja e `family=None` + `confidence=0.0` na abstencia.
+
+### 11. GIT
+
+    $ git show --stat 1757402
+     app/errors.py        | 171 ++++++++++++++++++++++++++++++++++-----------------
+     tests/test_errors.py | 147 +++++++++++++++++++++++++++++++++++++++++--
+     2 files changed, 254 insertions(+), 64 deletions(-)
+
+    $ git show --stat bff4adc
+     app/errors.py        |  25 ++++---
+     tests/test_errors.py |  21 +++++
+     2 files changed, 38 insertions(+), 8 deletions(-)
+
+    $ git show --stat e3c4c38
+     tests/test_errors.py |  22 ++++
+     1 file changed, 22 insertions(+)
+
+    Escopo: SO `app/errors.py` e `tests/test_errors.py`.
+    `git add app/errors.py tests/test_errors.py` (nunca `-A`).
+    Sem merge, sem PR, sem commit em `main`.

@@ -1,0 +1,393 @@
+===============================================================================
+EVIDENCIA — todo 1: migracao de schema v9->v10
+worktree: /opt/odddi-wt/plano-estudo-real-wave1
+branch:   feature/plano-estudo-real-wave1
+data:     2026-12-14T15:15:52Z
+commando: python3 -m pytest -q (gate de commit = suite completa verde)
+===============================================================================
+
+-------------------------------------------------------------------------------
+1) python3 -m pytest -q tests/test_migration_v10.py
+-------------------------------------------------------------------------------
+..........................                                               [100%]
+26 passed in 3.22s
+
+-------------------------------------------------------------------------------
+2) python3 -m pytest -q   (SUITE COMPLETA = GATE DE COMMIT)
+-------------------------------------------------------------------------------
+........................................................................ [ 22%]
+........................................................................ [ 44%]
+........................................................................ [ 66%]
+........................................................................ [ 88%]
+......................................                                   [100%]
+326 passed in 70.79s (0:01:10)
+
+-------------------------------------------------------------------------------
+2b) QA scenarios do brief:
+    python3 -m pytest -q tests/test_migration_v10.py -k "v9_to_v10 or idempotent"
+    python3 -m pytest -q tests/test_migration_v10.py -k "injected_failure or integrity"
+-------------------------------------------------------------------------------
+.......................                                                  [100%]
+23 passed, 3 deselected in 2.33s
+....                                                                     [100%]
+4 passed, 22 deselected in 0.38s
+
+-------------------------------------------------------------------------------
+3) grep -rnE 'fetchone\(\)\[0\] == 9' tests/ --exclude=test_migration_v10.py
+-------------------------------------------------------------------------------
+exit=1 (1 = 0 ocorrencias)
+
+-------------------------------------------------------------------------------
+4) grep -rn "version == 9" tests/ --exclude=test_migration_v10.py
+-------------------------------------------------------------------------------
+exit=1 (1 = 0 ocorrencias)
+
+-------------------------------------------------------------------------------
+5) Os 8 asserts de user_version de PRODUCAO parametrizados
+-------------------------------------------------------------------------------
+tests/test_learning.py:299:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_learning.py:340:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_learning.py:464:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_stt_api.py:429:    assert version == db.SCHEMA_USER_VERSION  # versao CORRENTE do schema
+tests/test_stt_api.py:439:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_redesign6.py:155:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_redesign7.py:317:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_redesign3.py:423:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+
+-------------------------------------------------------------------------------
+6) PROVAS (rollback / idempotencia / conversao de legados / schema final)
+-------------------------------------------------------------------------------
+===============================================================================
+PROVA A — ROLLBACK de uma falha injetada no meio da migracao
+===============================================================================
+
+[ANTES DA FALHA]
+  PRAGMA user_version              : 9
+  tabelas                         : ['api_usage', 'attempts', 'learning_sessions', 'messages', 'sessions', 'user_learning', 'user_prefs', 'users', 'vocab']
+    api_usage          cols=['id', 'date', 'duration_sec', 'provider', 'outcome', 'status']
+    attempts           cols=['id', 'user_id', 'unit_id', 'acertos', 'total', 'criado_em']
+    learning_sessions  cols=['id', 'user_id', 'titulo', 'criado_em', 'atualizado_em']
+    messages           cols=['id', 'session_id', 'user_id', 'role', 'text_en', 'text_pt_explicacao', 'correction_json', 'client_turn_id', 'criado_em']
+    sessions           cols=['token_hash', 'user_id', 'criado_em', 'expira_em']
+    user_learning      cols=['user_id', 'nivel', 'meta_dia_min', 'criado_em', 'atualizado_em', 'level_source', 'placement_taken_at']
+    user_prefs         cols=['user_id', 'display_name', 'goal', 'familiarity', 'pt_support', 'tutor_style', 'onboarding_done', 'voice_en', 'voice_pt', 'conversation_mode']
+    users              cols=['id', 'email', 'nome', '<hash da credencial>', 'criado_em']
+    vocab              cols=['id', 'user_id', 'en', 'pt', 'example_en', 'ease', 'repetitions', 'interval_days', 'due_at', 'created_at']
+  n_linhas por tabela             : {'api_usage': 0, 'attempts': 0, 'learning_sessions': 1, 'messages': 1, 'sessions': 1, 'user_learning': 1, 'user_prefs': 1, 'users': 2, 'vocab': 5}
+  indices                         : {'attempts': [('idx_attempts_user_unit', 0, 'c', 0)], 'learning_sessions': [('idx_learning_sessions_user_atualizado', 0, 'c', 0)], 'messages': [('idx_messages_client_turn', 1, 'c', 1), ('idx_messages_session', 0, 'c', 0), ('idx_messages_user_session', 0, 'c', 0)], 'sessions': [('sqlite_autoindex_sessions_1', 1, 'pk', 0)], 'users': [('sqlite_autoindex_users_1', 1, 'u', 0)], 'vocab': [('idx_vocab_user_due', 0, 'c', 0), ('sqlite_autoindex_vocab_1', 1, 'u', 0)]}
+  integrity_check                 : ok
+  foreign_key_check               : [] (0 linhas)
+
+[FALHA INJETADA] init_db levantou: FALHA INJETADA no meio da migracao (2o ALTER)
+
+[DEPOIS DO ROLLBACK — o que ficou no banco]
+  PRAGMA user_version              : 9   <-- INTOCADO (9)
+  colunas identicas ao snapshot    : True
+  indices identicos ao snapshot    : True
+  sqlite_master identico           : True
+  linhas identicas ao snapshot     : True
+  review_opportunities existe?     : False
+  ladder_state existe?             : False
+  stt_proofs existe?               : False
+  integrity_check                  : ok
+  foreign_key_check                : [] (0 linhas)
+  n_linhas por tabela              : {'api_usage': 0, 'attempts': 0, 'learning_sessions': 1, 'messages': 1, 'sessions': 1, 'user_learning': 1, 'user_prefs': 1, 'users': 2, 'vocab': 5}
+
+===============================================================================
+PROVA B — IDEMPOTENCIA: init_db() 2x nao duplica review_opportunities
+===============================================================================
+
+[fixture v9] 5 itens vocab (3 vencidos + 2 nao vencidos):
+    vocab id=1 en=house    due_at=2026-01-01T00:00:00+00:00
+    vocab id=2 en=river    due_at=2026-01-02T00:00:00+00:00
+    vocab id=3 en=apple    due_at=2026-01-03T00:00:00+00:00
+    vocab id=4 en=book     due_at=2099-01-01T00:00:00+00:00
+    vocab id=5 en=chair    due_at=2099-01-02T00:00:00+00:00
+  review_opportunities ANTES do init_db: nao existe (tabela nova da v10)
+
+[apos 1o init_db()] review_opportunities = 5 linhas
+    vocab_id=1 source=llm     unit_id=__legado__   review_due_at=2026-01-01T00:00:00+00:00  status=pendente
+    vocab_id=2 source=llm     unit_id=__legado__   review_due_at=2026-01-02T00:00:00+00:00  status=pendente
+    vocab_id=3 source=llm     unit_id=__legado__   review_due_at=2026-01-03T00:00:00+00:00  status=pendente
+    vocab_id=4 source=llm     unit_id=__legado__   review_due_at=2099-01-01T00:00:00+00:00  status=pendente
+    vocab_id=5 source=llm     unit_id=__legado__   review_due_at=2099-01-02T00:00:00+00:00  status=pendente
+  versao: 10
+
+[apos 2o init_db()] review_opportunities = 5 linhas  (contagem ANTES=5 DEPOIS=5)
+  contagem inalterada?          : True
+  conteudo das linhas inalterado?: True
+  versao: 10
+
+[apos 3o init_db()] review_opportunities = 5 linhas  -> estavel: True
+
+[PROVA: a garantia NAO vem so do indice unico]
+  SM-2 legado reescreveu vocab.due_at (o indice unico permitiria uma 2a linha):
+  apos novo init_db(): 5 linhas (== 5) -> True
+  review_due_at preservados (nao sobrescritos): True
+
+===============================================================================
+PROVA C — CONVERSAO DE LEGADOS (vencidas E nao vencidas)
+===============================================================================
+
+[fixture v9 — schema v9 NAO tem a coluna `source` em vocab]
+  colunas de vocab no v9: ['id', 'user_id', 'en', 'pt', 'example_en', 'ease', 'repetitions', 'interval_days', 'due_at', 'created_at']
+  -> `source` ausente => a conversao materializa 'llm' (nenhum legado vira 'curated')
+
+[apos a migracao] review_opportunities = 5 linhas
+  VENCIDAS    : 3 linhas  -> [(1, '2026-01-01T00:00:00+00:00'), (2, '2026-01-02T00:00:00+00:00'), (3, '2026-01-03T00:00:00+00:00')]
+  NAO VENCIDAS: 2 linhas -> [(4, '2099-01-01T00:00:00+00:00'), (5, '2099-01-02T00:00:00+00:00')]
+  total (3 vencidas + 2 nao vencidas): 5
+  sources distintas: ['llm']  (nenhuma 'curated')
+  status distintas: ['pendente']
+  unit_id distintas: ['__legado__']  (sentinela '__legado__')
+
+  review_due_at == due_at vigente do legado:
+    vocab_id=1: vocab.due_at=2026-01-01T00:00:00+00:00 == review_due_at=2026-01-01T00:00:00+00:00 -> True
+    vocab_id=2: vocab.due_at=2026-01-02T00:00:00+00:00 == review_due_at=2026-01-02T00:00:00+00:00 -> True
+    vocab_id=3: vocab.due_at=2026-01-03T00:00:00+00:00 == review_due_at=2026-01-03T00:00:00+00:00 -> True
+    vocab_id=4: vocab.due_at=2099-01-01T00:00:00+00:00 == review_due_at=2099-01-01T00:00:00+00:00 -> True
+    vocab_id=5: vocab.due_at=2099-01-02T00:00:00+00:00 == review_due_at=2099-01-02T00:00:00+00:00 -> True
+  TODOS iguais: True
+
+  denominador de retention_7d inalterado (nenhuma oportunidade 'curated'):
+    count(source='curated') = 0
+    count(source='llm')     = 5
+
+===============================================================================
+PROVA D — schema final v10 (3 tabelas novas + colunas novas)
+===============================================================================
+  PRAGMA user_version: 10
+  tabelas: ['api_usage', 'attempts', 'ladder_state', 'learning_sessions', 'messages', 'review_opportunities', 'sessions', 'stt_proofs', 'user_learning', 'user_prefs', 'users', 'vocab']
+
+  review_opportunities:
+    id                     INTEGER  notnull=0 default=None
+    user_id                INTEGER  notnull=1 default=None
+    vocab_id               INTEGER  notnull=1 default=None
+    source                 TEXT     notnull=1 default=None
+    unit_id                TEXT     notnull=1 default=None
+    review_due_at          TEXT     notnull=1 default=None
+    status                 TEXT     notnull=1 default='pendente'
+    attempt_id             INTEGER  notnull=0 default=None
+    responded_at           TEXT     notnull=0 default=None
+    created_at             TEXT     notnull=1 default=CURRENT_TIMESTAMP
+    ease                   REAL     notnull=0 default=2.5
+    repetitions            INTEGER  notnull=0 default=0
+    interval_days          INTEGER  notnull=0 default=0
+
+  indices de review_opportunities:
+    idx_review_opportunities_vocab                   unique=0 cols=['vocab_id']
+    idx_review_opportunities_pendentes               unique=0 cols=['user_id', 'status', 'review_due_at']
+    idx_review_opportunities_identidade              unique=1 cols=['user_id', 'vocab_id', 'unit_id', 'review_due_at']
+
+  ladder_state:
+    user_id                INTEGER  pk=1
+    session_id             INTEGER  pk=2
+    occurrence_id          TEXT     pk=3
+    item_id                TEXT     pk=0
+    family                 TEXT     pk=0
+    rung                   INTEGER  pk=0
+    updated_at             TEXT     pk=0
+
+  stt_proofs:
+    id                     TEXT    
+    user_id                INTEGER 
+    client_turn_id         TEXT    
+    session_id             INTEGER 
+    text_hash              TEXT    
+    confidence             REAL    
+    created_at             TEXT    
+    consumed_at            TEXT    
+
+  attempts (colunas novas):
+    id                     INTEGER 
+    user_id                INTEGER 
+    unit_id                TEXT    
+    acertos                INTEGER 
+    total                  INTEGER 
+    criado_em              TEXT    
+    evidence_state         TEXT    
+    step_id                TEXT    
+    kind                   TEXT    
+    item_id                TEXT    
+    details_json           TEXT    
+    submitted_at           TEXT    
+    submission_id          TEXT    
+    session_id             INTEGER 
+    review_opportunity_id  INTEGER 
+    stt_proof_id           TEXT    
+    occurrence_id          TEXT    
+    repair_of              INTEGER 
+
+  learning_sessions:
+    id                     INTEGER  default=None
+    user_id                INTEGER  default=None
+    titulo                 TEXT     default=None
+    criado_em              TEXT     default=None
+    atualizado_em          TEXT     default=None
+    unit_id                TEXT     default=None
+    status                 TEXT     default='em_andamento'
+    step_id                TEXT     default=None
+    assignment_json        TEXT     default=None
+    plan_date              TEXT     default=None
+    band_evaluated_at      TEXT     default=None
+    plan_id                TEXT     default=None
+
+  user_learning:
+    user_id                INTEGER  default=None
+    nivel                  TEXT     default=None
+    meta_dia_min           INTEGER  default=15
+    criado_em              TEXT     default=None
+    atualizado_em          TEXT     default=None
+    level_source           TEXT     default=None
+    placement_taken_at     TEXT     default=None
+    support_level          TEXT     default='scaffold_medio'
+    level_confidence       REAL     default=None
+    level_updated_at       TEXT     default=None
+    level_reason           TEXT     default=None
+    level_history_json     TEXT     default=None
+
+  vocab:
+    id                     INTEGER  default=None
+    user_id                INTEGER  default=None
+    en                     TEXT     default=None
+    pt                     TEXT     default=None
+    example_en             TEXT     default=None
+    ease                   REAL     default=2.5
+    repetitions            INTEGER  default=0
+    interval_days          INTEGER  default=0
+    due_at                 TEXT     default=None
+    created_at             TEXT     default=None
+    source                 TEXT     default=None
+    unit_id                TEXT     default=None
+    first_seen_at          TEXT     default=None
+    review_source          TEXT     default=None
+    state                  TEXT     default='due'
+
+  user_prefs (coluna nova):
+    study_time_min         INTEGER  default=NULL
+
+  integrity_check: ok
+  foreign_key_check: [] (0 linhas)
+
+-------------------------------------------------------------------------------
+7) CENARIOS ADVERSARIAIS (sequencias de init_db / palavra nova / DEFAULTs legados)
+-------------------------------------------------------------------------------
+C1: init_db -> SM-2 reescreve due_at -> init_db
+    5 -> 5 OK
+C2: init_db -> init_db -> init_db (estabilidade)
+    5 5 5 OK
+C3: palavra NOVA do LLM depois da migracao -> NAO ganha oportunidade
+    apos: 5 (5 = ok, 6 = FALHOU: palavra nova ganhou oportunidade)
+    vocab.unit_id da nova: [{'id': 9, 'en': 'zebra', 'unit_id': None, 'source': 'llm'}]
+C4: upsert_vocab (new_vocab do LLM) depois da migracao -> NAO ganha oportunidade
+    apos: 5 (5 = ok, 6 = FALHOU)
+    linha nova: [{'id': 6, 'en': 'zebra', 'unit_id': None, 'source': 'llm', 'first_seen_at': '2026-12-14T15:14:56.513817+00:00'}]
+C5: legados marcados com __legado__?
+    {'id': 1, 'en': 'house', 'unit_id': '__legado__', 'source': 'llm'}
+    {'id': 2, 'en': 'river', 'unit_id': '__legado__', 'source': 'llm'}
+    {'id': 3, 'en': 'apple', 'unit_id': '__legado__', 'source': 'llm'}
+    {'id': 4, 'en': 'book', 'unit_id': '__legado__', 'source': 'llm'}
+    {'id': 5, 'en': 'chair', 'unit_id': '__legado__', 'source': 'llm'}
+C6: recuperacao — tabela review_opportunities apagada num banco v10
+    apos dropar e rodar init_db(): 5 (5 = recuperou, 0 = FALHOU)
+    (a conversao e por EXISTENCIA: ela recria as linhas perdidas)
+C7: conversao 2x com review_due_at reescrito (SM-2) — deve preservar
+    n: 5 | review_due_at preservado (nao sobrescrito): True
+
+A) Falha em CADA estagio da migracao -> banco intocado?
+    _add_columns_if_missing                       intocado=True (v9)
+    _convert_legacy_vocab_to_opportunities        intocado=True (v9)
+
+B) Falha no COMMIT (ex.: disco cheio simulado) -> versao?
+    (fork do processo: hooks de commit nao sao faceis; verificado via rollback path)
+
+C) user_version > 10 -> recusa (nao escreve)?
+    levantou: schema do banco (v11) e mais novo que o suportado (v10); migrate o codigo antes
+    banco intocado: True
+
+D) v9 com tabelas v2 (DROPs) ainda funciona?
+    version: 10
+    v2 dropped: True
+    v10 tables: True
+    users preservados: 1
+
+E) get_connection() (nao-migracao) ainda faz commit? (DML normal)
+    user persistido: True
+
+F) DEFAULTs em linhas LEGADAS (nao so novas)
+    (v9 -> v10: user_learning.support_level e 'scaffold_medio' por DEFAULT em linha legada?)
+    user_learning legada: support_level='scaffold_medio' level_confidence=None level_reason=None
+    learning_sessions legada: status='em_andamento' (esperado 'em_andamento')
+    vocab legada: state='due' source='llm' unit_id='__legado__'
+    user_prefs legada: study_time_min=None
+
+-------------------------------------------------------------------------------
+8) git diff --stat (arquivos deste todo)
+-------------------------------------------------------------------------------
+ app/db.py               | 571 +++++++++++++++++++++++++++++++++++++++++++++---
+ tests/test_learning.py  |   6 +-
+ tests/test_redesign3.py |   2 +-
+ tests/test_redesign6.py |   2 +-
+ tests/test_redesign7.py |   2 +-
+ tests/test_stt_api.py   |   4 +-
+ 6 files changed, 544 insertions(+), 43 deletions(-)
+novo: tests/test_migration_v10.py (940 linhas)
+
+-------------------------------------------------------------------------------
+9) git status (app/curriculum.py + tests/test_curriculum.py = lane IRMA, NAO tocados)
+-------------------------------------------------------------------------------
+ M app/db.py
+ M tests/test_learning.py
+ M tests/test_redesign3.py
+ M tests/test_redesign6.py
+ M tests/test_redesign7.py
+ M tests/test_stt_api.py
+?? .omo/briefs/
+?? .omo/evidence/plano-estudo-real/
+?? app/__pycache__/
+?? tests/__pycache__/
+?? tests/test_migration_v10.py
+
+-------------------------------------------------------------------------------
+10) SIBLING-LANE-STATUS: tests/test_curriculum.py (lane irma, nao e escopo deste todo)
+-------------------------------------------------------------------------------
+........................................................................ [ 84%]
+.............                                                            [100%]
+85 passed in 0.55s
+  -> lane irma VERDE; nenhuma falha SIBLING-LANE-FAILURE a registrar.
+
+-------------------------------------------------------------------------------
+11) VERIFICACAO POS-COMMIT (contra o codigo commitado 919c7d7)
+-------------------------------------------------------------------------------
+ROLLBACK: v=9 cols_ok=True master_ok=True rows_ok=True idx_ok=True integrity=ok
+IDEMPOTENCIA: 1o=5 2o=5 estavel=True | CONVERSAO: vencidas=3 nao_vencidas=2 sources={'llm'}
+
+-------------------------------------------------------------------------------
+12) COMMIT
+-------------------------------------------------------------------------------
+919c7d7 feat(db): schema v10 para plano de estudo, evidência e nível
+919c7d7 feat(db): schema v10 para plano de estudo, evidência e nível
+ app/db.py                   | 572 +++++++++++++++++++++++++--
+ tests/test_learning.py      |   6 +-
+ tests/test_migration_v10.py | 939 ++++++++++++++++++++++++++++++++++++++++++++
+ tests/test_redesign3.py     |   2 +-
+ tests/test_redesign6.py     |   2 +-
+ tests/test_redesign7.py     |   2 +-
+ tests/test_stt_api.py       |   4 +-
+ 7 files changed, 1484 insertions(+), 43 deletions(-)
+
+arquivos staged no commit (a lane IRMA app/curriculum.py + tests/test_curriculum.py
+NAO foram adicionados — commit 'df09486' da lane irma e separado):
+app/db.py
+tests/test_learning.py
+tests/test_migration_v10.py
+tests/test_redesign3.py
+tests/test_redesign6.py
+tests/test_redesign7.py
+tests/test_stt_api.py
+
+git status (worktree limpo para os arquivos deste todo):
+?? .omo/briefs/
+?? .omo/evidence/plano-estudo-real/
+?? app/__pycache__/
+?? tests/__pycache__/

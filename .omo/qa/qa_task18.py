@@ -18,7 +18,7 @@ Cenarios:
   6. service worker: CacheStorage NAO recebe resposta de /api/.
 
 Uso:
-    python3 .omo/evidence/plano-estudo-real/qa_task18.py
+    python3 .omo/qa/qa_task18.py
 """
 
 import importlib.util

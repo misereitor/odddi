@@ -33,7 +33,7 @@ Classes adversariais aplicadas:
   próprios, não pelo texto da resposta;
 - `flaky_tests`: 2 execuções do pytest.
 
-Uso: python3 .omo/evidence/plano-estudo-real/qa_task9.py
+Uso: python3 .omo/qa/qa_task9.py
 """
 
 import json
