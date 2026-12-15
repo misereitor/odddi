@@ -526,7 +526,7 @@ testes — 5 novos, 0 alterado, 0 removido.
   REAL (medido por comando, na seção 11) e o que vale:
 
     $ git diff --shortstat 4bd3f69 HEAD
-    23 files changed, 5995 insertions(+), 21 deletions(-)
+    23 files changed, 5991 insertions(+), 21 deletions(-)
 
   (este numero e o FINAL, medido DEPOIS de o APPEND desta secao 11 —
   a secao 11 e a propria evidencia, entao o total cresce com ela. O
@@ -721,7 +721,7 @@ citia `+5103` e a nota `+5132`.
 O NÚMERO REAL (medido por comando na HEAD da branch):
 
   $ git diff --shortstat 4bd3f69 HEAD
-  23 files changed, 5995 insertions(+), 21 deletions(-)
+  23 files changed, 5991 insertions(+), 21 deletions(-)
 
   $ git diff --stat 4bd3f69 HEAD
    (a lista completa e o total sao gerados pelo comando acima —
