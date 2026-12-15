@@ -1711,6 +1711,76 @@ console.log("NODE_METRICAS_OK");
     assert "NODE_METRICAS_OK" in run.stdout
 
 
+def test_progresso_metricas_ajuste_de_apoio_do_plateau_e_visivel():
+    """(D2) O `support_adjustment` (plateau) do motor CHEGA NA TELA do
+    `/progresso`, em pt-BR, junto do nível.
+
+    O briefing (c) exige mostrar `nivel`, `source`, `reason` e
+    `support_adjustment`. O `data-campo="nivel_apoio"` existe na tela
+    e o RENDER escreve nele — sem isso, o aluno não vê o ajuste de
+    apoio que o plano do dia aplica.
+
+    O teste MORDE: remover `nivel_apoio` do objeto `valores` do RENDER
+    (ou do HTML) faz FALHAR.
+    """
+    progresso = (STATIC_DIR / "progresso.html").read_text(encoding="utf-8")
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    # O campo existe na tela (com um rotulo que o aluno entende).
+    assert 'data-campo="nivel_apoio"' in progresso
+    assert "Ajuste de apoio no plano" in progresso
+    # E o RENDER escreve nele.
+    assert "nivel_apoio: textoDoAjusteDeApoio(p.nivel_support_adjustment)" in js
+    # O `pickProgress` mapeia o campo do payload.
+    assert "nivel_support_adjustment: campo([\"nivel_support_adjustment\"], null)" in js
+
+
+def test_progresso_metricas_ajuste_de_apoio_texto_legivel_e_neutro():
+    """(D2) O texto do ajuste de apoio é legível em pt-BR e, sem
+    ajuste, mostra um estado NEUTRO — nunca "undefined", "null",
+    "[object Object]" ou "Erro"."""
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+// Com o ajuste do motor (o caso normal).
+const medio = m.textoDoAjusteDeApoio({
+  support_level: "scaffold_medio",
+  acoes: [{acao: "aumentar_apoio", rotulo: "aumentar apoio"}],
+  plateau: false, feature_alvo: null, motivo: null,
+});
+assert.ok(medio.includes("apoio"), medio);
+assert.ok(medio.includes("aumentar apoio"), medio);
+assert.ok(!medio.includes("undefined") && !medio.includes("null"), medio);
+// Em PLATEAU: o texto nomeia o plateau e o motivo.
+const plateau = m.textoDoAjusteDeApoio({
+  support_level: "scaffold_alto",
+  acoes: [{rotulo: "aumentar apoio"}, {rotulo: "reduzir exigência"}],
+  plateau: true, feature_alvo: "x", motivo: "sem ganho na feature-alvo",
+});
+assert.ok(plateau.includes("plateau"), plateau);
+assert.ok(plateau.includes("sem ganho"), plateau);
+assert.ok(plateau.includes("aumentar apoio"), plateau);
+assert.ok(plateau.includes("reduzir exigência"), plateau);
+// SEM ajuste: um estado NEUTRO legivel (nunca "undefined"/"null"/"Erro").
+for (const vazio of [null, undefined, {}, {support_level: "", acoes: []}]) {
+  const texto = m.textoDoAjusteDeApoio(vazio);
+  assert.ok(texto && texto.trim().length > 0, "texto vazio: " + texto);
+  assert.ok(!texto.includes("undefined"), texto);
+  assert.ok(!texto.includes("null"), texto);
+  assert.ok(!texto.includes("[object Object]"), texto);
+  assert.ok(!/erro/i.test(texto), texto);
+}
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
 def test_progresso_metricas_erro_401_aparece_em_portugues():
     """(7) Um 401/422 da API aparece em pt-BR ("Você precisa entrar") e
     NUNCA mostra a string crua "Not authenticated"."""
@@ -1851,3 +1921,100 @@ def test_progresso_metricas_botoes_de_nota_do_srs_tem_rotulo_acessivel():
         assert '"%s":' % nota in js.split("ROTULOS_NOTA_SRS")[1], nota
     # A funcao e chamada no boot do `/plano`.
     assert "rotularBotoesDeNota();" in js
+
+
+def test_progresso_metricas_rotulos_do_srs_sao_fieis_ao_sm2():
+    """(D4) Os `aria-label` das 6 notas dizem o que o SM-2 REAL faz.
+
+    O corte do SM-2 (`db.review_vocab` e `scoring._sm2`, as MESMAS
+    regras) e `grade <= 2` -> ERRO: `repetitions=0`, `interval_days=0`,
+    `due_at = agora` — a palavra VOLTA HOJE. Um rotulo de "quase
+    lembrei" nas notas 1 e 2 seria uma leitura de SUCESSO que o motor
+    NAO faz: o aluno com leitor de tela receberia a informacao errada.
+
+    O teste morde: trocar o rotulo da nota 2 por "quase lembrei" (ou
+    qualquer rotulo que nao nomeie o retorno da palavra) FAZ FALHAR.
+    """
+    script = """
+const m = require(process.argv[1]);
+const assert = require("assert");
+const R = m.ROTULOS_NOTA_SRS;
+// As 6 notas tem rotulo nao vazio e NAO sao so o numero.
+for (const nota of ["0", "1", "2", "3", "4", "5"]) {
+  const rotulo = R[nota];
+  assert.ok(rotulo && rotulo.trim().length > 0, "nota " + nota + " sem rotulo");
+  assert.ok(!/^\\s*\\d+\\s*$/.test(rotulo), "nota " + nota + " com rotulo so numerico: " + rotulo);
+}
+// As notas 0, 1 e 2 sao ERRO no SM-2: o rotulo tem que dizer que a
+// palavra VOLTA HOJE — e NUNCA "quase lembrei" (leitura de sucesso).
+for (const nota of ["0", "1", "2"]) {
+  const rotulo = R[nota].toLowerCase();
+  assert.ok(rotulo.includes("hoje"),
+    "a nota " + nota + " (erro no SM-2) tem que dizer que a palavra volta hoje: " + R[nota]);
+  assert.ok(!rotulo.includes("quase"),
+    "a nota " + nota + " (erro no SM-2) nao pode dizer 'quase': " + R[nota]);
+}
+// As notas 3, 4 e 5 sao ACERTO: a palavra fica agendada para DEPOIS.
+for (const nota of ["3", "4", "5"]) {
+  const rotulo = R[nota].toLowerCase();
+  assert.ok(!rotulo.includes("hoje"),
+    "a nota " + nota + " (acerto) nao pode dizer que volta hoje: " + R[nota]);
+}
+console.log("NODE_METRICAS_OK");
+"""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    app_js = str(STATIC_DIR / "app.js")
+    run = subprocess.run([node, "-e", script, app_js], capture_output=True,
+                         text=True, timeout=60)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_METRICAS_OK" in run.stdout
+
+
+def test_progresso_metricas_rotulos_do_srs_batem_com_o_sm2_do_backend():
+    """(D4) O corte do SM-2 do BACKEND e o mesmo que o `aria-label`
+    anuncia: `grade <= 2` reaparece HOJE; `grade >= 3` fica agendada
+    para depois. O teste le o motor real (`db.review_vocab`) e compara
+    com o rotulo exibido — se o motor mudar o corte, este teste
+    vermelho."""
+    import os
+    import tempfile
+
+    from app import db
+
+    with tempfile.TemporaryDirectory() as tmp:
+        path = os.path.join(tmp, "sm2.db")
+        os.environ["DB_PATH"] = path
+        db.init_db()
+        user_id = db.create_user("Ana", "ana@sm2.local", "hash")
+        agora = "2026-12-15T10:00:00+00:00"
+        resultado = {}
+        for grade in range(6):
+            palavra = db.upsert_vocab(user_id, "w%d" % grade, "pt%d" % grade)
+            linha = dict(db.review_vocab(user_id, palavra["id"], grade, now=agora))
+            # A palavra volta HOJE quando `due_at` == o instante da
+            # resposta (o SM-2 zera o intervalo no erro).
+            linha["volta_hoje"] = linha["due_at"] == agora
+            resultado[grade] = linha
+
+    # As notas 0/1/2: o motor REAPRESENTA a palavra hoje.
+    for grade in (0, 1, 2):
+        assert resultado[grade]["volta_hoje"], (
+            f"o SM-2 mudou: a nota {grade} agendou para "
+            f"{resultado[grade]['due_at']} (esperado: hoje)"
+        )
+        assert resultado[grade]["repetitions"] == 0
+    # As notas 3/4/5: agendadas para DEPOIS.
+    for grade in (3, 4, 5):
+        assert not resultado[grade]["volta_hoje"], (
+            f"o SM-2 mudou: a nota {grade} voltou para hoje"
+        )
+        assert resultado[grade]["repetitions"] == 1
+
+    # E o rotulo da tela concorda com o motor.
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    for grade in (0, 1, 2):
+        assert "volta hoje" in js.split('"%d":' % grade)[1][:120], grade
+    for grade in (3, 4, 5):
+        assert "volta depois" in js.split('"%d":' % grade)[1][:120], grade

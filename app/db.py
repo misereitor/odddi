@@ -2247,11 +2247,15 @@ def _progress_nivel(conn, user_id: int):
 def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
     """Dias consecutivos de ESTUDO, ancorado em hoje ou ontem.
 
-    Um dia conta como dia de estudo quando houve **mensagem** OU
-    **sessão de plano iniciada** (`learning_sessions` com `plan_date`/
-    `plan_id` — a sessão do dia, todo 7). Antes contava só `messages`,
-    o que zerava a sequência de quem só revisou vocabulário pelo painel
-    SRS. A semântica é "dias com atividade de estudo".
+    Um dia conta como dia de estudo quando houve **mensagem** do aluno
+    OU **qualquer sessão de aprendizado** gravada em
+    `learning_sessions` (a sessão de plano do dia, todo 7, e também as
+    sessões de conversa). O filtro é o `user_id` — a sessão não precisa
+    ser a de plano.
+
+    Antes contava só `messages`, o que zerava a sequência de quem só
+    revisou vocabulário pelo painel SRS. A semântica é "dias com
+    atividade de estudo".
     """
     days = set()
     for sql in (
@@ -2285,9 +2289,10 @@ def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
 def _progress_dias_de_estudo(conn, user_id: int) -> int:
     """Quantos dias distintos tiveram atividade de ESTUDO.
 
-    Mesmo critério do `_progress_streak` (mensagem OU sessão de plano),
-    mas contando o TOTAL de dias (não a sequência) — é o "dias com
-    atividade" que a tela mostra ao lado da sequência.
+    Mesmo critério do `_progress_streak` (mensagem OU qualquer sessão de
+    aprendizado em `learning_sessions`), mas contando o TOTAL de dias
+    (não a sequência) — é o "dias com atividade" que a tela mostra ao
+    lado da sequência.
     """
     dias = set()
     for sql in (
@@ -2433,9 +2438,13 @@ def get_progress(user_id: int, now=None) -> dict:
     - `vocab_dominio`: `repetitions >= 3` SÓ NO CANAL VERIFICADO — o
       auto-relato (`review_source='auto'`) não empurra o contador
       (regra 4); o autoteste (`'revisado'`) e as legadas (NULL) contam.
-    - `streak_dias`: dias consecutivos de ESTUDO (mensagem OU sessão de
-      plano iniciada) — a semântica é "dias com atividade".
-    - `dias_estudo`: quantos dias distintos tiveram atividade.
+    - `streak_dias`: dias consecutivos de ESTUDO — um dia conta quando
+      houve mensagem do aluno OU QUALQUER sessão de aprendizado
+      gravada em `learning_sessions` (a sessão de plano do dia e também
+      as sessões de conversa; o filtro é o `user_id`, e a sessão não
+      precisa ser a de plano). A semântica é "dias com atividade".
+    - `dias_estudo`: quantos dias distintos tiveram atividade (mesmo
+      critério do `streak_dias`, contando o total e não a sequência).
     """
     now_dt = _now_arg(now)
     now_iso = now_dt.isoformat()

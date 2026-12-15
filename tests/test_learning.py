@@ -670,8 +670,13 @@ def test_progresso_metricas_nivel_mostra_a_origem_e_o_motivo(client):
 
 
 def test_progresso_metricas_streak_conta_dia_de_estudo(client):
-    """(a5) A sequencia conta DIAS DE ESTUDO (sessao iniciada OU
-    mensagem) e o total de dias vem junto."""
+    """(a5)(D1) A sequencia conta DIAS DE ESTUDO (mensagem OU QUALQUER
+    sessao de aprendizado em `learning_sessions`) e o total de dias vem
+    junto.
+
+    O teste fixa a SEMANTICA REAL do codigo (D1: a documentacao tinha
+    que dizer exatamente isto — nenhuma sessao e filtrada por
+    `plan_id`)."""
     ana = _register(client)
     p = client.get("/api/progress").json()
     assert p["streak_dias"] == 0
@@ -688,6 +693,50 @@ def test_progresso_metricas_streak_conta_dia_de_estudo(client):
     db.add_message(sess["id"], ana["id"], "user", "I go yesterday", correction=_correction())
     p = client.get("/api/progress").json()
     assert p["streak_dias"] == 1
+    assert p["dias_estudo"] == 1
+
+
+def test_progresso_metricas_docstring_do_streak_diz_a_realidade(client):
+    """(D1) A DOCUMENTACAO do `streak`/`dias_estudo` diz EXATAMENTE o
+    que o codigo faz.
+
+    O defeito D1: o docstring prometia "sessao de plano iniciada
+    (`learning_sessions` com `plan_date`/`plan_id`)" mas o SQL conta
+    QUALQUER `learning_sessions` (sem filtro de `plan_id`). A
+    documentacao que mente e um defeito de contrato.
+
+    Este teste trava o COMPORTAMENTO (a sessao de conversa conta) e
+    exige que a docstring NAO prometa um filtro que o codigo nao
+    aplica."""
+    import inspect
+
+    from app import db
+
+    doc_streak = inspect.getdoc(db._progress_streak) or ""
+    doc_dias = inspect.getdoc(db._progress_dias_de_estudo) or ""
+    doc_get = inspect.getdoc(db.get_progress) or ""
+
+    # A docstring NAO pode prometer o filtro de `plan_id`/`plan_date`
+    # (o codigo nao aplica nenhum filtro alem do `user_id`).
+    for doc, nome in (
+        (doc_streak, "_progress_streak"),
+        (doc_dias, "_progress_dias_de_estudo"),
+        (doc_get, "get_progress"),
+    ):
+        assert "plan_id" not in doc, (
+            f"{nome}: a docstring promete um filtro de `plan_id` que o "
+            "codigo NAO aplica (defeito D1)"
+        )
+
+    # E o comportamento: uma sessao de CONVERSA (sem `plan_id`) conta.
+    ana = _register(client)
+    sessao = db.create_session(ana["id"], "Conversa 1")
+    linha = db.get_session_full(ana["id"], sessao["id"])
+    assert linha is not None
+    # A sessao de conversa NAO tem `plan_id` (e a de plano tem).
+    assert not linha["plan_id"], "esta sessao de teste deveria ser de conversa"
+    p = client.get("/api/progress").json()
+    assert p["streak_dias"] == 1, "qualquer sessao de aprendizado conta como dia"
     assert p["dias_estudo"] == 1
 
 

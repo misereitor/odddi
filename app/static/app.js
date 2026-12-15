@@ -322,6 +322,45 @@ function rotuloDaOrigemDoNivel(source) {
   return mapa[source] || String(source);
 }
 
+/* Todo 17 (D2): o AJUSTE DE APOIO (plateau) do motor, em texto legível
+ * em pt-BR — o `support_adjustment` do `/api/learning/level/insights`.
+ *
+ * O payload é `{support_level, acoes[], plateau, feature_alvo, motivo}`.
+ * A tela mostra o nível de apoio, se o motor está em plateau (com o
+ * motivo) e QUAIS ações o plano do dia seguinte aplica.
+ *
+ * Sem ajuste (`null`/`{}`/sem ações) → um estado NEUTRO legível —
+ * NUNCA "undefined", "null" ou "Erro". */
+var ROTULOS_NIVEL_APOIO = {
+  sem_scaffold: "sem apoio extra",
+  scaffold_medio: "apoio médio",
+  scaffold_alto: "apoio alto",
+};
+
+function textoDoAjusteDeApoio(ajuste) {
+  if (!ajuste || typeof ajuste !== "object") return "sem ajuste de apoio";
+  var nivel = String(ajuste.support_level || "");
+  var acoes = Array.isArray(ajuste.acoes) ? ajuste.acoes : [];
+  var rotulos = acoes.map(function (acao) {
+    return String((acao && acao.rotulo) || acao || "");
+  }).filter(function (texto) { return texto.trim().length > 0; });
+
+  var partes = [];
+  if (nivel) {
+    partes.push("apoio: " + (ROTULOS_NIVEL_APOIO[nivel] || nivel));
+  }
+  if (ajuste.plateau) {
+    partes.push("em plateau (sem ganho na feature-alvo)");
+    var motivo = String(ajuste.motivo || "");
+    if (motivo) partes.push(motivo);
+  }
+  if (rotulos.length) {
+    partes.push("o plano de hoje aplica: " + rotulos.join(" e "));
+  }
+  if (partes.length === 0) return "sem ajuste de apoio";
+  return partes.join(" · ");
+}
+
 /* Todo 17: as unidades DOMINADAS agrupadas por nível ("A1: 2, B1: 1").
  * Sem unidades dominadas: "nenhuma unidade dominada ainda" — nunca
  * "0" silencioso (a ausência de domínio é informação, não zero). */
@@ -3088,6 +3127,10 @@ function renderProgresso(dados) {
     unidades_por_nivel: textoDasUnidadesPorNivel(p.unidades_por_nivel),
     nivel_origem: rotuloDaOrigemDoNivel(p.nivel_source),
     nivel_motivo: p.nivel_reason || "",
+    /* (D2) O AJUSTE DE APOIO (plateau) do motor, em pt-BR — o
+     * `support_adjustment` do `/api/learning/level/insights`. Sem
+     * ajuste: um estado neutro legível (nunca "undefined"). */
+    nivel_apoio: textoDoAjusteDeApoio(p.nivel_support_adjustment),
   };
   lista.querySelectorAll("[data-campo]").forEach(function (dd) {
     var campo = dd.getAttribute("data-campo");
@@ -3912,14 +3955,29 @@ async function initPlano() {
  * de tela isso nao diz NADA. O `aria-label` diz o significado da
  * nota. O atributo e escrito AQUI (o `app/static/plano.html` esta
  * fora do escopo de edicao do todo 17): o HTML fica intacto e o
- * `aria-label` e aplicado no boot. */
+ * `aria-label` e aplicado no boot.
+ *
+ * Os rotulos saem da SEMANTICA REAL do SM-2 (`db.review_vocab` e
+ * `scoring._sm2` — as MESMAS regras nos dois caminhos):
+ *
+ *   - `grade <= 2` -> ERRO: `repetitions=0`, `interval_days=0`,
+ *     `due_at = agora` — a palavra VOLTA HOJE. Nao e "quase lembrei":
+ *     o motor trata como erro e reapresenta a palavra no mesmo dia.
+ *   - `grade == 3` -> `repetitions+1`, `interval_days=1` (1 dia).
+ *   - `grade >= 4` -> `repetitions+1`, `interval_days=1` (1 dia na
+ *     primeira repeticao; 3 dias na segunda; depois o intervalo
+ *     anterior x `ease`).
+ *
+ * Os rotulos 0/1/2 dizem, portanto, que a palavra volta hoje — e nao
+ * "quase lembrei", que seria uma leitura de SUCESSO que o motor nao
+ * faz. */
 var ROTULOS_NOTA_SRS = {
-  "0": "Nota 0 — não lembrei",
-  "1": "Nota 1 — quase lembrei",
-  "2": "Nota 2 — quase lembrei",
-  "3": "Nota 3 — mais ou menos",
-  "4": "Nota 4 — lembrei",
-  "5": "Nota 5 — fácil, lembrei",
+  "0": "Nota 0 — não lembrei, a palavra volta hoje",
+  "1": "Nota 1 — não lembrei, a palavra volta hoje",
+  "2": "Nota 2 — não lembrei, a palavra volta hoje",
+  "3": "Nota 3 — quase lembrei, a palavra volta depois",
+  "4": "Nota 4 — lembrei, a palavra volta depois",
+  "5": "Nota 5 — fácil, a palavra volta depois",
 };
 
 /* Aplica o `aria-label` nos botoes de nota do SRS (idempotente). */
@@ -4508,6 +4566,8 @@ if (typeof module !== "undefined" && module.exports) {
     textoDaTaxa: textoDaTaxa,
     textoDasUnidadesPorNivel: textoDasUnidadesPorNivel,
     rotuloDaOrigemDoNivel: rotuloDaOrigemDoNivel,
+    textoDoAjusteDeApoio: textoDoAjusteDeApoio,
+    ROTULOS_NIVEL_APOIO: ROTULOS_NIVEL_APOIO,
     traduzirDetalhe: traduzirDetalhe,
     chaveDeTraducao: chaveDeTraducao,
     ROTULOS_NOTA_SRS: ROTULOS_NOTA_SRS,
