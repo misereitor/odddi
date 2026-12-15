@@ -132,9 +132,11 @@ frontend do repo.
 - `c5d9f0f` — `feat(ui): ladder de reparo e cartao de correcao tolerante`
   (`.omo/evidence/plano-estudo-real/qa_task16.py` +
   `.omo/evidence/plano-estudo-real/task-16-plano-estudo-real.txt`)
-- `969737e` → **commit final** `feat(ui): ladder de reparo e cartao de
-  correcao tolerante` (`.omo/notepads/task16.md` + o ajuste de ORDEM do
-  degrau + o 13º teste).
+- `969737e` — `feat(ui): ladder de reparo e cartao de correcao tolerante`
+  (`.omo/notepads/task16.md`)
+- `b4d5a0c` → **commit final** `feat(ui): ladder de reparo e cartao de
+  correcao tolerante` (o ajuste de ORDEM do degrau + o 13º teste + a
+  evidência re-verificada).
 
 Nenhum `git reset --amend` / reescrita de commit anterior.
 
@@ -154,7 +156,7 @@ degrau **antigo** (o lido no boot) em vez do vigente. O 13º teste
 - `python3 -m pytest -q tests/test_frontend.py` → **70 passed** (57 antigos + 13 novos)
 - `python3 -m pytest -q` (suíte completa) → **924 passed**, 0 falhas
 - QA Playwright 390×844 (`.omo/evidence/plano-estudo-real/qa_task16.py`) →
-  **34/34 ok** (backend real em porta efemera + mock LLM + DB temporário)
+  **45/45 ok** (backend real em porta efemera + mock LLM + DB temporário)
 - `git diff --stat 16a7a03..HEAD` → 7 arquivos, nada fora do escopo
 
 ## QA (Playwright 390×844) — o que foi provado
@@ -162,8 +164,12 @@ degrau **antigo** (o lido no boot) em vez do vigente. O 13º teste
 O ambiente **tem** playwright (host, fora da imagem — o `requirements.txt` não
 ganhou dependência): `python3 -c "import playwright"` OK, chromium 148.0.7778.96.
 
-1. o cartão aparece com `correction` **sem** `explanation_pt` e o DOM não tem
-   `{`, `}`, `null`, `undefined`, `[object Object]`;
+1. **AC(2)**: o payload `{"reply_en":"I went yesterday.","correction":{"corrected":"I went yesterday."}}`
+   (sem `explanation_pt`) é **injetado** no navegador (`page.route` em
+   `/api/chat`) → o cartão aparece com a explicação de **fallback em pt-BR**
+   ("Por quê: Revise esta parte da frase: ajuste o uso das palavras e a ordem
+   para deixar a frase mais natural em inglês.") e o DOM **não** tem `{`, `}`,
+   `null`, `undefined` nem `[object Object]`;
 2. o DOM não tem as chaves internas (`corrected`, `explanation_pt`,
    `rung_achieved`);
 3. os 4 degraus na tela com rótulo pt-BR (`Reformulação`,
@@ -175,6 +181,8 @@ ganhou dependência): `python3 -c "import playwright"` OK, chromium 148.0.7778.9
    move o degrau** (`rung` continua 1);
 7. sem `correction`: a conversa segue, sem erro na tela e sem cartão novo;
 8. no turno por voz, a transcrição não vaza no cartão nem duplica no DOM.
+
+**Total: 45/45 checks ok.**
 
 ## Cleanup
 

@@ -245,8 +245,67 @@ def main():
             mock_llm_server.valid_payload = com_sugestao
 
             # ---------- (1) o chat com o cartao tolerante ----------
+            # O AC(2) do briefing: o mock LLM devolve
+            # `{"reply_en":"I went yesterday.","correction":{"corrected":"I went yesterday."}}`
+            # — SEM `explanation_pt`. O mock do repo nao tem esse modo
+            # (o `explanation_pt` dele sempre vem), entao o QA INJETA o
+            # payload pelo `page.route` (a resposta do `/api/chat` e
+            # interceptada no navegador).
+            pagina = ctx.new_page()
+
+            def rota_chat(route):
+                corpo = json.loads(route.request.post_data or "{}")
+                resposta = {
+                    "session_id": session_id,
+                    "reply_en": "I went yesterday.",
+                    "reply_pt": None,
+                    "phrase_en": None,
+                    "correction": {"corrected": "I went yesterday."},
+                    "repeat_en": None,
+                    "new_vocab": [],
+                    "conversation_mode": "aprender",
+                    "main_lang": "en",
+                    "main_text": "I went yesterday.",
+                    "user_message_id": 1,
+                    "assistant_message_id": 2,
+                }
+                route.fulfill(
+                    status=200,
+                    content_type="application/json",
+                    body=json.dumps(resposta),
+                )
+
+            pagina.route("**/api/chat", rota_chat)
+            pagina.goto(base + "/conversa", wait_until="networkidle")
+            pagina.wait_for_selector("#message-input", timeout=15000)
+            if pagina.query_selector("#autoplay-toggle").is_checked():
+                pagina.uncheck("#autoplay-toggle")
+            pagina.fill("#message-input", "I go yesterday")
+            pagina.click("#send-btn")
+            pagina.wait_for_selector(".cartao-correcao", timeout=20000)
+            time.sleep(0.6)
+
+            texto_sem_explicacao = pagina.inner_text("#chat-messages")
+            check("QA (2) o cartao aparece com o payload SEM `explanation_pt`",
+                  pagina.query_selector(".cartao-correcao") is not None)
+            for proibido in ["{", "}", "null", "undefined", "[object Object]"]:
+                check(f"QA (2) o DOM nao contem {proibido!r} (payload sem explicacao)",
+                      proibido not in texto_sem_explicacao,
+                      texto_sem_explicacao[:200])
+            for interna in ["corrected", "explanation_pt", "rung_achieved"]:
+                check(f"QA (7) o DOM nao contem a chave interna {interna!r}",
+                      interna not in texto_sem_explicacao, texto_sem_explicacao[:200])
+            razao = pagina.inner_text(".correcao-razao")
+            check("QA (2) a explicacao de FALLBACK esta em pt-BR (nao vazia)",
+                  len(razao.strip()) > 0 and "Por quê:" in razao, razao)
+            check("QA (2) a explicacao de fallback e texto em portugues",
+                  any(palavra in razao for palavra in
+                      ["Revise", "frase", "palavras", "ordem", "gramática"]),
+                  razao)
+            pagina.close()
+
+            # ---------- (1b) o chat REAL (mock LLM com `explanation_pt`) ----
             page.goto(base + "/conversa", wait_until="networkidle")
-            print(f"QA url apos o goto: {page.url}", flush=True)
             page.wait_for_selector("#message-input", timeout=15000)
             # O autoplay OFF: o QA nao quer audio (so o DOM).
             if page.query_selector("#autoplay-toggle").is_checked():
