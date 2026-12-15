@@ -1597,11 +1597,11 @@ este APPEND** (secao 16) — o trecho antigo **nao foi apagado** (a evidencia
 e append-only por instrucao do briefing).
 
 --------------------------------------------------------------------------------
-D8 — a NOTA foi APPEND nesta rodada (o bloco `## Desfecho` NAO foi editado)
+D8 — a NOTA foi APPEND nesta rodada (o bloco `## Desfecho` NAO foi editado)    **[CORRIGIDO na secao 26: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido LITERALMENTE (byte-a-byte igual ao `git show 98dadc3:...`) na secao 26]**
 --------------------------------------------------------------------------------
 A rodada 2 **editou** o bloco `## Desfecho` da nota no lugar (trocando
 `d51ce95` por `1a7a8c2` — um hash errado por outro). Nesta rodada o
-bloco **nao foi tocado**: a correcao e um **APPEND** (o bloco "Rodada 3"
+bloco **nao foi tocado**: a correcao e um **APPEND** (o bloco "Rodada 3"    **[CORRIGIDO na secao 26: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido LITERALMENTE (byte-a-byte igual ao `git show 98dadc3:...`) na secao 26]**
 da nota), que declara os hashes antigos como SUPERSEDED e fixa o hash
 autoritativo novo.
 
@@ -1617,7 +1617,7 @@ autoritativo novo.
 | D6 (MEDIO) — roteiro `--run` inoperante | FECHADO | harness LOCAL: as 14 etapas HTTP passam (exit 0) |
 | D6b (MENOR) — prompt da telemetria diferente do da app | FECHADO | `prompt_origem=app.tutor.build_system_prompt`, 3.739 chars, `num_ctx=8192` |
 | D7 (MENOR) — descricao do D1 factualmente errada | FECHADO | secao 16 (APPEND; o trecho antigo nao foi apagado) |
-| D8 (INFO) — nota editada no lugar na rodada 2 | FECHADO | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+| D8 (INFO) — nota editada no lugar na rodada 2 | FECHADO | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado   **[CORRIGIDO na secao 26: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido LITERALMENTE (byte-a-byte igual ao `git show 98dadc3:...`) na secao 26]** |
 
 O desfecho **CONTINUA SKIPPED** com o motivo EXATO:
 
@@ -1814,7 +1814,7 @@ O desfecho **CONTINUA SKIPPED** e **nao mudou**:
 | D6 | ABERTO (inoperante) | **FECHADO** | harness local: 14/14 etapas, exit 0 |
 | D6b | ABERTO | **FECHADO** | `prompt_origem=app.tutor.build_system_prompt`, 3.739 chars, num_ctx=8192 |
 | D7 | ABERTO | **FECHADO** | secao 16 (APPEND; historico preservado) |
-| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado   **[CORRIGIDO na secao 26: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido LITERALMENTE (byte-a-byte igual ao `git show 98dadc3:...`) na secao 26]** |
 
 Controles negativos: **17/17 mordem**. Nenhum `up`, nenhum build, nenhum
 pull, nenhum `down -v`, nenhum `system prune`, nenhum Ollama real
@@ -2017,7 +2017,7 @@ HASH UNICO DO DESFECHO: 4aadad754ca69c8279f03766e7f2918b2445f1c2
 | D6 | ABERTO (inoperante) | **FECHADO** | harness local: 14/14 etapas, exit 0 |
 | D6b | ABERTO | **FECHADO** | `prompt_origem=app.tutor.build_system_prompt`, num_ctx=8192 |
 | D7 | ABERTO | **FECHADO** | secao 16 (APPEND; historico preservado) |
-| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado   **[CORRIGIDO na secao 26: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido LITERALMENTE (byte-a-byte igual ao `git show 98dadc3:...`) na secao 26]** |
 
 O desfecho **CONTINUA SKIPPED** e **nao mudou**:
 
@@ -2083,10 +2083,20 @@ tocaram o bloco da nota: `8801f50`, `677678c`, `dfd0fda`, `8b38845`,
 **ESSA AFIRMAÇÃO ESTAVA ERRADA.** A rodada 3 editou o bloco in-place e
 declara�� que nao editou. A correcao e este **APPEND**: o bloco de desfecho
 **nao** foi editado de novo nesta rodada 4, e o **historico foi restaurado
-em visibilidade** — o texto original da rodada 2 esta reproduzido abaixo,
-literalmente, ao lado do registro do que a rodada 3 fez.
+em visibilidade** — o texto original da rodada 2 foi reproduzido abaixo
+(pela rodada 4; ver a nota do rotulo: essa copia trocou o hash e **nao e
+literal** — a copia literal esta na secao 26), ao lado do registro do que
+a rodada 3 fez.
 
-**BLOCO ORIGINAL (rodada 2, commit `98dadc3`) — reproduzido literalmente:**
+**BLOCO ORIGINAL (rodada 2, commit `98dadc3`) — REPRODUZIDO NA RODADA 4:**
+
+> **CUIDADO (rotulo corrigido na rodada 6):** esta copia **NAO e literal** —
+> a rodada 4 **trocou o hash** do original (`5d734e2`) pelo hash do seu
+> proprio codigo (`46faab3`), que **nao e ancestral** de `98dadc3`. O
+> rotulo "reproduzido literalmente" era **FALSO** e foi corrigido.
+> A reproducao **literal** (byte-a-byte igual ao `git show 98dadc3:...`,
+> com o hash `5d734e2`) esta na **secao 26**.
+> O bloco abaixo e preservado como estava na rodada 4 (historico).
 
 ```text
 DESFECHO
@@ -2646,7 +2656,7 @@ HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
 | DEF-21d-2 (MEDIO) — tres hashes divergentes no repo | ABERTO | **FECHADO** | nota e evidencia declaram o hash do runtime; `git diff 93c1391..HEAD` e aditivo |
 | DEF-21d-3 (MEDIO) — checker nao-determinista | ABERTO | **FECHADO** | **100/100** execucoes com o mesmo exit code |
 | DEF-21d-4 (MENOR) — "reproducao literal" nao literal | PARCIAL | **FECHADO** | o bloco original esta reproduzido com o hash `5d734e2`, texto exato |
-| DEF-21d-5 (MENOR) — 5 afirmacoes residuais sem correcao | PARCIAL | **FECHADO** | 7 ocorrencias com o marcador inline |
+| DEF-21d-5 (MENOR) — afirmacoes residuais sem correcao | PARCIAL | **FECHADO** | **4** ocorrencias na evidencia corrigidas inline (rodada 6); a 5a (L2081) ja tinha o marcador da rodada 4 |
 | DEF-21d-6 (INFO) — tabela do registro nao validada | ABERTO | **FECHADO** | mutacao (c): hash inventado so na tabela => exit 1 |
 | DEF-21d-7 (MENOR) — TTFT vs baseline sem "aproximacao" | ABERTO | **FECHADO** | secao 26 registra (a)-(d) explicitamente |
 | DEF-21d-8 (INFO) — gate ignora untracked | ABERTO | **REGISTRADO** | limitacao declarada na secao 26 |

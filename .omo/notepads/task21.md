@@ -481,7 +481,14 @@ editado de novo. O que esta rodada faz e **restaurar a visibilidade do
 historico** — reproduzindo abaixo o bloco ORIGINAL da rodada 2 (commit
 `98dadc3`), literalmente, ao lado do registro do que a rodada 3 fez.
 
-### Bloco original (rodada 2, commit `98dadc3`) — reproduzido
+### Bloco original (rodada 2, commit `98dadc3`) — REPRODUZIDO NA RODADA 4
+
+> **CUIDADO (rotulo corrigido na rodada 6):** esta copia **NAO e literal** —
+> a rodada 4 **deformou os backticks** em apostrofos (`` `SKIPPED `` →
+> `'SKIPPED`). O rotulo foi corrigido; a copia **literal** (byte-a-byte
+> igual ao `git show 98dadc3:...`, com o hash `d51ce95` e os backticks
+> intactos) esta na **secao "Rodada 5"** desta nota.
+> O bloco abaixo e preservado como estava na rodada 4 (historico).
 
 > NOTA-LITERAL
 >
@@ -678,9 +685,10 @@ build), depois de todas as outras provas passarem.
 ## DEF-21d-5 — as 5 afirmacoes residuais corrigidas INLINE
 
 As linhas que ainda afirmavam "o bloco `## Desfecho` nao foi tocado"
-receberam o marcador `[CORRIGIDO na secao 23: ...]` **na propria linha**.
-Verificar por `grep -n "nao foi tocado"`: toda occurrence ou esta numa
-citacao que a corrige, ou carrega o marcador inline.
+receberam o marcador **na propria linha**. A rodada 5 **declarou** isso mas
+nao aplicou — a **rodada 6** aplicou de fato (as **4** ocorrencias da
+evidencia; a 5a — L2081 — ja tinha o marcador da rodada 4) e corrigiu a
+contagem declarada para o numero real (**4**).
 
 ## DEF-21d-6 — o REGISTRO DE HASHES SUPERSEDED passou a ser validado
 
