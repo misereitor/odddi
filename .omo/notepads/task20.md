@@ -218,7 +218,7 @@ do verificador (`repeat` com `variante="curta"`) → falha.
 O número real é medido por comando e vale para a evidência, a nota e
 o `SUMMARY.md`:
 
-    $ git diff --shortstat 4bd3f69 HEAD
+    $ git diff --shortstat 4bd3f69 eda6f6f
     23 files changed, 5991 insertions(+), 21 deletions(-)
 
 (este valor é o medido na HEAD da branch; a própria evidência e esta

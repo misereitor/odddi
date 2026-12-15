@@ -525,13 +525,12 @@ testes — 5 novos, 0 alterado, 0 removido.
   O número acima foi escrito à MÃO e não bate com o medido. O valor
   REAL (medido por comando, na seção 11) e o que vale:
 
-    $ git diff --shortstat 4bd3f69 HEAD
+    $ git diff --shortstat 4bd3f69 eda6f6f
     23 files changed, 5991 insertions(+), 21 deletions(-)
 
-  (este numero e o FINAL, medido DEPOIS de o APPEND desta secao 11 —
-  a secao 11 e a propria evidencia, entao o total cresce com ela. O
-  numero acima e o que `git diff --shortstat` imprime na HEAD da
-  branch; qualquer outro valor citado no pacote esta errado.)
+  (a medição é feita na commit NOMEADA, para ser REPRODUZÍVEL: a
+  própria evidência cresce com este APPEND, e o commit é o ponto
+  estável da medição.)
 
   `.omo/briefs/` NÃO é versionado por este branch (o `git rm --cached`
   o desversionou: o dono é o root).
