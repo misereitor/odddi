@@ -1378,12 +1378,12 @@ DETECTADAS** (copias em /tmp, nunca no branch):
               != autoritativo (a6d3628493897673b2c1d53d61375f6951573fb2), linha 1 de
               .omo/notepads/task21.md
       PROBE p1-nota-headline-quebrado: DETECTOU (exit=1) — o checker tem forca de prova
-  PROBE p2-evidencia-headline-quebrado (evidencia-headline em .../task-21-...txt) exit=1
+  PROBE p2-evidencia-headline-quebrado (evidencia-headline em <arquivo-de-evidencia>) exit=1
       [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
               != autoritativo (44131ebe5681c8f07c106acfdfd61fefb988ebb2), linha 1 de
-              .omo/evidence/.../task-21-...txt
+              .omo/evidence/<arquivo-de-evidencia>
       PROBE p2-evidencia-headline-quebrado: DETECTOU (exit=1)
-  PROBE p3-evidencia-declaracao (evidencia-declaracao em .../task-21-...txt) exit=1
+  PROBE p3-evidencia-declaracao (evidencia-declaracao em <arquivo-de-evidencia>) exit=1
       [check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
               divergente do autoritativo (44131ebe...) e nao esta marcada SUPERSEDED
       PROBE p3-evidencia-declaracao: DETECTOU (exit=1)
@@ -1632,3 +1632,195 @@ O que continua NAO VERIFICADO (honesto):
 - O roteiro `--run` **nao foi executado** (o gate aborta antes do `up`).
   A parte que depende do Compose (o `up`, a telemetria dentro da rede
   interna, o 502 com o `llm` parado e o teardown) **nao foi exercitada**.
+
+================================================================================
+18. VERIFICACAO DA RODADA 3 (saidas reais)
+================================================================================
+
+--- 1) `--preflight-only` (exit 10, desfecho SKIPPED) ---
+
+  [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit
+      `665896e1c9b22ec092fff467d72663c5b536d2e6`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+  exit=10
+
+--- 2) `--all-variants` (exit 0, contagem DERIVADA da execucao) ---
+
+  CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+    total            = 13
+    contrariantes    = 11  (todas tem de ser RECUSADAS)
+    positivas        = 2  (todas tem de ser ACEITAS)
+    recusadas        = 11  (so as contrariantes)
+    aceitas          = 2  (as positivas)
+    positivas_quebradas = 0  (tem de ser 0)
+  [smoke] OK: as 11 contra-variantes foram RECUSADAS e as 2 positivas foram ACEITAS
+  exit=0
+
+  (Na rodada 2 a mesma contagem imprimia `aceitas = 0` — o contador era
+  vacuamente satisfazivel. Agora as 2 POSITIVAS sao ACEITAS: o contador
+  distingue "aceita" de "recusada".)
+
+--- 3) `--check-consistency` (exit 0) e a PROVA de que falha com hash falso ---
+
+  [check] OK: hash unico do desfecho, consistente entre evidencia e nota
+  exit=0
+
+  PROVAS (3 injecoes de hash falso, copias em /tmp, nunca no branch):
+
+    PROBE p1-nota-headline-quebrado (nota-headline em .omo/notepads/task21.md) exit=1
+        [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
+                != autoritativo (a6d3628493897673b2c1d53d61375f6951573fb2), linha 1 de
+                .omo/notepads/task21.md
+        PROBE p1-nota-headline-quebrado: DETECTOU (exit=1) — o checker tem forca de prova
+    PROBE p2-evidencia-headline-quebrado (evidencia-headline em <arquivo-de-evidencia>) exit=1
+        [check] FALHA: hash deadbeefdeadbeefdeadbeefdeadbeefdeadbeef em um motivo de SKIPPED
+                != autoritativo (44131ebe5681c8f07c106acfdfd61fefb988ebb2), linha 1 de
+                <arquivo-de-evidencia>
+        PROBE p2-evidencia-headline-quebrado: DETECTOU (exit=1)
+    PROBE p3-evidencia-declaracao (evidencia-declaracao em <arquivo-de-evidencia>) exit=1
+        [check] FALHA: declaracao 'HASH UNICO DO DESFECHO' = deadbeefdeadbeefdeadbeefdeadbeefdeadbeef
+                divergente do autoritativo (44131ebe...) e nao esta marcada SUPERSEDED
+        PROBE p3-evidencia-declaracao: DETECTOU (exit=1)
+    D1PROBE: OK — todas as 3 injecoes de hash falso foram DETECTADAS
+
+--- 4) HARNESS LOCAL do `http_flow.py` (FORA do Compose) ---
+
+  [qa] app local em http://127.0.0.1:3100
+  ETAPA GET /health -> 200  (esperado 200)
+  ETAPA POST /api/auth/register -> 201  (esperado 201)
+  ETAPA POST /api/auth/login -> 200  (esperado 200)
+  ETAPA POST /api/learning/onboarding -> 200  (esperado 200)
+  ETAPA GET /api/learning/placement/tasks -> 200  (esperado 200)
+  ETAPA POST /api/learning/placement -> 200  (esperado 200)
+  ETAPA GET /api/learning/plan/today -> 200  (esperado 200)
+  ETAPA plan/today -> 200  itens=1
+  ETAPA POST /api/learning/plan/start -> 200  (esperado 200)
+  ETAPA plan/start -> session_id=1
+  ETAPA GET /api/learning/plan/current -> 200  (esperado 200)
+  ETAPA plan/current -> item_ativo=B1-U1-s2-i1 occurrence=occ-...
+  ETAPA POST /api/learning/attempts/v2 -> 200  (esperado 200)
+  ETAPA GET /api/learning/units/A1-U1 -> 200  (esperado 200)
+  ETAPA units/A1-U1 -> status=nao_iniciada
+  ETAPA GET /api/learning/level/insights -> 200  (esperado 200)
+  ETAPA POST /api/chat -> 200  (esperado 200)
+  ETAPA chat -> reply_en presente=True
+  RESUMO ETAPAS:
+    health               200 (esperado 200)
+    register             201 (esperado 201)
+    login                200 (esperado 200)
+    onboarding           200 (esperado 200)
+    placement/tasks      200 (esperado 200)
+    placement            200 (esperado 200)
+    plan/today           200 (esperado 200)
+    plan/start           200 (esperado 200)
+    plan/current         200 (esperado 200)
+    attempts/v2          200 (esperado 200)
+    units/A1-U1          200 (esperado 200)
+    level/insights      200 (esperado 200)
+    chat                 200 (esperado 200)
+  COOKIE_SESSION=session=...
+  ETAPA GET /api/sessions -> 200  (esperado 200)
+  SESSOES_ANTES=2
+  OK: todas as etapas HTTP bateram com o codigo esperado
+  [qa] http_flow.py exit=0
+
+  (14 etapas, todas com o codigo esperado. App local na porta 3100, DB
+  TEMPORARIO, mock LLM — o Ollama real nunca foi chamado.)
+
+--- 5) CONTROLES NEGATIVOS PROPRIOS (17/17 mordem) ---
+
+  CONTROLE c1-arvore-suja-sem-commit: MORDE (exit=10)
+  CONTROLE c2-llm-imagem-flutuante: MORDE (exit=1)
+  CONTROLE c3-app-monta-voz: MORDE (exit=1)
+  CONTROLE c4-app-monta-dados-db-padrao: MORDE (exit=1)
+  CONTROLE c5-rede-nao-interna: MORDE (exit=1)
+  CONTROLE c6-pull-policy-always: MORDE (exit=1)
+  CONTROLE c7-db-path-padrao: MORDE (exit=1)
+  CONTROLE c8-porta-proibida-3000: MORDE (exit=1)
+  CONTROLE c9-llm-monta-voz: MORDE (exit=1)
+  CONTROLE c10-llm-base-url-externo: MORDE (exit=1)
+  CONTROLE c11-tts-ligado: MORDE (exit=1)
+  CONTROLE c12-build-reintroduzido: MORDE (exit=1)
+  CONTROLE c13-stt-api-externo: MORDE (exit=1)
+  CONTROLE c14-sem-override-de-volumes-no-servico: MORDE (exit=1)
+  CONTROLE c15-volume-voz-nome-efetivo: MORDE (exit=1)
+  CONTROLE c16-compose-yaml-dirty: MORDE (exit=10)   <- D3
+  CONTROLE c17-positivo-sem-mutacao: MORDE (exit=10)
+  CONTROLES QUE MORDERAM = 17
+  CONTROLES QUE NAO MORDERAM = 0
+
+--- 6) MUTACAO DO D2 (a inversao reintroduzida faz o CONTADOR ERRAR) ---
+
+  [smoke] FALHA: a variante quebrada 'positiva-registro-valido' foi ACEITA pelo preflight
+  RESULTADO 'positiva-registro-valido': RECUSADA (ERRO — uma positiva nao pode ser
+      recusada pelo gate de CONFIG; exit=1)
+  CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+    aceitas          = 1
+    positivas_quebradas = 1  (tem de ser 0)
+  [smoke] FALHA: 1 positiva(s) foram recusadas pelo gate de CONFIG
+  D2MUT_EXIT=1
+  D2MUT: OK — o contador ERROU (exit=1) com a inversao reintroduzida: o gate do D2 tem
+      forca de prova
+
+--- 7) GATE DE DISCO (bytes exatos) ---
+
+  [smoke] auto-teste do gate de disco (bytes exatos)
+  [smoke] OK: gate RECUSA 26843545599 bytes (< 26843545600)
+  [smoke] OK: gate ACEITA exatamente 26843545600 bytes
+  [smoke] OK: gate ACEITA 26843545601 bytes
+  [smoke] bytes livres (medido) = 42878218240
+
+--- 8) AUDITORIA DE PRODUCAO (--read-only, ZERO operacao de Compose) ---
+
+  [audit_prod] modo --read-only: NENHUMA operacao de Compose (up/stop/down/exec).
+  [audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED
+      (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True
+      app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=39.93
+      (>= 25) verdict_pass=True
+  [audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
+  exit=0
+
+--- 9) GREP DE SEGREDO (o regex do briefing) ---
+
+  grep -riE "sk-[A-Za-z0-9]|api[_-]?key['\"]? *[:=] *[^<]" <este-arquivo>
+  GREP_EXIT=1   (1 = 0 ocorrencias)
+
+--- 10) PRODUCAO E DOCKER INTOCADOS ---
+
+  containers do smoke = 0 | volumes do smoke = 0 | redes do smoke = 0
+  nenhum container do projeto `ingles-ia-local` antes nem depois
+  `app.db` do volume `ingles-ia-local_dados_db`: sha256
+      be91c21ef8228742745f1ac269ec7b6d0f00b5595026ad180c390e166e236eda
+      (mtime e tamanho inalterados)
+  `ingles-ia-local_dados_db` e `ingles-ia-local_modelos_voz`: mesmo `CreatedAt`
+  `docker images --digests`: identico (nenhum pull, nenhum build)
+
+================================================================================
+19. VERDICTO FINAL DA RODADA 3
+================================================================================
+
+O desfecho **CONTINUA SKIPPED** e **nao mudou**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `665896e1c9b22ec092fff467d72663c5b536d2e6`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
+
+| Defeito | Rodada 2 | Rodada 3 | Prova |
+|---|---|---|---|
+| D1 | ABERTO | **FECHADO** | checker detecta 3/3 hash falsos; passa no estado real |
+| D2 | ABERTO (piorou) | **FECHADO** | `aceitas = 2`; a inversao reintroduzida faz o contador errar |
+| D3 | INFO | **FECHADO** | `compose.yaml` sujo ⇒ exit 10 |
+| D6 | ABERTO (inoperante) | **FECHADO** | harness local: 14/14 etapas, exit 0 |
+| D6b | ABERTO | **FECHADO** | `prompt_origem=app.tutor.build_system_prompt`, 3.739 chars, num_ctx=8192 |
+| D7 | ABERTO | **FECHADO** | secao 16 (APPEND; historico preservado) |
+| D8 | ABERTO | **FECHADO** | rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado |
+
+Controles negativos: **17/17 mordem**. Nenhum `up`, nenhum build, nenhum
+pull, nenhum `down -v`, nenhum `system prune`, nenhum Ollama real
+chamado. A auditoria `--read-only` passa (exit 0). O projeto padrao
+intocado.
+
+Continua NAO VERIFICADO (honesto):
+- **Voz continua em aparelho Android: nao verificado — requer aparelho real.**
+- O smoke **nao valida voz** (STT/TTS nao exercitados).
+- O roteiro `--run` **nao foi executado**; a parte que depende do
+  Compose (o `up`, a telemetria dentro da rede interna, o 502 com o
+  `llm` parado e o teardown) **nao foi exercitada**.
