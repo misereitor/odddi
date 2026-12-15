@@ -12,7 +12,7 @@ DESFECHO
 ================================================================================
 
 >>> SKIPPED (registro de build `commit -> image ID` ausente para o commit
-    `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)
+    `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 O motivo e EXATO e ESPECIFICO (nao generico): a falta e de REGISTRO DE BUILD.
 Nao e falta de imagem, nem de manifest, nem de egress, nem de porta — todas as
@@ -244,7 +244,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver secao 14]
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `7a181176188553e15e7ee1261237cbfd32fa8663`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]   [SUPERSEDED — rodada anterior; ver secao 14]
 EXIT=10
 
 ================================================================================
@@ -681,7 +681,7 @@ registro de build, auditoria, segredo, estado do projeto padrao).
 DESFECHO DO SMOKE: **SKIPPED** com o motivo EXATO e ESPECIFICO:
 
   SKIPPED (registro de build `commit -> image ID` ausente para o commit
-  `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)
+  `5d734e233a64dc2187cebd6a12b3aab193b7d77f`; esta onda nao tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
   [SUPERSEDED — rodada anterior; o hash autoritATIVo esta na secao 14]
 
 Nenhum `up` foi executado. Nenhum download. Nenhum build. Nenhum toque na
@@ -701,7 +701,7 @@ SCRIPT (D1..D5) e a completude do roteiro (D6). O desfecho CONTINUA
 SKIPPED, com o MESMO motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
+  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 FUNDO DA D1 (tres hashes para o mesmo desfecho): o hash do motivo e agora
 calculado em TEMPO DE EXECUCAO pelo proprio script — a UNICA fonte. O
@@ -987,7 +987,7 @@ CONTROLE c15-volume-voz-nome-efetivo: MORDE (exit=1, esperado 1)
 CONTROLE c16-positivo-sem-mutacao: MORDE (exit=10, esperado 10)
     | arvore versionada (HEAD) vs disco: <identicos>
     | OK arvore versionada limpa (conteudo commitado == conteudo em disco)
-    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
+    | [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 ===== FIM DOS CONTROLES =====
 CONTROLES QUE MORDERAM = 16
 CONTROLES QUE NAO MORDERAM = 0
@@ -1135,7 +1135,7 @@ OK porta 3199 livre e fora das portas proibidas (3000 443 80 8000 3100)
 registro de build encontrado: <nenhum>
 candidatos com 'commit' em .omo/**/*.json: []
 candidatos com 'image' em .omo/**/*.json: [.omo/evidence/bench-todo1.json ]
-[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
+[smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 --------------------------------------------------------------------------------
 SAIDA DO --all-variants (contagem derivada da execucao)
@@ -1302,7 +1302,7 @@ CONTROLES NEGATIVOS PROPRIOS: **16 controles, 16 mordem, 0 nao mordem**
 O DESFECHO **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)
+  `44131ebe5681c8f07c106acfdfd61fefb988ebb2`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`.
@@ -1619,7 +1619,7 @@ autoritativo novo.
 O desfecho **CONTINUA SKIPPED** com o motivo EXATO:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)
+  `1e4ca0a559dc41e6bf35856bf87801f6df933c7c`; esta onda não tem gate de build)   [SUPERSEDED — rodada anterior; ver o bloco da rodada 3]
 
 NENHUM `up` foi executado (0 containers, 0 volumes e 0 redes do smoke).
 Nenhum build, nenhum pull, nenhum `down -v`, nenhum `system prune`, nenhum
