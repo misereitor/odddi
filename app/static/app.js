@@ -1522,7 +1522,16 @@ async function transcreverGravacao(blob) {
   return transcreverBlob(blob, recordingMime);
 }
 
-async function transcreverBlob(blob, mime, langOverride) {
+/* (todo 15 (7c)) O `POST /api/stt` carrega o `client_turn_id` e o
+ * `session_id` (campos OPCIONAIS do backend — `app/stt.py`). Sem eles
+ * a prova nasceria com `client_turn_id` NULL → na submissão ela seria
+ * "divergente" → 422, e a VOZ QUEBRARIA em vez de degradar para
+ * `desconhecida` (regra 16).
+ *
+ * `extras`: `{client_turn_id, session_id}` — o `session_id` aqui e o da
+ * SESSÃO DE PLANO (a que a prova e amarrada); sem sessao de plano o
+ * STT devolve o corpo legado (sem `stt_proof_id`), como sempre. */
+async function transcreverBlob(blob, mime, langOverride, extras) {
   var extensao = (mime || "").indexOf("ogg") >= 0 ? "ogg" : "webm";
   var form = new FormData();
   form.append("file", blob, "audio." + extensao);
@@ -1541,6 +1550,14 @@ async function transcreverBlob(blob, mime, langOverride) {
   var rotulo = $("stt-provider-label");
   var mostrarSeletor = rotulo && !rotulo.classList.contains("oculto");
   if (mostrarSeletor && seletor && seletor.value === "api") caminho += "&provider=api";
+  /* A IDENTIDADE do turno (todo 15 (7c)): o `client_turn_id` (o mesmo
+   * que vira `submission_id`) e o `session_id` da sessao de plano. */
+  if (extras && extras.client_turn_id) {
+    caminho += "&client_turn_id=" + encodeURIComponent(String(extras.client_turn_id));
+  }
+  if (extras && extras.session_id) {
+    caminho += "&session_id=" + encodeURIComponent(String(extras.session_id));
+  }
   var resp = await fetch(caminho, { method: "POST", credentials: "same-origin", body: form });
   var dados = null;
   try { dados = await resp.json(); } catch (e) { dados = null; }
@@ -2580,19 +2597,6 @@ function renderizarResumo(dados) {
       ? "Vocabulário da conversa: " + vocab.join(", ")
       : "Nenhuma palavra nova registrada."
   ));
-  /* Botao de concluir so com unidade vinculada (honesto, manual). */
-  var btnConcluir = $("btn-concluir-unidade");
-  if (btnConcluir) {
-    var unidade = dados.unit_id || contextoUnidadeId;
-    if (unidade) {
-      btnConcluir.setAttribute("data-unit-id", unidade);
-      btnConcluir.disabled = false;
-      btnConcluir.textContent = "Marcar unidade como concluída";
-      btnConcluir.classList.remove("oculto");
-    } else {
-      btnConcluir.classList.add("oculto");
-    }
-  }
 }
 
 async function encerrarConversa() {
@@ -2696,25 +2700,6 @@ async function initChat() {
   if (btnEncerrar) btnEncerrar.addEventListener("click", encerrarConversa);
   var btnNovaResumo = $("btn-nova-conversa-resumo");
   if (btnNovaResumo) btnNovaResumo.addEventListener("click", resetarTelaNovaConversa);
-  var btnConcluirUnidade = $("btn-concluir-unidade");
-  if (btnConcluirUnidade) {
-    btnConcluirUnidade.addEventListener("click", async function () {
-      var unidadeId = btnConcluirUnidade.getAttribute("data-unit-id") || contextoUnidadeId;
-      if (!unidadeId) return;
-      try {
-        await apiJson("/api/learning/attempts", "POST", {
-          unit_id: unidadeId, status: "completed",
-        });
-        btnConcluirUnidade.disabled = true;
-        btnConcluirUnidade.textContent = "Unidade concluída";
-        var fb2 = $("resumo-feedback");
-        if (fb2) fb2.textContent = "Unidade marcada como concluída. A próxima já está disponível no seu plano.";
-      } catch (e) {
-        var fb3 = $("resumo-feedback");
-        if (fb3) fb3.textContent = "Não foi possível marcar a unidade como concluída: " + e.message;
-      }
-    });
-  }
 
   /* Autoplay: um estado so, lido do que o aluno escolheu (R1 #8). */
   atualizarTextoAutoplay(lerAutoplayEm(armazenamentoLocal()));
@@ -3450,6 +3435,658 @@ async function encerrarSessao() {
     await carregarPlano();
   } catch (e) {
     if (statusEl) statusEl.textContent = "Não foi possível encerrar a sessão: " + e.message;
+  }
+}
+
+/* ===================================================================
+ * (todo 15) O RUNNER DE PASSO da tela `/conversa`
+ * ===================================================================
+ *
+ * O runner apresenta o PASSO ATIVO do plano (o `item_ativo` do
+ * `GET /api/learning/plan/current`) e recebe a resposta do aluno.
+ *
+ * Regras que o runner cumpre (e que os testes provam):
+ *
+ * - o ESTADO do runner vem do SERVIDOR (`plan/current`): o
+ *   `repair_state` e o `rung` sao LIDOS, nunca decididos no JS;
+ * - o ITEM SRS DO PLANO tem um BRANCH PROPRIO: ele NAO vai pelo
+ *   `attempts/v2` (que exige `item_id` de curriculo) e sim pelo
+ *   `POST /api/vocab/{vocab_id}/review` com
+ *   `{response, opportunity_id, session_id}` — o `session_id` SEMPRE
+ *   acompanha (e o que distingue o canal do plano do canal extra);
+ * - o card do SRS do plano mostra SO a palavra em ingles (regra 19: a
+ *   traducao curada nao aparece no DOM nem vai no payload);
+ * - o MODELO DE APOIO existe SO no `s3`: no `s4` (producao livre) o
+ *   runner mostra APENAS o enunciado + o `can_do` (sem frase-modelo,
+ *   sem gabarito, sem traducao das palavras-alvo);
+ * - depois de um ERRO em item FECHADO o cursor NAO avanza: o runner
+ *   mantem o mesmo item e oferece DUAS acoes em pt-BR — "Tentar de
+ *   novo" (`repair: true` + `submission_id` NOVA) e "Seguir sem
+ *   corrigir" (`POST /api/learning/plan/skip`); o rotulo da 2a acao
+ *   depende do `repair_state`: `pendente` -> "Seguir sem corrigir",
+ *   `resolvido` -> "Continuar";
+ * - o `submission_id` e o `client_turn_id` (a identidade do turno):
+ *   o mesmo `client_turn_id` nao cria uma 2a evidencia;
+ * - o payload de `attempts/v2` leva SO o que o cliente sabe:
+ *   `{session_id, occurrence_id, item_id, response, submission_id,
+ *   action, stt_proof_id?, repair?}` — NUNCA `kind`, `evidence_state`,
+ *   `unit_id` ou `step_id` (o servidor deriva);
+ * - "Encerrar sessao" chama `POST /api/learning/plan/finish` e NAO
+ *   marca a unidade como dominada (regra 12).
+ */
+
+/* O estado do runner (o que a tela sabe do plano). */
+var runnerEstado = null;
+var runnerPasso = null;      /* o `kind` do passo (`s1`..`s4` ou `srs`) */
+var runnerSessaoId = null;    /* a sessao de PLANO (a `session_id`) */
+var runnerUnidadeId = null;   /* a unidade REAL (do servidor) */
+var runnerOcupado = false;    /* um envio esta em andamento */
+var runnerUltimoTurnoId = null; /* o `client_turn_id` do ultimo envio */
+var runnerProvaId = null;     /* o `stt_proof_id` da ultima transcricao */
+
+/* O rotulo do item ATIVO (`kind` do item do plano). */
+function runnerRotuloDoItem(item) {
+  if (!item) return "";
+  if (String(item.kind || "") === "srs") return "Revisão de palavra";
+  var tipo = String(item.item_kind || "");
+  if (tipo === "praticada") return "Produção";
+  if (tipo === "verificada") return "Exercício";
+  return "Item do plano";
+}
+
+/* O PASSO do item ativo: o `step_id` completo vem do item; o `s3`/
+ * `s4` sao reconhecidos pelo rotulo (o `kind` do item sozinho nao
+ * distingue producao guiada de producao livre). */
+function runnerPassoDoItem(item) {
+  if (!item) return null;
+  if (String(item.kind || "") === "srs") return "srs";
+  var stepId = String(item.step_id || "");
+  var rotulo = stepId ? stepId.rsplit("-", 1)[-1] : "";
+  if (rotulo === "s1" || rotulo === "s2" || rotulo === "s3" || rotulo === "s4") {
+    return rotulo;
+  }
+  return "";
+}
+
+/* O `can_do` do passo: o do ITEM (o servidor o coloca la). O passo
+ * `s3` NAO carrega `can_do` (o gabarito esta escondido no branco) —
+ * nesse caso o runner usa o `can_do` da UNIDADE, lido da escada. */
+function runnerCanDoDoItem(item, escada) {
+  if (!item) return "";
+  var proprio = String(item.can_do || "").trim();
+  if (proprio) return proprio;
+  if (escada && escada.can_do) return String(escada.can_do).trim();
+  return "";
+}
+
+/* O `prompt_pt` do passo: o do ITEM; na falta, o do PASSO da
+ * escada (`GET /api/learning/units/{id}/steps`). */
+function runnerPromptDoItem(item, escada) {
+  if (!item) return "";
+  var proprio = String(item.prompt_pt || "").trim();
+  if (proprio) return proprio;
+  var passo = runnerPassoDoItem(item);
+  var steps = (escada && escada.steps) || [];
+  for (var i = 0; i < steps.length; i++) {
+    var stepId = String(steps[i].step_id || "");
+    var rotulo = stepId ? stepId.rsplit("-", 1)[-1] : "";
+    if (rotulo === passo) return String(steps[i].prompt_pt || "").trim();
+  }
+  return "";
+}
+
+/* O MODELO DE APOIO: SO no `s3` (o `s4` e producao livre — sem modelo
+ * antes da entrega; regra 2). A frase-modelo vem do item `s3`
+ * (`support.phrase`/`prompt_en`) e o banco de apoio do `support`. */
+function runnerModeloDeApoio(item) {
+  if (!item) return null;
+  if (runnerPassoDoItem(item) !== "s3") return null;
+  var support = item.support || {};
+  var frase = String(support.phrase || item.prompt_en || "").trim();
+  if (!frase) return null;
+  var banco = Array.isArray(support.word_bank) ? support.word_bank : [];
+  return {
+    frase: frase,
+    banco: banco.map(function (p) { return String(p); }),
+    dica: String(support.hint_pt || "").trim(),
+  };
+}
+
+/* O 2o rotulo da saida do erro: o `repair_state` do SERVIDOR decide. */
+function runnerRotuloDaSegundaAcao(repairState) {
+  if (String(repairState || "") === "resolvido") return "Continuar";
+  return "Seguir sem corrigir";
+}
+
+/* O runner mostra as DUAS saidas depois de um erro? O `repair_state`
+ * `pendente`/`resolvido` e o que habilita a 2a acao. */
+function runnerTemErroPendente(item) {
+  if (!item) return false;
+  var estado = String(item.repair_state || "");
+  return estado === "pendente" || estado === "resolvido";
+}
+
+/* O item ATIVO e um item FECHADO (o `s1`/`s2`)? O erro que trava o
+ * cursor so existe em item fechado (o `s3`/`s4` e producao aberta). */
+function runnerItemFechado(item) {
+  var passo = runnerPassoDoItem(item);
+  return passo === "s1" || passo === "s2";
+}
+
+/* O `item_id` que o `attempts/v2` exige: o do item ATIVO. */
+function runnerItemIdAtivo(item) {
+  if (!item) return "";
+  return String(item.item_id || "");
+}
+
+/* A identidade do turno: o `client_turn_id` (o `submission_id`). */
+function runnerNovoTurnoId() {
+  return novoClientTurnId();
+}
+
+/* ---------- o desenho do runner ---------- */
+
+function runnerLimpar() {
+  var ids = [
+    "runner-can-do", "runner-enunciado", "runner-modelo-frase",
+    "runner-modelo-banco", "runner-modelo-dica", "runner-srs-palavra",
+    "runner-srs-aviso", "runner-erro", "runner-feedback",
+    "runner-aviso-unidade", "runner-unidade", "runner-tipo",
+    "runner-estado", "runner-sessao-status",
+  ];
+  for (var i = 0; i < ids.length; i++) {
+    var el = $(ids[i]);
+    if (el) el.textContent = "";
+  }
+  mostrarOculto("runner-modelo", true);
+  mostrarOculto("runner-srs", true);
+  mostrarOculto("runner-acoes", true);
+  mostrarOculto("runner-aviso-unidade", true);
+  mostrarOculto("runner-unidade", true);
+  mostrarOculto("runner-tipo", true);
+  var btnTrocar = $("btn-trocar-unidade");
+  if (btnTrocar) btnTrocar.classList.add("oculto");
+  var caixa = $("runner-resposta");
+  if (caixa) caixa.value = "";
+}
+
+/* Desenha o item ATIVO (o `item_ativo` do `plan/current`). */
+function runnerDesenharItem(item, escada) {
+  var painel = $("runner-passo");
+  if (!painel) return;
+  runnerLimpar();
+  if (!item) {
+    /* O plano ACABOU (o cursor chegou ao fim da lista). */
+    painel.classList.remove("oculto");
+    var enunciado = $("runner-enunciado");
+    if (enunciado) {
+      enunciado.textContent = "Você percorreu todos os itens de hoje.";
+    }
+    var estado = $("runner-estado");
+    if (estado) estado.textContent = "Passo concluído";
+    var btn = $("btn-enviar-passo");
+    if (btn) btn.disabled = true;
+    return;
+  }
+  painel.classList.remove("oculto");
+
+  var unidade = $("runner-unidade");
+  if (unidade) {
+    /* A unidade REAL vem do servidor (`plan/current` -> `sessao.unit_id`
+     * ou o `unit_id` do item ativo) — nunca inventada. */
+    var unidadeId = runnerUnidadeId || String(item.unit_id || "");
+    if (unidadeId) {
+      unidade.textContent = "Unidade: " + unidadeId;
+      unidade.classList.remove("oculto");
+    }
+  }
+  var tipo = $("runner-tipo");
+  if (tipo) {
+    tipo.textContent = runnerRotuloDoItem(item);
+    tipo.classList.remove("oculto");
+  }
+
+  var passo = runnerPassoDoItem(item);
+  runnerPasso = passo;
+
+  if (passo === "srs") {
+    /* O SRS DO PLANO: SO a palavra em ingles (regra 19). A traducao
+     * curada NAO aparece no DOM e NAO vai no payload. */
+    var srsPainel = $("runner-srs");
+    if (srsPainel) srsPainel.classList.remove("oculto");
+    var palavra = $("runner-srs-palavra");
+    if (palavra) palavra.textContent = String(item.en || "");
+    var avisoSrs = $("runner-srs-aviso");
+    if (avisoSrs) {
+      avisoSrs.textContent = "Escreva a tradução da palavra acima em português.";
+    }
+    var canDoSrs = $("runner-can-do");
+    if (canDoSrs) canDoSrs.textContent = "";
+    var enunSrs = $("runner-enunciado");
+    if (enunSrs) enunSrs.textContent = "";
+    var modeloSrs = $("runner-modelo");
+    if (modeloSrs) modeloSrs.classList.add("oculto");
+  } else {
+    var canDo = $("runner-can-do");
+    if (canDo) canDo.textContent = runnerCanDoDoItem(item, escada);
+    var enunciado = $("runner-enunciado");
+    if (enunciado) enunciado.textContent = runnerPromptDoItem(item, escada);
+    /* O MODELO DE APOIO SO NO `s3` (o `s4` e producao livre: sem
+     * modelo antes da entrega — regra 2). */
+    var modelo = runnerModeloDeApoio(item);
+    if (modelo) {
+      var painelModelo = $("runner-modelo");
+      if (painelModelo) painelModelo.classList.remove("oculto");
+      var frase = $("runner-modelo-frase");
+      if (frase) frase.textContent = modelo.frase;
+      var banco = $("runner-modelo-banco");
+      if (banco) banco.textContent = modelo.banco.length ? ("Banco de apoio: " + modelo.banco.join(", ")) : "";
+      var dica = $("runner-modelo-dica");
+      if (dica) dica.textContent = modelo.dica;
+    }
+  }
+
+  /* As DUAS saidas depois de um erro (o `repair_state` do servidor). */
+  if (runnerTemErroPendente(item) && runnerItemFechado(item)) {
+    var acoes = $("runner-acoes");
+    if (acoes) acoes.classList.remove("oculto");
+    var btnContinuar = $("btn-seguir-sem-corrigir");
+    if (btnContinuar) {
+      btnContinuar.textContent = runnerRotuloDaSegundaAcao(item.repair_state);
+    }
+    var estado = $("runner-estado");
+    if (estado) {
+      estado.textContent = String(item.repair_state) === "resolvido"
+        ? "Corrigido — continue quando quiser"
+        : "Erro registrado — corrija ou siga em frente";
+    }
+  } else {
+    var estado2 = $("runner-estado");
+    if (estado2) estado2.textContent = "Passo ativo";
+  }
+  var btnEnviar = $("btn-enviar-passo");
+  if (btnEnviar) btnEnviar.disabled = false;
+}
+
+/* Carrega (ou recarrega) o estado do runner a partir do servidor. */
+async function runnerCarregar() {
+  var painel = $("runner-passo");
+  if (!painel) return null;
+  var atual = null;
+  try {
+    atual = await apiFetch("/api/learning/plan/current");
+  } catch (e) {
+    runnerEstado = null;
+    painel.classList.add("oculto");
+    return null;
+  }
+  runnerEstado = atual || null;
+  var sessao = (atual && atual.sessao) || null;
+  runnerSessaoId = atual && atual.session_id ? Number(atual.session_id) : null;
+  runnerUnidadeId = (sessao && sessao.unit_id)
+    || (atual && atual.item_ativo && atual.item_ativo.unit_id)
+    || null;
+  /* A ESCADA da unidade (o `kind`/`prompt_pt`/`can_do` do PASSO): a
+   * combinacao das DUAS rotas (o `/steps` da escada + o `/units/{id}`
+   * do detalhe com o `estado`). */
+  var escada = null;
+  if (runnerUnidadeId) {
+    escada = await runnerCarregarEscada(runnerUnidadeId);
+  }
+  var item = (atual && atual.item_ativo) || null;
+  runnerDesenharItem(item, escada);
+  return atual;
+}
+
+/* A escada da unidade: o `/units/{id}` (o estado por passo) e o
+ * `/units/{id}/steps` (o `kind`/`prompt_pt`). Sem a rota do detalhe,
+ * o runner cai para a escada simples. */
+async function runnerCarregarEscada(unitId) {
+  if (!unitId) return null;
+  var escada = null;
+  try {
+    escada = await apiFetch("/api/learning/units/" + unitId);
+  } catch (e) {
+    escada = null;
+  }
+  var passos = null;
+  try {
+    var dados = await apiFetch("/api/learning/units/" + unitId + "/steps");
+    passos = (dados && dados.steps) || [];
+  } catch (e) {
+    passos = null;
+  }
+  if (!escada && !passos.length) return null;
+  var saida = {
+    unit_id: unitId,
+    can_do: (escada && escada.can_do) || "",
+    status: (escada && escada.status) || "",
+    motivo: (escada && escada.motivo) || "",
+    steps: passos.map(function (passo) {
+      var detalhe = null;
+      for (var i = 0; i < ((escada && escada.steps) || []).length; i++) {
+        if (String(escada.steps[i].step_id || "") === String(passo.step_id || "")) {
+          detalhe = escada.steps[i];
+          break;
+        }
+      }
+      return {
+        step_id: passo.step_id,
+        kind: passo.kind,
+        tipo: passo.tipo,
+        prompt_pt: passo.prompt_pt,
+        can_do: (detalhe && detalhe.can_do) || passo.can_do || "",
+        estado: (detalhe && detalhe.estado) || "",
+      };
+    }),
+  };
+  return saida;
+}
+
+/* ---------- o envio ---------- */
+
+/* O payload do item de CURRICULO (`attempts/v2`): SO o que o cliente
+ * sabe. NUNCA `kind`, `evidence_state`, `unit_id` ou `step_id` (o
+ * servidor deriva — regra 11). */
+function runnerPayloadDeItem(resposta, submissionId, acao, provaId, repair) {
+  var item = (runnerEstado && runnerEstado.item_ativo) || null;
+  var corpo = {
+    session_id: runnerSessaoId,
+    occurrence_id: String((item && item.occurrence_id) || ""),
+    item_id: runnerItemIdAtivo(item),
+    response: resposta,
+    submission_id: submissionId,
+    action: acao,
+  };
+  if (provaId) corpo.stt_proof_id = String(provaId);
+  if (repair) corpo.repair = true;
+  return corpo;
+}
+
+/* O payload do item SRS DO PLANO (`vocab/{id}/review`): o
+ * `session_id` SEMPRE acompanha (e o que distingue o canal do plano
+ * do canal extra — regra 13 (3b)). */
+function runnerPayloadDeSrs(resposta) {
+  var item = (runnerEstado && runnerEstado.item_ativo) || null;
+  return {
+    response: resposta,
+    opportunity_id: item && item.opportunity_id !== undefined && item.opportunity_id !== null
+      ? Number(item.opportunity_id) : null,
+    session_id: runnerSessaoId,
+  };
+}
+
+/* Envia a resposta do passo ATUAL. */
+async function runnerEnviarResposta(resposta, acao, provaId, repair) {
+  var limpo = String(resposta || "").trim();
+  if (!limpo) {
+    mostrarErro("runner-erro", "Escreva a sua resposta antes de enviar.");
+    return null;
+  }
+  if (runnerOcupado) return null;
+  var item = (runnerEstado && runnerEstado.item_ativo) || null;
+  if (!item) {
+    mostrarErro("runner-erro", "Não há passo ativo para responder agora.");
+    return null;
+  }
+  runnerOcupado = true;
+  mostrarErro("runner-erro", "");
+  var feedback = $("runner-feedback");
+  if (feedback) feedback.textContent = "";
+  var submissionId = runnerNovoTurnoId();
+  runnerUltimoTurnoId = submissionId;
+  try {
+    if (runnerPassoDoItem(item) === "srs") {
+      /* O BRANCH PROPRIO DO SRS: `vocab/{id}/review` (o
+       * `attempts/v2` exige `item_id` de curriculo). */
+      var corpoSrs = runnerPayloadDeSrs(limpo);
+      var dadosSrs = await apiJson(
+        "/api/vocab/" + Number(item.vocab_id || item.item_id) + "/review",
+        "POST", corpoSrs
+      );
+      if (feedback) {
+        feedback.textContent = dadosSrs && dadosSrs.correct
+          ? "Acertou! A evidência verificada foi gravada."
+          : "Não é essa a tradução. A evidência foi gravada como errada — ela conta no denominador.";
+      }
+      await runnerCarregar();
+      await runnerEncerrarSeChegouAoFim();
+      return dadosSrs;
+    }
+    var corpo = runnerPayloadDeItem(limpo, submissionId, acao || "texto", provaId, repair);
+    var dados = await apiJson("/api/learning/attempts/v2", "POST", corpo);
+    runnerMostrarResultado(dados);
+    await runnerCarregar();
+    await runnerEncerrarSeChegouAoFim();
+    return dados;
+  } catch (e) {
+    var status = e && e.status ? e.status : 0;
+    var motivo = e && e.dados && e.dados.detail && e.dados.detail.reason
+      ? String(e.dados.detail.reason) : "";
+    if (motivo === "reparo_pendente") {
+      mostrarErro(
+        "runner-erro",
+        "Esta resposta ainda está com o reparo pendente: use “Tentar de novo” ou “Seguir sem corrigir”."
+      );
+    } else if (status === 409) {
+      mostrarErro("runner-erro", "Não foi possível enviar: " + e.message);
+    } else {
+      mostrarErro("runner-erro", "Não foi possível enviar a resposta: " + e.message);
+    }
+    return null;
+  } finally {
+    runnerOcupado = false;
+    var btn = $("btn-enviar-passo");
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* O resultado da submissao (o que o aluno ve depois de responder). */
+function runnerMostrarResultado(dados) {
+  var feedback = $("runner-feedback");
+  if (!feedback || !dados) return;
+  var partes = [];
+  var estado = String(dados.evidence_state || "");
+  if (estado === "verificada") {
+    partes.push("Resposta certa — evidência verificada.");
+  } else if (estado === "praticada") {
+    partes.push("Entrega registrada — evidência praticada.");
+  } else if (estado === "desconhecida") {
+    partes.push("Entrega registrada — evidência desconhecida (o servidor decide, o cliente não).");
+  }
+  if (dados.answer_key) {
+    /* O gabarito SO DEPOIS da resposta (regra 19). */
+    partes.push("Resposta esperada: " + dados.answer_key);
+  }
+  if (dados.unit_status) {
+    partes.push("Status da unidade: " + dados.unit_status);
+  }
+  feedback.textContent = partes.join(" ");
+}
+
+/* "Tentar de novo": o reparo (repair: true) com uma `submission_id`
+ * NOVA (a identidade do reparo e diferente da tentativa comum). */
+async function runnerTentarDeNovo() {
+  var item = (runnerEstado && runnerEstado.item_ativo) || null;
+  if (!item) return;
+  var campo = $("runner-resposta");
+  var resposta = campo ? campo.value : "";
+  await runnerEnviarResposta(resposta, "texto", null, true);
+}
+
+/* "Seguir sem corrigir" / "Continuar": o `plan/skip` avanca o cursor
+ * EXATAMENTE 1 posicao, sem gravar evidencia. */
+async function runnerSeguirSemCorrigir() {
+  if (!runnerSessaoId) return;
+  var item = (runnerEstado && runnerEstado.item_ativo) || null;
+  if (!item || !item.occurrence_id) return;
+  runnerOcupado = true;
+  mostrarErro("runner-erro", "");
+  try {
+    await apiJson("/api/learning/plan/skip", "POST", {
+      session_id: runnerSessaoId,
+      occurrence_id: String(item.occurrence_id),
+    });
+    var feedback = $("runner-feedback");
+    if (feedback) feedback.textContent = "Item pulado — o cursor avançou sem gravar evidência.";
+    await runnerCarregar();
+    await runnerEncerrarSeChegouAoFim();
+  } catch (e) {
+    mostrarErro("runner-erro", "Não foi possível seguir sem corrigir: " + e.message);
+  } finally {
+    runnerOcupado = false;
+  }
+}
+
+/* O AUTO-FINISH: quando o cursor chega ao fim da lista de itens
+ * atribuidos, a sessao do dia e encerrada (`plan/finish`). O item
+ * de item FECHADO ERRADO nao faz o cursor chegar ao fim (o cursor nao
+ * avanca no erro) — o auto-finish nao dispara. */
+async function runnerEncerrarSeChegouAoFim() {
+  if (!runnerSessaoId) return false;
+  var atual = runnerEstado;
+  if (!atual) return false;
+  var ativo = atual.item_ativo;
+  if (ativo) return false; /* ainda ha item ativo: o cursor NAO chegou ao fim */
+  var status = $("runner-sessao-status");
+  try {
+    var dados = await apiJson("/api/learning/plan/finish", "POST", {
+      session_id: runnerSessaoId,
+    });
+    runnerSessaoId = null;
+    if (status) {
+      status.textContent = "Sessão encerrada ("
+        + (dados && dados.status ? dados.status : "encerrada") + ").";
+    }
+    return true;
+  } catch (e) {
+    if (status) {
+      status.textContent = "Não foi possível encerrar a sessão automaticamente: " + e.message;
+    }
+    return false;
+  }
+}
+
+/* "Encerrar sessão" (o botao explicito): `plan/finish` — o estado
+ * e do SERVIDOR e a unidade NAO e marcada como dominada (regra 12). */
+async function runnerEncerrarSessao() {
+  if (!runnerSessaoId) {
+    var status0 = $("runner-sessao-status");
+    if (status0) status0.textContent = "Não há sessão de plano aberta para encerrar.";
+    return null;
+  }
+  var status = $("runner-sessao-status");
+  runnerOcupado = true;
+  try {
+    var dados = await apiJson("/api/learning/plan/finish", "POST", {
+      session_id: runnerSessaoId,
+    });
+    runnerSessaoId = null;
+    if (status) {
+      status.textContent = "Sessão encerrada ("
+        + (dados && dados.status ? dados.status : "encerrada") + ").";
+    }
+    return dados;
+  } catch (e) {
+    if (status) status.textContent = "Não foi possível encerrar a sessão: " + e.message;
+    return null;
+  } finally {
+    runnerOcupado = false;
+  }
+}
+
+/* A UNIDADE CONFLITANTE: o aluno pede outra unidade com uma sessao
+ * ABERTA → o runner AVISA (409 `unidade_conflitante`) e NAO troca a
+ * unidade sozinho (nenhum request de troca e disparado). */
+async function runnerTrocarUnidade(unitId) {
+  var aviso = $("runner-aviso-unidade");
+  if (!unitId) {
+    if (aviso) {
+      aviso.textContent = "Escolha a unidade que você quer começar.";
+      aviso.classList.remove("oculto");
+    }
+    return null;
+  }
+  var btn = $("btn-trocar-unidade");
+  if (btn) btn.disabled = true;
+  try {
+    var plano = await apiFetch("/api/learning/plan/today?unit_id=" + encodeURIComponent(unitId));
+    if (runnerSessaoId) {
+      /* A sessao ABERTA bloqueia a troca: o `plan/start` responde 409
+       * `unidade_conflitante` e o runner AVISA — a sessao NAO e
+       * trocada e NENHUM request de troca silencioso e disparado. */
+      try {
+        await apiJson("/api/learning/plan/start", "POST", {
+          plan_id: String(plano.plan_id),
+          unit_id: unitId,
+        });
+      } catch (e) {
+        runnerAvisarConflitoDeUnidade(e, unitId);
+        return null;
+      }
+    } else {
+      await apiJson("/api/learning/plan/start", "POST", {
+        plan_id: String(plano.plan_id),
+        unit_id: unitId,
+      });
+    }
+    if (aviso) {
+      aviso.textContent = "";
+      aviso.classList.add("oculto");
+    }
+    await runnerCarregar();
+    return true;
+  } catch (e) {
+    if (aviso) {
+      aviso.textContent = "Não foi possível trocar de unidade: " + e.message;
+      aviso.classList.remove("oculto");
+    }
+    return null;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+/* O aviso do CONFLITO DE UNIDADE: a sessao atual continua aberta e o
+ * aluno pode "encerrar a atual e comecar outra" (um clique
+ * explicito — nunca uma troca silenciosa). */
+function runnerAvisarConflitoDeUnidade(erro, unitId) {
+  var aviso = $("runner-aviso-unidade");
+  var btn = $("btn-trocar-unidade");
+  if (aviso) {
+    aviso.textContent = "Há uma sessão de plano aberta para outra unidade. "
+      + "Encerre a atual para começar a "
+      + String(unitId || "outra unidade")
+      + " — nada foi trocado até você decidir. "
+      + (erro && erro.message ? erro.message : "");
+    aviso.classList.remove("oculto");
+  }
+  if (btn) {
+    btn.classList.remove("oculto");
+    btn.setAttribute("data-unit-id", String(unitId || ""));
+  }
+  return false;
+}
+
+/* "Encerrar a atual e começar outra": o `plan/finish` da sessao
+ * ABERTA e o `plan/start` da nova unidade — dois passos
+ * explicitos, nunca automaticos. */
+async function runnerEncerrarETrocar() {
+  var btn = $("btn-trocar-unidade");
+  var unitId = btn && btn.getAttribute("data-unit-id");
+  if (!unitId) return null;
+  var aviso = $("runner-aviso-unidade");
+  if (btn) btn.disabled = true;
+  try {
+    await runnerEncerrarSessao();
+    var ok = await runnerTrocarUnidade(unitId);
+    if (ok && aviso) {
+      aviso.textContent = "";
+      aviso.classList.add("oculto");
+    }
+    return ok;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
