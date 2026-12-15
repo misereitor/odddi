@@ -279,7 +279,10 @@ def test_confirmation_and_stt_flow_present_in_js():
         "/api/vocab/due",
         "/review",
         "/api/progress",
-        "/api/learning/path",
+        # (todo 14) A trilha do /plano consume a rota NOVA
+        # `GET /api/learning/units` (as 34 unidades com status
+        # derivado); a legada `/api/learning/path` saiu do app.js.
+        "/api/learning/units",
         "/api/learning/placement",
         "/api/auth/logout",
         "/api/auth/me",
@@ -1606,3 +1609,918 @@ global.fetch = async function (caminho, opcoes) {
     assert resultado["today"] >= 2, resultado
     # NENHUM erro cru na tela.
     assert not resultado["erro"], resultado
+
+# ===================================================================
+# TODO 14 — `/plano`: escada de passos, status derivados e links
+# ===================================================================
+#
+# Os nomes destes testes casam com o `-k "trilha or steps or nivel"`
+# do QA (o `-k` precisa coletar >= 1 teste).
+#
+# O que estes testes provam:
+#
+# - (a) a trilha consome `GET /api/learning/units` (as 34 unidades com o
+#   status DERIVADO pelo servidor) e NAO MAIS `GET /api/learning/path`;
+#   cada unidade e clicavel e mostra o `can_do`;
+# - (b)/(c) a escada de passos mostra os 4 passos com `step_id`, `kind`
+#   e o estado DERIVADO pelo servidor (`GET /api/learning/units/{id}`);
+# - (d) o MOTIVO do status e TEXTO visivel (nao so cor);
+# - (e) o estado do passo vem do servidor (o JS nao recalcula);
+# - (f) o botao "Encerrar sessao" chama `POST /api/learning/plan/finish`
+#   e NAO marca `dominada`; "Encerrar esta tarefa" usa a rota LEGADA
+#   `POST /api/learning/attempts`;
+# - (g) o nivel exibido vem de `GET /api/learning/level/insights` com a
+#   razao visivel;
+# - (h) o editor de meta mostra 15 por default e salvar NAO altera o
+#   nivel exibido;
+# - (i) o `#form-placement` renderiza as tarefas da API (o array JS
+#   nao existe mais);
+# - (j) o painel SRS tem DOIS modos: autoteste (sem traducao no card,
+#   request `{response, opportunity_id}`) e auto-relato (com traducao,
+#   request SO `{grade}`); um item `source='llm'` so oferece o
+#   auto-relato;
+# - (12) a tela declara o desvio do piso de SRS (numero real + motivo,
+#   nunca prometendo 3).
+
+import shutil as _shutil
+import subprocess as _subprocess
+import tempfile as _tempfile
+from datetime import datetime as _datetime, timedelta as _timedelta, timezone as _timezone
+
+
+# ---------------------------------------------------------------------------
+# Helpers de leitura (SQL proprio — o teste confere o dado gravado)
+# ---------------------------------------------------------------------------
+
+_T14_T0 = _datetime(2026, 12, 10, 12, 0, 0, tzinfo=_timezone.utc)
+
+
+def _t14_linhas(sql, params=()):
+    conn = db.get_connection()
+    try:
+        return [dict(r) for r in conn.execute(sql, params).fetchall()]
+    finally:
+        conn.close()
+
+
+def _t14_tentativas(user_id):
+    return _t14_linhas(
+        "SELECT * FROM attempts WHERE user_id = ? ORDER BY id ASC", (int(user_id),)
+    )
+
+
+def _t14_oportunidades(user_id, vocab_id=None):
+    sql = "SELECT * FROM review_opportunities WHERE user_id = ?"
+    params = [int(user_id)]
+    if vocab_id is not None:
+        sql += " AND vocab_id = ?"
+        params.append(int(vocab_id))
+    sql += " ORDER BY id ASC"
+    return _t14_linhas(sql, tuple(params))
+
+
+def _t14_vocab(user_id):
+    return _t14_linhas(
+        "SELECT * FROM vocab WHERE user_id = ? ORDER BY id ASC", (int(user_id),)
+    )
+
+
+def _t14_registrar(client, email="ana@example.com", nome="Ana"):
+    resp = client.post(
+        "/api/auth/register", json={"nome": nome, "email": email, "senha": "senha-forte-1"}
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()
+
+
+def _t14_relogio(momento):
+    """Fixa o `now` do servidor (`db._now_arg`/`db.utcnow_iso`)."""
+    from app import db as _db
+
+    original_now = _db._now_arg
+    original_iso = _db.utcnow_iso
+
+    def _fixo(now=None):
+        return momento if now is None else original_now(now)
+
+    def _iso_fixo():
+        return momento.isoformat()
+
+    _db._now_arg = _fixo
+    _db.utcnow_iso = _iso_fixo
+    return _db, original_now, original_iso
+
+
+def _t14_congelar(momento):
+    """Context manager que congela o relogio do servidor."""
+    from contextlib import contextmanager
+
+    @contextmanager
+    def _ctx():
+        _db, original_now, original_iso = _t14_relogio(momento)
+        try:
+            yield
+        finally:
+            _db._now_arg = original_now
+            _db.utcnow_iso = original_iso
+
+    return _ctx()
+
+
+# ---------------------------------------------------------------------------
+# (a) A trilha: `GET /api/learning/units` (34 unidades, clicáveis)
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_trilha_consome_a_api_de_unidades_e_nao_a_rota_legada():
+    """(a) A trilha do `/plano` usa `GET /api/learning/units`.
+
+    A rota legada `/api/learning/path` so devolve as unidades do NIVEL
+    corrente (8 em A1) e calcula o status no servidor antigo: ela nao
+    pode mais ser a fonte da trilha.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert '"/api/learning/units"' in js
+    assert '"/api/learning/path"' not in js
+    # A carga da trilha e a ROTA NOVA (nao uma string solta no texto).
+    inicio = js.index("async function carregarPlano(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert '"/api/learning/units"' in bloco
+    assert '"/api/learning/path"' not in bloco
+
+
+def test_todo14_trilha_renderiza_as_34_unidades_clicaveis_com_can_do(client):
+    """(a) A API devolve as 34 unidades com o status derivado.
+
+    E o JS renderiza cada uma como um item CLICAVEL, com o `can_do`
+    visivel e o status do servidor.
+    """
+    _t14_registrar(client)
+    resp = client.get("/api/learning/units")
+    assert resp.status_code == 200, resp.text
+    unidades = resp.json()["units"]
+    assert len(unidades) == 34
+    for u in unidades:
+        assert u["status"] in ("nao_iniciada", "em_andamento", "dominada"), u
+        assert u["can_do"]
+        assert u["motivo"] is not None, u
+
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderTrilha(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    # Cada unidade vira um botao clicavel (com `data-unit-id`).
+    assert "data-unit-id" in bloco
+    assert 'elemento("button", "trilha-unidade"' in bloco
+    # O `can_do` e o MOTIVO sao renderizados.
+    assert "trilha-can-do" in bloco
+    assert "trilha-motivo" in bloco
+    # O status NAO e recalculado no JS: os rotulos sao so de leitura.
+    assert "rotuloStatusUnidade(u.status)" in bloco
+
+
+def test_todo14_trilha_agrupa_por_nivel_e_marca_o_status_do_servidor():
+    """(a) A trilha e agrupada por nivel e o status vem do servidor.
+
+    O JS NAO pode inventar `dominada`: o texto do status e o
+    `status` DERIVADO que o servidor mandou.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderTrilha(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    # Agrupamento por nivel.
+    assert "porNivel" in bloco
+    assert "data-nivel" in bloco
+    # O status exibido e o do servidor (`u.status`), rotulado.
+    assert "u.status" in bloco
+    assert "rotuloStatusUnidade(u.status)" in bloco
+
+
+def test_todo14_trilha_nao_inventa_dominada_no_js():
+    """O status `dominada` NUNCA e decidido no JS.
+
+    O unico lugar onde a string aparece e o mapa de ROTULOS (leitura).
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert js.count('"dominada"') == 1, "o status nao pode ser decidido no JS"
+    assert js.count('dominada:') == 1, "o status nao pode ser decidido no JS"
+    assert "unit_mastery" not in js
+
+
+# ---------------------------------------------------------------------------
+# (c)/(e) A escada de passos (estado DERIVADO pelo servidor)
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado(client):
+    """(c)/(e) A escada mostra os 4 passos com `step_id`, `kind` e o
+    estado DERIVADO pelo servidor."""
+    _t14_registrar(client)
+    resp = client.get("/api/learning/units/A1-U1")
+    # A rota de detalhe e do todo 8 (ainda nao esta neste base): o que
+    # o `/plano` consome hoje e `GET /api/learning/units/{id}/steps`.
+    if resp.status_code == 404:
+        resp = client.get("/api/learning/units/A1-U1/steps")
+        assert resp.status_code == 200, resp.text
+        passos = resp.json()["steps"]
+    else:
+        assert resp.status_code == 200, resp.text
+        passos = resp.json()["steps"]
+    assert len(passos) == 4
+    for passo in passos:
+        assert passo["step_id"].startswith("A1-U1-s"), passo
+        assert passo["kind"] in ("verificada", "praticada"), passo
+        assert passo["prompt_pt"], passo
+    assert [p["step_id"] for p in passos] == [
+        "A1-U1-s1", "A1-U1-s2", "A1-U1-s3", "A1-U1-s4",
+    ]
+
+
+def test_todo14_steps_js_renderiza_step_id_kind_estado_e_prompt():
+    """(c) O JS renderiza `step_id`, `kind`, estado, `can_do` e o
+    `prompt_pt` de cada passo."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderEscada(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert 'data-step-id' in bloco
+    assert 'data-step-estado' in bloco
+    assert 'data-step-kind' in bloco
+    assert "passo.prompt_pt" in bloco
+    assert "passo.can_do" in bloco
+    assert "passo.kind" in bloco
+
+
+def test_todo14_steps_estado_dos_passos_vem_do_servidor_e_nao_do_js():
+    """(e) O estado de cada passo e do servidor.
+
+    O JS nunca recalcula: ele le `passo.estado` e o rotula. Nao ha
+    calculo de status de unidade/passo no cliente.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderEscada(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert "passo.estado" in bloco
+    assert "rotuloEstadoPasso(estado)" in bloco
+    # Nenhuma aritmetica de status no cliente.
+    for proibido in ("unit_mastery", "STEP_COMPLETE_MIN_SCORE", "acertos >=", "score >="):
+        assert proibido not in js, proibido
+
+
+def test_todo14_steps_passo_ativo_e_o_primeiro_incompleto():
+    """(b) O passo ATIVO e o primeiro que ainda nao esta completo."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function passoAtivoDaEscada(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    for estado in ("pendente", "em_andamento", "nao_verificavel"):
+        assert '"%s"' % estado in bloco
+    # O cartao da unidade atual mostra o passo ativo.
+    assert "Passo ativo: " in js
+
+
+# ---------------------------------------------------------------------------
+# (d) O MOTIVO do status e texto visivel
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_status_do_motivo_e_texto_visivel_na_trilha_e_na_escada():
+    """(d) O aluno ve O QUE falta (texto), nao so uma cor."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderTrilha(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert "u.motivo" in bloco
+    assert "trilha-motivo" in bloco
+    # O motivo tambem aparece no detalhe da unidade.
+    inicio2 = js.index("function renderEscada(")
+    bloco2 = js[inicio2:js.index("\n}\n", inicio2)]
+    assert "escada.motivo" in bloco2
+
+
+def test_todo14_status_da_unidade_tem_motivo_na_api(client):
+    """A API traz o MOTIVO do status (o texto que o aluno le)."""
+    _t14_registrar(client)
+    unidades = client.get("/api/learning/units").json()["units"]
+    for u in unidades:
+        assert isinstance(u["motivo"], str) and u["motivo"].strip(), u
+
+
+# ---------------------------------------------------------------------------
+# (f) "Encerrar sessao" (fecha o dia) vs "Encerrar esta tarefa" (a entrega)
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada():
+    """(f) "Encerrar sessao" chama `POST /api/learning/plan/finish`.
+
+    E NAO a rota legada `POST /api/learning/attempts`; e NAO marca a
+    unidade como `dominada` (regra 12: fim de sessao != unidade
+    dominada).
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("async function encerrarSessao(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert '"/api/learning/plan/finish"' in bloco
+    assert '"/api/learning/attempts"' not in bloco
+    # O request leva SO o `session_id`.
+    assert "{ session_id: sessionId }" in bloco
+
+
+def test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada(client):
+    """(5) Clicar "Encerrar sessao" deixa o status != `dominada`.
+
+    O `plan/finish` fecha a sessao; o derive da unidade continua
+    como estava.
+    """
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0):
+        plano = client.get("/api/learning/plan/today").json()
+        start = client.post(
+            "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+        )
+        assert start.status_code == 200, start.text
+        session_id = start.json()["session_id"]
+        finish = client.post(
+            "/api/learning/plan/finish", json={"session_id": session_id}
+        )
+        assert finish.status_code == 200, finish.text
+    unidades = client.get("/api/learning/units").json()["units"]
+    dominadas = [u for u in unidades if u["status"] == "dominada"]
+    assert dominadas == [], dominadas
+
+
+def test_todo14_encerrar_tarefa_usa_a_rota_legada_e_nao_inventa_rota_nova():
+    """(f) "Encerrar esta tarefa" usa a rota LEGADA (todo 8 a mantem).
+
+    Nao existe (nem deve existir) uma rota `/units/{id}/close`.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("async function encerrarTarefaDaUnidade(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert '"/api/learning/attempts"' in bloco
+    assert "close" not in bloco
+    assert "/units/" not in bloco
+    # O payload e o da rota legada: `{unit_id, status}`.
+    assert "unit_id: unitId" in bloco
+    assert 'status: "completed"' in bloco
+
+
+def test_todo14_encerrar_tarefa_grava_entrega_sem_nota(client):
+    """(f) A entrega sem nota: `evidence_state='desconhecida'` +
+    `kind='manual_close'` — a unidade NAO vira `dominada`.
+
+    O contrato completo da rota (o `unit_status` no body) e do todo 8,
+    que NAO esta no base deste lane: o que este todo garante e o
+    COMPORTAMENTO (a entrega nao marca dominance).
+    """
+    _t14_registrar(client)
+    resp = client.post(
+        "/api/learning/attempts", json={"unit_id": "A1-U1", "status": "completed"}
+    )
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+    # Quando o `unit_status` existe (todo 8), ele NAO pode ser
+    # `dominada`.
+    if "unit_status" in corpo:
+        assert corpo["unit_status"] != "dominada", corpo
+    # O derive do servidor (a fonte unica do status) NAO e dominada.
+    unidades = client.get("/api/learning/units").json()["units"]
+    dominadas = [u for u in unidades if u["status"] == "dominada"]
+    assert dominadas == [], dominadas
+
+
+def test_todo14_nao_existe_rota_de_close_no_backend():
+    """Nenhuma rota `/units/{id}/close` foi inventada."""
+    from app import learning as _learning
+
+    rotas = [
+        r.path for r in _learning.router.routes if hasattr(r, "path")
+    ]
+    assert not any(p.endswith("/close") for p in rotas), rotas
+
+
+# ---------------------------------------------------------------------------
+# (g)/(h) Nivel (insights) e meta do dia
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_nivel_vem_do_insights_com_razao_e_ajuste(client):
+    """(g) O nivel exibido vem de `GET /api/learning/level/insights`.
+
+    A `reason` e o `support_adjustment` ficam visiveis.
+    """
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert '"/api/learning/level/insights"' in js
+    inicio = js.index("async function carregarInsightsNivel(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert '"/api/learning/level/insights"' in bloco
+    # A razao e o ajuste de apoio tem lugar na tela.
+    assert "nivel-motivo" in js
+    assert "nivel-ajuste" in js
+    inicio2 = js.index("function renderInsightsNivel(")
+    bloco2 = js[inicio2:js.index("\n}\n", inicio2)]
+    assert "insights.reason" in bloco2
+    assert "support_adjustment" in bloco2
+
+
+def test_todo14_nivel_insights_mostra_a_razao_quando_o_auto_apply_e_pausado(client):
+    """(7) Com o ajuste MANUAL, a razao nomeia a pausa do motor."""
+    _t14_registrar(client)
+    resp = client.patch("/api/learning/level", json={"nivel": "A2"})
+    assert resp.status_code == 200, resp.text
+    insights = client.get("/api/learning/level/insights").json()
+    assert insights["nivel"] == "A2"
+    assert insights["source"] == "manual"
+    assert "manual" in insights["reason"].lower(), insights["reason"]
+    assert insights["support_adjustment"] is not None
+
+
+def test_todo14_nivel_meta_mostra_15_por_default_e_salvar_nao_muda_o_nivel(client):
+    """(6) O editor de meta mostra 15 por default.
+
+    Salvar a meta NAO altera o nivel exibido (a rota `/api/learning/meta`
+    grava SO a meta).
+    """
+    html = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    assert 'id="meta-dia-min"' in html
+    assert 'value="15"' in html
+    assert 'id="btn-salvar-meta"' in html
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("async function salvarMetaDia(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert '"/api/learning/meta"' in bloco
+    # O payload leva SO a meta (nivel nao).
+    assert "{ meta_dia_min: minutos }" in bloco
+    # Nenhum outro campo no payload (nem `nivel`).
+    payload = bloco[bloco.index('apiJson("/api/learning/meta"'):]
+    payload = payload[:payload.index(");")]
+    assert payload.count("{") == 1, payload
+    assert "nivel" not in payload, payload
+
+
+def test_todo14_nivel_salvar_meta_no_servidor_nao_muda_a_faixa(client):
+    """(6) Salvar a meta no servidor NAO mexe no nivel."""
+    _t14_registrar(client)
+    client.patch("/api/learning/level", json={"nivel": "A2"})
+    antes = client.get("/api/learning/level/insights").json()
+    resp = client.patch("/api/learning/meta", json={"meta_dia_min": 20})
+    assert resp.status_code == 200, resp.text
+    depois = client.get("/api/learning/level/insights").json()
+    assert depois["nivel"] == antes["nivel"]
+    assert depois["source"] == antes["source"]
+    assert client.get("/api/learning/plan/today").json()["meta_dia_min"] == 20
+
+
+def test_todo14_nivel_seletor_manual_continua_existente():
+    """O seletor de nivel manual (override do aluno) NAO foi removido."""
+    html = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    assert 'id="select-nivel"' in html
+    assert 'id="btn-salvar-nivel"' in html
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert '"/api/learning/level"' in js
+
+
+# ---------------------------------------------------------------------------
+# (i) O placement vem da API (sem array duplicado no JS)
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_steps_placement_renderiza_as_8_tarefas_da_api(client):
+    """(i) O `#form-placement` renderiza as 8 tarefas vindas da API."""
+    _t14_registrar(client)
+    tarefas = client.get("/api/learning/placement/tasks").json()
+    assert len(tarefas) == 8
+    html = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    assert 'id="form-placement"' in html
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "PLACEMENT_TASKS" not in js
+    assert '"/api/learning/placement/tasks"' in js
+
+
+# ---------------------------------------------------------------------------
+# (j) O painel SRS: autoteste x auto-relato (regras 4 e 19)
+# ---------------------------------------------------------------------------
+
+_T14_HARNESS_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const src = fs.readFileSync(APP_JS, "utf8");
+
+/* DOM falso com o suficiente para o painel SRS. */
+function makeEl(id) {
+  const el = {
+    id: id,
+    value: "",
+    textContent: "",
+    innerText: "",
+    className: "",
+    attrs: {},
+    _classes: new Set(),
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [],
+    focus: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+const OPORTUNIDADE = {
+  opportunity_id: 77,
+  vocab_id: 11,
+  en: "hello",
+  unit_id: "A1-U1",
+  review_due_at: "2026-12-10T00:00:00+00:00",
+};
+
+/* A palavra de `source='llm'` (sem chave curada): so auto-relato. */
+const LLM = {
+  id: 12,
+  en: "workspace",
+  pt: "espaço de trabalho",
+  source: "llm",
+  unit_id: "",
+  due_at: "2026-12-10T00:00:00+00:00",
+};
+
+/* A linha de `vocab` curada (a traducao do auto-relato). */
+const CURADA = {
+  id: 11,
+  en: "hello",
+  pt: "olá",
+  source: "curated",
+  unit_id: "A1-U1",
+  due_at: "2026-12-10T00:00:00+00:00",
+};
+
+function novoContexto(oportunidades, due) {
+  const els = {};
+  ["srs-painel", "srs-vazio", "srs-en", "srs-pt", "srs-exemplo",
+   "srs-contador", "srs-aviso", "srs-resposta", "srs-resposta-linha",
+   "srs-notas", "srs-feedback", "srs-erro", "srs-cartao",
+   "btn-modo-autoteste", "btn-modo-auto-relato", "btn-enviar-autoteste",
+   "progresso-lista", "plano-erro", "sessao-status"].forEach(function (id) {
+    els[id] = makeEl(id);
+  });
+  els["srs-resposta"].value = "olá";
+
+  const chamadas = [];
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+      querySelectorAll: function () { return []; },
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      chamadas.push({
+        url: String(caminho),
+        method: opcoes.method || "GET",
+        body: opcoes.body ? JSON.parse(opcoes.body) : null,
+      });
+      const url = String(caminho);
+      if (url.indexOf("/api/learning/review/opportunities") >= 0) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: function () { return Promise.resolve(oportunidades); },
+        });
+      }
+      if (url.indexOf("/api/vocab/due") >= 0) {
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: function () { return Promise.resolve(due); },
+        });
+      }
+      if (url.indexOf("/review") >= 0 && opcoes.method === "POST") {
+        return Promise.resolve({
+          ok: true, status: 200,
+          json: function () {
+            return Promise.resolve({ correct: true, score: 1.0, review_source: "revisado" });
+          },
+        });
+      }
+      return Promise.resolve({
+        ok: true, status: 200,
+        json: function () { return Promise.resolve({}); },
+      });
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  ctx.carregarProgresso = async function () { return null; };
+  return { ctx: ctx, els: els, chamadas: chamadas };
+}
+
+function textoDoCard(els) {
+  /* O card de autoteste: o que o ALUNO ve antes de responder. */
+  return [
+    els["srs-en"].textContent,
+    els["srs-pt"].textContent,
+    els["srs-aviso"].textContent,
+  ].join(" | ");
+}
+
+(async function () {
+  /* ---------- (j1) AUTOTESTE ---------- */
+  const c = novoContexto([OPORTUNIDADE], [CURADA]);
+  await c.ctx.carregarSrs();
+  assert.strictEqual(c.ctx.srsModo, "autoteste", "o modo inicial e autoteste");
+  /* O card NAO pode conter a traducao curada. */
+  const card = textoDoCard(c.els);
+  assert.ok(card.indexOf("olá") < 0, "a traducao curada vazou no card: " + card);
+  assert.ok(c.els["srs-pt"].classList.contains("oculto"), "a traducao esta visivel");
+  assert.strictEqual(c.els["srs-en"].textContent, "hello");
+
+  /* O request leva `{response, opportunity_id}` e NUNCA `grade`. */
+  /* (o aluno digita DEPOIS que o card renderizou) */
+  c.els["srs-resposta"].value = "olá";
+  await c.ctx.enviarAutoteste();
+  const posts = c.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/review") >= 0;
+  });
+  assert.strictEqual(posts.length, 1, JSON.stringify(posts));
+  const corpo = posts[0].body;
+  assert.strictEqual(corpo.response, "olá", JSON.stringify(corpo));
+  assert.strictEqual(corpo.opportunity_id, 77, JSON.stringify(corpo));
+  assert.ok(!("grade" in corpo), "o autoteste nao pode mandar grade: " + JSON.stringify(corpo));
+  assert.deepStrictEqual(Object.keys(corpo).sort(), ["opportunity_id", "response"]);
+  /* O feedback do acerto aparece. */
+  assert.ok(c.els["srs-feedback"].textContent.length > 0, "sem feedback");
+
+  /* ---------- (j2) AUTO-RELATO ---------- */
+  const c2 = novoContexto([OPORTUNIDADE], [CURADA]);
+  await c2.ctx.carregarSrs();
+  c2.ctx.trocarModoSrs("auto-relato");
+  /* O card mostra a traducao. */
+  assert.ok(c2.els["srs-pt"].textContent.indexOf("olá") >= 0,
+    "o auto-relato tem que mostrar a traducao: " + c2.els["srs-pt"].textContent);
+  assert.ok(!c2.els["srs-pt"].classList.contains("oculto"));
+
+  /* O request leva SO `{grade}` e NUNCA `response`. */
+  const botao = { getAttribute: function () { return "4"; } };
+  await c2.ctx.avaliarSrs(botao);
+  const posts2 = c2.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/review") >= 0;
+  });
+  assert.strictEqual(posts2.length, 1, JSON.stringify(posts2));
+  const corpo2 = posts2[0].body;
+  assert.deepStrictEqual(Object.keys(corpo2), ["grade"], JSON.stringify(corpo2));
+  assert.strictEqual(corpo2.grade, 4);
+
+  /* ---------- (j) item de `source='llm'`: SO auto-relato ---------- */
+  const c3 = novoContexto([], [LLM]);
+  await c3.ctx.carregarSrs();
+  assert.strictEqual(c3.ctx.srsFila.length, 1, JSON.stringify(c3.ctx.srsFila));
+  /* Sem oportunidade curada (a regra do servidor): so auto-relato. */
+  assert.strictEqual(c3.ctx.srsFila[0].opportunity_id, null);
+  /* O autoteste NAO e oferecido. */
+  assert.strictEqual(c3.ctx.srsModo, "auto-relato",
+    "um item sem chave curada so pode oferecer o auto-relato");
+  assert.ok(c3.els["btn-modo-autoteste"].disabled, "o autoteste tem que ficar desabilitado");
+  /* E o auto-relato mostra a traducao (a unica fonte: /api/vocab/due). */
+  assert.ok(c3.els["srs-pt"].textContent.indexOf("espaço de trabalho") >= 0,
+    c3.els["srs-pt"].textContent);
+
+  console.log("NODE_TODO14_SRS_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response():
+    """(j1)/(9) O autoteste nao revela a traducao e manda `{response,
+    opportunity_id}`.
+
+    Roda o `app.js` de verdade em node (vm) com DOM e `fetch` falsos
+    (o padrao de `tests/test_frontend.py`).
+    """
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with _tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness_srs.js"
+        harness.write_text(_T14_HARNESS_JS, encoding="utf-8")
+        run = _subprocess.run(
+            [node, str(harness), str(STATIC_DIR / "app.js")],
+            capture_output=True, text=True, timeout=60,
+        )
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_SRS_OK" in run.stdout
+
+
+def test_todo14_steps_srs_autoteste_grava_evidencia_verificada_no_servidor(client):
+    """(9) O autoteste grava a evidencia `verificada` (canal `revisado`).
+
+    O cliente NUNCA decide o acerto: e o servidor que compara com a
+    traducao curada.
+    """
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0):
+        db.seed_unit_vocab(1, "A1-U1", now=_T14_T0)
+    op = _t14_oportunidades(1)[0]
+    # A oportunidade vence 24h depois da exposicao (o seeding proprio).
+    with _t14_congelar(_T14_T0 + _timedelta(days=1, hours=1)):
+        resp = client.post(
+            f"/api/vocab/{op['vocab_id']}/review",
+            json={"response": "olá", "opportunity_id": op["id"]},
+        )
+        assert resp.status_code == 200, resp.text
+        corpo = resp.json()
+        assert corpo["correct"] is True
+        assert corpo["review_source"] == "revisado"
+    linhas = _t14_tentativas(1)
+    assert len(linhas) == 1
+    assert linhas[0]["evidence_state"] == "verificada"
+    assert linhas[0]["review_opportunity_id"] == op["id"]
+
+
+def test_todo14_steps_srs_auto_relato_nao_grava_evidencia_verificada(client):
+    """(10) O auto-relato NAO grava evidencia `verificada`."""
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0):
+        db.seed_unit_vocab(1, "A1-U1", now=_T14_T0)
+        op = _t14_oportunidades(1)[0]
+        resp = client.post(
+            f"/api/vocab/{op['vocab_id']}/review", json={"grade": 4}
+        )
+        assert resp.status_code == 200, resp.text
+        assert resp.json()["review_source"] == "auto"
+    linhas = _t14_tentativas(1)
+    verificadas = [l for l in linhas if l["evidence_state"] == "verificada"]
+    assert verificadas == [], verificadas
+
+
+def test_todo14_steps_srs_traducao_do_auto_relato_vem_de_vocab_due(client):
+    """(j2) A traducao do auto-relato vem de `GET /api/vocab/due`.
+
+    E a UNICA forma de alcancar os itens de `source='llm'` (que nao
+    tem chave curada).
+    """
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0):
+        db.seed_unit_vocab(1, "A1-U1", now=_T14_T0)
+        # Um item do LLM (sem chave curada): so auto-relato.
+        db.upsert_vocab(1, "workspace", pt="espaço de trabalho", now=_T14_T0)
+        due = client.get("/api/vocab/due").json()
+        llm = [v for v in due if v["en"] == "workspace"]
+        assert llm, due
+        assert llm[0]["pt"] == "espaço de trabalho"
+        # O item do LLM nao tem oportunidade curada: o autoteste e 422.
+        opps = client.get("/api/learning/review/opportunities").json()
+        ids_llm = {o["vocab_id"] for o in opps}
+        assert llm[0]["id"] not in ids_llm
+
+
+def test_todo14_steps_srs_oportunidades_nao_trazem_a_traducao(client):
+    """(j1) A lista de oportunidades NAO traz a traducao (regra 19)."""
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0 + _timedelta(days=1)):
+        db.seed_unit_vocab(1, "A1-U1", now=_T14_T0)
+        opps = client.get("/api/learning/review/opportunities").json()
+    assert opps, "esperava oportunidades vencidas"
+    for item in opps:
+        assert "pt" not in item, item
+        assert "answer_key" not in item, item
+
+
+# ---------------------------------------------------------------------------
+# (12) A tela declara o desvio do piso de SRS
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_steps_plano_do_dia_declara_o_numero_real_e_o_motivo(client):
+    """(12) O `reason` do dia traz o numero REAL e o motivo.
+
+    A tela renderiza esse `reason` como texto (o dono da renderizacao
+    e este todo; a formula e do todo 4).
+    """
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0):
+        plano = client.get("/api/learning/plan/today").json()
+    # O dia 1 (sem repeticao pendente) entrega MENOS que o piso de 3.
+    assert "hoje: 0 palavras para revisar" in plano["reason"]
+    assert "3 palavras" not in plano["reason"]
+    assert "não coube" in plano["reason"]
+
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderPlanoDoDia(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    # O `reason` do dia e renderizado (texto, nao so cor).
+    assert "plano.reason" in bloco
+    assert 'id="plano-motivo"' in (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+
+
+def test_todo14_steps_plano_do_dia_com_2_palavras_declara_o_desvio(client):
+    """(12) Com 2 palavras no dia (o piso de 3 cede), o `reason` traz o
+    numero real E o motivo — e NUNCA promete 3.
+
+    O `reason` e o que a TELA renderiza: o dono da renderizacao e este
+    todo (a formula e do todo 4).
+    """
+    _t14_registrar(client)
+    # A meta de 9 min deixa 2 palavras no dia (o piso de 3 cede).
+    resp = client.patch("/api/learning/meta", json={"meta_dia_min": 9})
+    assert resp.status_code == 200, resp.text
+    # Duas palavras curadas VENCIDAS (a oferta do dia).
+    with _t14_congelar(_T14_T0):
+        db.seed_unit_vocab(1, "A1-U1", now=_T14_T0)
+    with _t14_congelar(_T14_T0 + _timedelta(days=1, hours=1)):
+        plano = client.get("/api/learning/plan/today").json()
+    motivo = plano["reason"]
+    assert "hoje: 2 palavras para revisar" in motivo, motivo
+    # O motivo do desvio esta no texto.
+    assert "cede" in motivo or "não coube" in motivo, motivo
+    # E NUNCA promete 3 palavras (o piso de 3 nao aparece como
+    # promessa — so como o alvo que cedeu).
+    assert "hoje: 3 palavras" not in motivo, motivo
+
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderPlanoDoDia(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    # A tela mostra o `reason` VERBATIM (sem reescrever o numero).
+    assert "plano.reason" in bloco
+
+
+def test_todo14_steps_plano_do_dia_renderiza_o_numero_real_dos_itens_srs(client):
+    """(12) A tela mostra quantas palavras para revisar HOJE."""
+    _t14_registrar(client)
+    with _t14_congelar(_T14_T0):
+        plano = client.get("/api/learning/plan/today").json()
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    inicio = js.index("function renderPlanoDoDia(")
+    bloco = js[inicio:js.index("\n}\n", inicio)]
+    assert "plano.itens_srs" in bloco
+    assert isinstance(plano["itens_srs"], int)
+
+
+# ---------------------------------------------------------------------------
+# O `node --check` e o `PLACEMENT_TASKS` (aceites 1 e 8)
+# ---------------------------------------------------------------------------
+
+
+def test_todo14_steps_node_check_do_app_js():
+    """(1) `node --check app/static/app.js` passa."""
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    check = _subprocess.run(
+        [node, "--check", str(STATIC_DIR / "app.js")],
+        capture_output=True, text=True, timeout=60,
+    )
+    assert check.returncode == 0, check.stderr + check.stdout
+
+
+def test_todo14_steps_placement_tasks_ausente_do_app_js():
+    """(8) O array `PLACEMENT_TASKS` nao existe mais no app.js."""
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+    assert "PLACEMENT_TASKS" not in js
+
+
+def test_todo14_steps_html_do_plano_tem_os_ids_novos():
+    """A tela do `/plano` tem os ids novos (escada, sessao, meta, SRS)."""
+    html = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    for marcador in (
+        'id="escada-passos"', 'id="escada-unidade"', 'id="escada-motivo"',
+        'id="btn-iniciar-passo"', 'id="btn-encerrar-tarefa"',
+        'id="btn-encerrar-sessao"', 'id="sessao-status"',
+        'id="plano-motivo"', 'id="plano-itens"',
+        'id="nivel-motivo"', 'id="nivel-ajuste"',
+        'id="meta-dia-min"', 'id="btn-salvar-meta"',
+        'id="btn-modo-autoteste"', 'id="btn-modo-auto-relato"',
+        'id="srs-resposta"', 'id="btn-enviar-autoteste"', 'id="srs-cartao"',
+    ):
+        assert marcador in html, marcador
+    # O "Marcar unidade como concluída" da tela de CONVERSA fica
+    # intacto (a remocao e do todo 15).
+    conversa = (STATIC_DIR / "conversa.html").read_text(encoding="utf-8")
+    assert "Marcar unidade como concluída" in conversa
