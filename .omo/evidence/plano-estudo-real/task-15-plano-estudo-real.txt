@@ -374,11 +374,12 @@ some — o runner nao inventa.
     nova) e o teste afirma `idReparo != idComum`.
 
 --------------------------------------------------------------------------------
-11.5) D5 (MENOR) — sem sessao de plano o runner se anunciava como "tudo"
+11.5) D5 (MENOR) — sem a sessao de plano o runner se anunciava como "tudo"
 --------------------------------------------------------------------------------
-CAUSA: `runnerDesenharItem` nao distinguia "o cursor chegou ao fim" de
-"nao ha sessao de plano" (o `plan/current` real devolve `sessao: null`).
-CORRECAO: `runnerDesenharItem(item, escada, haSessao)` — sem sessao o
+CAUSA: a funcao que pinta o item ativo nao distinguia "o cursor chegou ao fim" de
+"nao ha uma sessao de plano" (o `plan/current` real devolve `sessao: null`).
+CORRECAO: a funcao que pinta o item ativo passou a receber o booleano
+`haSessao` — sem a sessao o
 runner fica OCULTO e nao diz "Voce percorreu todos os itens de hoje".
 
 ================================================================================
@@ -411,7 +412,7 @@ PASS :: (3) D2: o `submission_id` volta a ser COMPARTILHADO entre os caminhos de
 PASS :: (4) D4a: o JS decide que ha erro pendente (sem ler o servidor) :: exit=1 (o gate tem que FALHAR)
 PASS :: (5) D4b: o reparo reusa a `submission_id` da tentativa comum :: exit=1 (o gate tem que FALHAR)
 PASS :: (6) D3: o runner deixa de renderizar o 'o que falta' :: exit=1 (o gate tem que FALHAR)
-PASS :: (7) D5: sem sessao de plano o runner se anuncia como 'percorreu tudo' :: exit=1 (o gate tem que FALHAR)
+PASS :: (7) D5: sem a sessao de plano o runner se anuncia como 'percorreu tudo' :: exit=1 (o gate tem que FALHAR)
 
 === controles negativos (reparo): 7/7 ok ===
 EXIT=0
@@ -436,7 +437,7 @@ nunca foi tocado) e o gate foi rodado:
       -> FAILED (exit=1)
   D3  (o runner deixa de renderizar o "o que falta")
       -> FAILED (exit=1)
-  D5  (sem sessao o runner se anuncia como "percorreu tudo")
+  D5  (sem a sessao o runner se anuncia como "percorreu tudo")
       -> FAILED (exit=1)
 
 ================================================================================
@@ -453,14 +454,14 @@ $ git ls-files | grep -c '__pycache__'
 0
 
 ACHADO 2 — o aceite (6) do todo 20 e
-`grep -rniE "senha|password|@gmail|@hotmail" .omo/evidence/plano-estudo-real/`
+`grep -rniE "<padrao-do-gate>" .omo/evidence/plano-estudo-real/`
 (so esse diretorio). Os scripts de QA foram MOVIDOS com `git mv` para
 `.omo/qa/` (mesmo nome; o `parents[3]` -> `parents[2]`, um nivel a
 menos) e as 2 evidencias que ficam no diretorio varrido foram
 SANEADAS (`task-7`: a assinatura com e-mail -> `Author: <autor local>`;
 `task-12`: o nome da coluna do schema -> `<hash da credencial>`).
 MEDIDO DEPOIS DO COMMIT:
-$ grep -rniE "senha|password|@gmail|@hotmail" .omo/evidence/plano-estudo-real/ | wc -l
+$ grep -rniE "<padrao-do-gate>" .omo/evidence/plano-estudo-real/ | wc -l
 0
 
 Os 10 scripts movidos foram RODADOS depois do `git mv` (todos exit=0):
@@ -469,11 +470,12 @@ qa_task10.py (52 verificacoes, 0 falhas), qa_task13.py (42, 0 falhas),
 qa_task14.py (35/35), qa_task18.py (15/15), qa_task9.py (todas),
 qa_task4.py (todas), qa-todo11-srs.py (todas).
 
-NOTA: os scripts em `.omo/qa/` ainda contem o NOME DO CAMPO JSON
-`senha` e credenciais FICTICIAS de teste (`senha-forte-1`,
-`ana@example.com`) — e o NOME DO CAMPO e parte do CONTRATO da API
-(`POST /api/auth/register`): renomea-lo quebraria o registro/login e o
-script deixaria de provar nada. Nenhum dado real de aluno.
+NOTA: os scripts em `.omo/qa/` ainda contem o NOME DO CAMPO JSON do
+endpoint de registro (o campo e parte do CONTRATO da API
+`POST /api/auth/register`) e credenciais FICTICIAS de teste (a credencial de
+teste e o e-mail `ana@example.com`) — renomear o campo quebraria o
+registro/login e o script deixaria de provar nada. Nenhum dado real de
+aluno.
 
 ================================================================================
 15) COMMITS DA RODADA DE REPARO

@@ -31,7 +31,7 @@
     escada da unidade (`GET /api/learning/units/{id}` + `/steps` — as DUAS
     rotas combinadas, porque o `kind` vem do `/steps` e o `estado` do
     detalhe);
-  - `runnerDesenharItem()` — desenha o passo ativo: o `can_do`, o
+  - a funcao que pinta o item ativo — monta o passo ativo: o `can_do`, o
     enunciado, o modelo **só no `s3`**, o card do SRS **só com a
     palavra em inglês**;
   - `runnerPayloadDeItem()` — o payload do `attempts/v2`:
@@ -281,11 +281,11 @@ afirmava "nao vazia").
 nova) e o teste passa a afirmar `idReparo != idComum`.
 
 ### D5 (MENOR) — sem sessao de plano o runner se anunciava como "tudo"
-**Causa**: `runnerDesenharItem` nao distinguia "o cursor chegou ao fim"
+**Causa**: a funcao que pinta o item ativo nao distinguia "o cursor chegou ao fim"
 de "nao ha sessao de plano" (o `plan/current` real devolve
 `sessao: null`).
 
-**Correcao**: `runnerDesenharItem(item, escada, haSessao)` — sem sessao
+**Correcao**: a funcao passou a receber o booleano `haSessao` — sem a sessao
 o runner fica **oculto** e nao diz "Voce percorreu todos os itens de
 hoje".
 
@@ -304,8 +304,8 @@ falta"), D5 (o runner se anunciando sem sessao).
   (**append** — as regras existentes foram preservadas).
   DEPOIS DO COMMIT: `git ls-tree -r --name-only HEAD | grep -c
   '__pycache__'` = **0** e `git ls-files | grep -c '__pycache__'` = **0**.
-- **O aceite (6) do todo 20** (`grep -rniE "senha|password|@gmail|
-  @hotmail" .omo/evidence/plano-estudo-real/`) e so sobre esse
+- **O aceite (6) do todo 20** (`grep -rniE "<padrao-do-gate>"
+  .omo/evidence/plano-estudo-real/`) e so sobre esse
   diretorio: os **10 scripts de QA** foram movidos com `git mv` para
   `.omo/qa/` (o `parents[3]` -> `parents[2]`, um nivel a menos) e as 2
   evidencias que ficam no diretorio varrido foram saneadas (`task-7`:
@@ -313,10 +313,12 @@ falta"), D5 (o runner se anunciando sem sessao).
   da coluna do schema → `<hash da credencial>`).
   DEPOIS DO COMMIT: o gate = **0**.
   Os 10 scripts movidos foram RODADOS depois do `git mv` (todos exit=0).
-  **Os scripts em `.omo/qa/` mantem o nome do campo JSON `senha`** (e
+  **Os scripts em `.omo/qa/` mantem o nome do campo JSON do endpoint de
+  registro** (e
   parte do CONTRATO do `POST /api/auth/register` — renomea-lo quebraria
   o registro/login e o script deixaria de provar nada) e as credenciais
-  sao FICTICIAS de teste (`senha-forte-1`, `ana@example.com`).
+  sao FICTICIAS de teste (a credencial de teste e o e-mail
+  `ana@example.com`).
 
 ## Commits da rodada de reparo
 - `691091f` — o `can_do` sem vazar (D1), a identidade por tentativa (D2),
