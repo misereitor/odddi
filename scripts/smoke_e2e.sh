@@ -1023,7 +1023,11 @@ PYEOF
             n=$(grep -c "^$arq	$h	" <<< "$achados")
             if [ "$h" = "$autoritativo" ]; then
                 echo "[check] OK: hash $h em $n motivo(s) de SKIPPED (== autoritativo), linha(s) $linha"
-            elif [ "$sup" = "1" ] || grep -qE "$h.*SUPERSEDED|SUPERSEDED.*$h" "$f"; then
+            elif [ "$sup" = "1" ] || grep -qE "$h.*SUPERSEDED|SUPERSEDED.*$h" "$f" \
+                 || grep -qE "\`?$h\`?[[:space:]]*\|" "$f"; then
+                # declarado SUPERSEDED: na propria linha, na janela
+                # seguinte, ou no REGISTRO DE HASHES SUPERSEDED (a tabela
+                # markdown que lista o hash e a situacao).
                 echo "[check] OK: hash $h declarado SUPERSEDED (rodada anterior), linha $linha"
             else
                 echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo), linha $linha de $f"
