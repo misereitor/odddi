@@ -2052,7 +2052,7 @@ a do bloco da RODADA 4, no fim deste arquivo:
 | `1a7a8c2230c68922d5568a1828771b0097f1d540` | rodada 2 | SUPERSEDED |
 | `5d734e233a64dc2187cebd6a12b3aab193b7d77f` | rodada 1 | SUPERSEDED |
 
-HASH UNICO DO DESFECHO: 46faab36ff678004012ecba98c5e9de1122be0bb
+HASH UNICO DO DESFECHO: bdda34bdbd53317e36c0393267a93510c0a9bc12
 
 O verificador (`ses_d844eebf3ffe22dugK6X7lyAQb`) CONFIRMOU D1, D2, D3, D6,
 D6b e D7 **FECHADOS** (reproduzidos por execucao propria) e reprovou a
@@ -2325,7 +2325,7 @@ a declarava obrigatoria foi CORRIGIDO (era uma instrucao falsa). As tags que
 O desfecho **CONTINUA SKIPPED** e **nao mudou**:
 
   SKIPPED (registro de build `commit → image ID` ausente para o commit
-  `46faab36ff678004012ecba98c5e9de1122be0bb`; esta onda não tem gate de build)
+  `bdda34bdbd53317e36c0393267a93510c0a9bc12`; esta onda não tem gate de build)
 
 NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
 Nenhum Ollama real chamado como LLM da app. O projeto padrao intocado.
