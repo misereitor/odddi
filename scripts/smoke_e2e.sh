@@ -1023,7 +1023,13 @@ padrao = re.compile(
 )
 for m in padrao.finditer(texto):
     inicio = m.start()
-    janela = texto[inicio:inicio + 600]
+    # a JANELA do marcador: o texto da propria ocorrencia + o que vem
+    # DEPOIS do `)` que fecha o motivo (o marcador SUPERSEDED vem
+    # logo depois). A janela NAO pode atravessar o motivo seguinte.
+    fim = texto.find("SKIPPED", m.end())
+    if fim == -1:
+        fim = min(len(texto), inicio + 400)
+    janela = texto[inicio:fim]
     superseded = "SUPERSEDED" in janela
     linha = texto.count("\n", 0, inicio) + 1
     print("%s\t%s\t%s\t%s" % (arquivo, m.group(1), "1" if superseded else "0", linha))
