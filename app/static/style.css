@@ -176,7 +176,10 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
 .status { font-weight: 700; }
 .status-concluida { color: #2e7d32; }
 .status-em_andamento { color: #1f3a5f; }
-.status-bloqueada { color: #8a97a8; }
+/* Todo 17 (a11y): o "bloqueada" era #8a97a8 = 2.97:1 sobre o branco do
+ * card (ABAIXO de 4.5:1). Subiu para #5c6a7d = 5.51:1 — o texto
+ * alterado e conferido por script (evidencia do todo 17). */
+.status-bloqueada { color: #5c6a7d; }
 .progresso-grade { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .progresso-grade button { flex: 1 1 44px; }
 #srs-pt { font-size: 1.3rem; font-weight: 700; }

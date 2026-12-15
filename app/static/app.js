@@ -246,7 +246,15 @@ function placementCompleto(valores) {
   return placementFaltantes(valores).length === 0;
 }
 
-/* Campos reais de /api/progress (Todo 5) com aliases tolerados. */
+/* Campos reais de /api/progress (Todo 5) com aliases tolerados.
+ *
+ * Todo 17 (métricas honestas): a chave `frases_revisadas` SOBREVIVE no
+ * payload (é o contrato de tela do `/plano`), mas o NÚMERO passou a
+ * ser os ITENS VERIFICADOS — o rótulo visível virou "Itens
+ * verificados" e o `data-campo` do `/progresso` é `itens_verificados`.
+ * O `pickProgress` aceita os DOIS nomes (`itens_verificados` e
+ * `frases_revisadas`) e devolve os DOIS, para que as duas telas
+ * mostrem o mesmo número com o mesmo significado. */
 function pickProgress(dados) {
   var d = dados || {};
   function campo(nomes, padrao) {
@@ -255,6 +263,7 @@ function pickProgress(dados) {
     }
     return padrao;
   }
+  var itensVerificados = campo(["itens_verificados", "frases_revisadas"], 0);
   return {
     /* R2 #6: null continua null — quem chama decide o texto exibido. */
     nivel: campo(["nivel"], null),
@@ -265,9 +274,68 @@ function pickProgress(dados) {
     due: campo(["vocab_due", "due"], 0),
     /* R3 (aditivo): so valores reais de /api/progress. */
     sessoes_total: campo(["sessoes_total", "total_sessions"], 0),
-    frases_revisadas: campo(["frases_revisadas"], 0),
+    /* Os DOIS nomes: o `/progresso` usa `itens_verificados` e o `/plano`
+     * continua usando `frases_revisadas` (mesmo número). */
+    itens_verificados: itensVerificados,
+    frases_revisadas: itensVerificados,
     ultima_atividade: campo(["ultima_atividade"], null),
+    /* Todo 17: métricas honestas. `acerto`/`retencao_7d` são `null`
+     * quando a evidência é insuficiente — NUNCA 0. */
+    acerto: campo(["acerto"], null),
+    acerto_n: campo(["acerto_n"], 0),
+    acerto_acertos: campo(["acerto_acertos"], 0),
+    retencao_7d: campo(["retencao_7d"], null),
+    retencao_7d_n: campo(["retencao_7d_n"], 0),
+    retencao_7d_respondidas: campo(["retencao_7d_respondidas"], 0),
+    dias_estudo: campo(["dias_estudo"], 0),
+    unidades_por_nivel: campo(["unidades_por_nivel"], null),
+    nivel_source: campo(["nivel_source"], null),
+    nivel_reason: campo(["nivel_reason"], null),
+    nivel_support_adjustment: campo(["nivel_support_adjustment"], null),
+    placement_taken_at: campo(["placement_taken_at"], null),
   };
+}
+
+/* Todo 17: o texto de uma taxa HONESTA. `null` (evidência
+ * insuficiente) vira "—"; nunca "0%". Com denominador visível. */
+function textoDaTaxa(taxa, denominador, sufixo) {
+  if (taxa === null || taxa === undefined) return "—";
+  var valor = Number(taxa);
+  if (!isFinite(valor)) return "—";
+  var pct = Math.round(valor * 100);
+  var texto = pct + "%";
+  if (denominador !== null && denominador !== undefined && Number(denominador) > 0) {
+    texto += " (" + denominador + (denominador === 1 ? " item" : " itens") + ")";
+  }
+  return texto;
+}
+
+/* Todo 17: a origem da estimativa atual do nível, em pt-BR. */
+function rotuloDaOrigemDoNivel(source) {
+  if (!source) return "";
+  var mapa = {
+    placement: "estimativa do teste de nível",
+    onboarding: "estimativa do questionário inicial",
+    manual: "ajuste manual do aluno",
+    adaptive: "estimativa automática do motor",
+  };
+  return mapa[source] || String(source);
+}
+
+/* Todo 17: as unidades DOMINADAS agrupadas por nível ("A1: 2, B1: 1").
+ * Sem unidades dominadas: "nenhuma unidade dominada ainda" — nunca
+ * "0" silencioso (a ausência de domínio é informação, não zero). */
+function textoDasUnidadesPorNivel(porNivel) {
+  if (!porNivel || typeof porNivel !== "object") return "nenhuma unidade dominada ainda";
+  var niveis = Object.keys(porNivel).sort();
+  var partes = [];
+  for (var i = 0; i < niveis.length; i++) {
+    var n = Number(porNivel[niveis[i]]);
+    if (!isFinite(n) || n <= 0) continue;
+    partes.push(niveis[i] + ": " + n);
+  }
+  if (partes.length === 0) return "nenhuma unidade dominada ainda";
+  return partes.join(" · ");
 }
 
 /* R6: modos de conversa persistidos (default aprender) + texto
@@ -592,14 +660,103 @@ function rotuloDoCampo(loc) {
   return String(loc).trim();
 }
 
+/* Todo 17 (acentos): o `detail` CRU do servidor (em ingles) vira
+ * texto em pt-BR. O aluno nunca ve "Not authenticated". O mapa cobre
+ * as mensagens de auth/validacao que o backend emite; o resto segue
+ * intacto (a traducao nunca inventou texto).
+ *
+ * `DETALHES_EXATOS` casa o texto INTEIRO; `DETALHES_POR_PREFIXO`
+ * casa o inicio do texto (o "Not authenticated." pode vir com um
+ * sufixo). As mensagens de VALIDACAO do FastAPI ("Input should be
+ * less than or equal to 5") estao no grupo EXATO para nao perder o
+ * detalhe tecnico que o teste existente do `detail` lista fixa. */
+var DETALHES_EXATOS = {
+  "not authenticated": "Você precisa entrar na sua conta para ver isto.",
+  "nao autenticado": "Você precisa entrar na sua conta para ver isto.",
+  "nao autenticada": "Você precisa entrar na sua conta para ver isto.",
+  "unauthorized": "Você precisa entrar na sua conta para ver isto.",
+  "session expired": "Sua sessão expirou. Entre de novo para continuar.",
+  "sessao expirada": "Sua sessão expirou. Entre de novo para continuar.",
+  "forbidden": "Você não tem permissão para isto.",
+  "not found": "Não encontramos o que você pediu.",
+  "registration disabled": "O registro está desabilitado neste momento.",
+  "credenciais invalidas": "E-mail ou senha incorretos.",
+  "invalid credentials": "E-mail ou senha incorretos.",
+  "campo obrigatorio": "Falta um campo obrigatório.",
+  "field required": "Falta um campo obrigatório.",
+};
+
+/* As mensagens de autenticacao tambem casam por PREFIXO (o servidor
+ * pode acrescentar um sufixo: "Not authenticated. Please login."). */
+var DETALHES_POR_PREFIXO = {
+  "not authenticated": "Você precisa entrar na sua conta para ver isto.",
+  "nao autenticado": "Você precisa entrar na sua conta para ver isto.",
+  "session expired": "Sua sessão expirou. Entre de novo para continuar.",
+  "sessao expirada": "Sua sessão expirou. Entre de novo para continuar.",
+};
+
+/* Traduz o `detail` cru do servidor para pt-BR (quando ha mapa).
+ * Devolve `null` quando NAO ha traducao — o chamador usa o texto
+ * original. */
+function traduzirDetalhe(detalhe) {
+  if (detalhe === null || detalhe === undefined) return null;
+  var texto = "";
+  if (typeof detalhe === "string") {
+    texto = detalhe;
+  } else if (Array.isArray(detalhe)) {
+    for (var i = 0; i < detalhe.length; i++) {
+      var um = traduzirDetalhe(detalhe[i]);
+      if (um) {
+        texto = um;
+        break;
+      }
+    }
+  } else if (typeof detalhe === "object") {
+    var msg = String(detalhe.msg || detalhe.message || "");
+    if (msg) texto = msg;
+  }
+  if (!texto) return null;
+  var chave = chaveDeTraducao(texto);
+  if (!chave) return null;
+  return DETALHES_EXATOS[chave] + texto.slice(chave.length);
+}
+
+/* A chave do mapa que casa com o texto (case-insensitive).
+ * "" quando nenhuma casa.
+ *
+ * O casamento por PREFIXO e so para as mensagens de AUTENTICACAO (que
+ * sao o `detail` cru que o aluno via). As mensagens de VALIDACAO do
+ * FastAPI ("Input should be less than or equal to 5") casam pelo
+ * INTEIRO e continuam legiveis como o servidor escreveu — o teste
+ * existente do `detail` lista (todo 13) fixa esse texto. */
+function chaveDeTraducao(texto) {
+  var alvo = String(texto || "").trim().toLowerCase();
+  if (!alvo) return "";
+  var exatos = Object.keys(DETALHES_EXATOS);
+  for (var i = 0; i < exatos.length; i++) {
+    if (alvo === exatos[i]) return exatos[i];
+  }
+  var prefixos = Object.keys(DETALHES_POR_PREFIXO);
+  for (var j = 0; j < prefixos.length; j++) {
+    if (alvo.indexOf(prefixos[j]) === 0) return prefixos[j];
+  }
+  return "";
+}
+
 /* O texto legivel de um `detail` do servidor. Formas observadas:
  *   - string simples;
  *   - objeto `{reason, message}` (o 409 do plano);
  *   - objeto `{loc, msg}` (o 422 de validacao do FastAPI);
  *   - LISTA de objetos `{loc, msg}` (o 422) ou de strings.
- * NUNCA devolve "" nem "[object Object]" quando ha conteudo. */
+ * NUNCA devolve "" nem "[object Object]" quando ha conteudo.
+ *
+ * Todo 17 (acentos): o texto CRU em ingles ("Not authenticated") e
+ * TRADUZIDO para pt-BR quando o mapa conhece a mensagem — o aluno
+ * nunca ve o corpo cru do servidor. */
 function textoDoDetalhe(detalhe) {
   if (detalhe === null || detalhe === undefined) return "";
+  var traduzido = traduzirDetalhe(detalhe);
+  if (traduzido) return textoSeguroDoErro(traduzido);
   if (typeof detalhe === "string") return textoSeguroDoErro(detalhe);
   if (Array.isArray(detalhe)) {
     var partes = [];
@@ -2914,8 +3071,23 @@ function renderProgresso(dados) {
   var valores = {
     nivel: p.nivel === null || p.nivel === undefined ? "Não definido ainda" : p.nivel,
     streak: p.streak, correcoes: p.correcoes, dominio: p.dominio, unidades: p.unidades,
-    sessoes_total: p.sessoes_total, frases_revisadas: p.frases_revisadas,
+    sessoes_total: p.sessoes_total,
+    /* As DUAS chaves com o MESMO número: o `/progresso` usa
+     * `itens_verificados` e o `/plano` continua usando
+     * `frases_revisadas`. Sem as duas, um `data-campo` ficaria em
+     * "Carregando..." (o render só escreve quando a chave existe). */
+    itens_verificados: p.itens_verificados,
+    frases_revisadas: p.frases_revisadas,
     ultima_atividade: ultimaAtiv,
+    /* Todo 17: métricas honestas. `null` vira "—" (evidência
+     * insuficiente é um estado VISÍVEL, nunca um zero). */
+    acerto: textoDaTaxa(p.acerto, p.acerto_n),
+    retencao_7d: textoDaTaxa(p.retencao_7d, p.retencao_7d_n),
+    vocab_due: p.due,
+    dias_estudo: p.dias_estudo,
+    unidades_por_nivel: textoDasUnidadesPorNivel(p.unidades_por_nivel),
+    nivel_origem: rotuloDaOrigemDoNivel(p.nivel_source),
+    nivel_motivo: p.nivel_reason || "",
   };
   lista.querySelectorAll("[data-campo]").forEach(function (dd) {
     var campo = dd.getAttribute("data-campo");
@@ -3617,6 +3789,40 @@ function hashDoBoot() {
   return String(window.location.hash || "").replace(/^#/, "").toLowerCase();
 }
 
+/* Todo 17 (f): ABRE o painel que o hash pede. #placement abre o teste,
+ * #revisao o painel SRS (a fila de vencidas), #pratica a pratica de
+ * frases. A MESMA funcao serve no boot e na mudanca de hash (o link
+ * "Revisar palavras" da home cai direto no SRS mesmo quando o aluno
+ * ja esta no /plano). */
+async function abrirPainelDoHash() {
+  var hash = hashDoBoot();
+  if (!hash) return false;
+  var abriu = false;
+  if (hash.indexOf("placement") >= 0) {
+    await carregarTarefasPlacement();
+    var secaoHash = $("secao-placement");
+    if (secaoHash) secaoHash.classList.remove("oculto");
+    abriu = true;
+  }
+  if (hash.indexOf("revisao") >= 0) {
+    await carregarSrs();
+    var secaoRevisao = $("revisao");
+    if (secaoRevisao && secaoRevisao.scrollIntoView) {
+      secaoRevisao.scrollIntoView({block: "start"});
+    }
+    abriu = true;
+  }
+  if (hash.indexOf("pratica") >= 0) {
+    await carregarFrases();
+    var secaoPratica = $("pratica");
+    if (secaoPratica && secaoPratica.scrollIntoView) {
+      secaoPratica.scrollIntoView({block: "start"});
+    }
+    abriu = true;
+  }
+  return abriu;
+}
+
 async function initPlano() {
   ligarRetryPlano();
   ligarRetryProgresso();
@@ -3635,17 +3841,12 @@ async function initPlano() {
   }
   /* Hash no boot: #placement abre o teste, #revisao o painel SRS,
    * #pratica a pratica de frases. */
-  var hash = hashDoBoot();
-  if (hash.indexOf("placement") >= 0) {
-    await carregarTarefasPlacement();
-    var secaoHash = $("secao-placement");
-    if (secaoHash) secaoHash.classList.remove("oculto");
-  }
-  if (hash.indexOf("revisao") >= 0) {
-    await carregarSrs();
-  }
-  if (hash.indexOf("pratica") >= 0) {
-    await carregarFrases();
+  await abrirPainelDoHash();
+  /* (f) O hash muda DEPOIS do boot (o link "Revisar palavras" da
+   * home, ou um link dentro do proprio /plano): o painel correspondente
+   * abre tambem. */
+  if (typeof window !== "undefined" && window.addEventListener) {
+    window.addEventListener("hashchange", function () { abrirPainelDoHash(); });
   }
   var btnEnviarPlacement = $("btn-enviar-placement");
   if (btnEnviarPlacement) btnEnviarPlacement.addEventListener("click", enviarPlacement);
@@ -3700,6 +3901,33 @@ async function initPlano() {
   }
   document.querySelectorAll("#srs-notas button[data-grade]").forEach(function (botao) {
     botao.addEventListener("click", function () { avaliarSrs(botao); });
+  });
+  /* Todo 17 (a11y): o rotulo acessivel dos botoes de nota. */
+  rotularBotoesDeNota();
+}
+
+/* Todo 17 (a11y): o ROTULO ACESSIVEL dos 6 botoes de nota do SRS.
+ *
+ * O botao mostra so o numero ("1", "2", "4") — para quem usa leitor
+ * de tela isso nao diz NADA. O `aria-label` diz o significado da
+ * nota. O atributo e escrito AQUI (o `app/static/plano.html` esta
+ * fora do escopo de edicao do todo 17): o HTML fica intacto e o
+ * `aria-label` e aplicado no boot. */
+var ROTULOS_NOTA_SRS = {
+  "0": "Nota 0 — não lembrei",
+  "1": "Nota 1 — quase lembrei",
+  "2": "Nota 2 — quase lembrei",
+  "3": "Nota 3 — mais ou menos",
+  "4": "Nota 4 — lembrei",
+  "5": "Nota 5 — fácil, lembrei",
+};
+
+/* Aplica o `aria-label` nos botoes de nota do SRS (idempotente). */
+function rotularBotoesDeNota() {
+  document.querySelectorAll("#srs-notas button[data-grade]").forEach(function (botao) {
+    var nota = String(botao.getAttribute("data-grade") || "");
+    var rotulo = ROTULOS_NOTA_SRS[nota];
+    if (rotulo && botao.setAttribute) botao.setAttribute("aria-label", rotulo);
   });
 }
 
@@ -4277,6 +4505,15 @@ if (typeof module !== "undefined" && module.exports) {
     autoplayDecisionText: autoplayDecisionText,
     confidencePercent: confidencePercent,
     pickProgress: pickProgress,
+    textoDaTaxa: textoDaTaxa,
+    textoDasUnidadesPorNivel: textoDasUnidadesPorNivel,
+    rotuloDaOrigemDoNivel: rotuloDaOrigemDoNivel,
+    traduzirDetalhe: traduzirDetalhe,
+    chaveDeTraducao: chaveDeTraducao,
+    ROTULOS_NOTA_SRS: ROTULOS_NOTA_SRS,
+    rotularBotoesDeNota: rotularBotoesDeNota,
+    abrirPainelDoHash: abrirPainelDoHash,
+    hashDoBoot: hashDoBoot,
     RASCUNHO_MENSAGEM_CHAVE: RASCUNHO_MENSAGEM_CHAVE,
     RASCUNHO_TRANSCRICAO_CHAVE: RASCUNHO_TRANSCRICAO_CHAVE,
     AUTOPLAY_CHAVE: AUTOPLAY_CHAVE,

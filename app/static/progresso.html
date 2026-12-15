@@ -29,24 +29,34 @@
     <p id="progresso-erro" class="erro" role="alert"></p>
     <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
       <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
-      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">Carregando...</dd>
+      <dt>Origem da estimativa do nível</dt><dd data-campo="nivel_origem">Carregando...</dd>
+      <dt>Motivo do nível</dt><dd data-campo="nivel_motivo">Carregando...</dd>
+      <dt>Acerto nos itens verificados</dt><dd data-campo="acerto">Carregando...</dd>
+      <dt>Retenção da revisão (7 dias)</dt><dd data-campo="retencao_7d">Carregando...</dd>
+      <dt>Dias com atividade</dt><dd data-campo="dias_estudo">Carregando...</dd>
+      <dt>Sequência de dias</dt><dd data-campo="streak">Carregando...</dd>
+      <dt>Palavras a revisar</dt><dd data-campo="vocab_due">Carregando...</dd>
       <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
       <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
-      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Unidades dominadas por nível</dt><dd data-campo="unidades_por_nivel">Carregando...</dd>
       <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
-      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+      <dt>Itens verificados</dt><dd data-campo="itens_verificados">Carregando...</dd>
       <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
     </dl>
     <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
     <h3>Como calculamos</h3>
     <ul class="explicacoes-metricas">
-      <li>Nível: do teste de nível ou do ajuste manual; sem teste, aparece como não definido.</li>
-      <li>Sequência de dias: dias seguidos com pelo menos uma mensagem enviada.</li>
+      <li>Nível: a faixa de trabalho que o motor está usando agora — do teste de nível, do questionário inicial, do seu ajuste manual ou da estimativa automática. A coluna “Origem” diz de onde veio a estimativa atual; “Motivo” explica a última decisão.</li>
+      <li>Acerto nos itens verificados: acertos ÷ itens avaliados pelo servidor. Com menos de 3 itens avaliados aparece “—”: ainda não há evidência suficiente para dizer um percentual.</li>
+      <li>Retenção da revisão (7 dias): das palavras programadas para revisão na última semana, quantas você acertou. Com menos de 3 na fila aparece “—”.</li>
+      <li>Dias com atividade: quantos dias diferentes você estudou (conversa ou sessão de plano). A sequência de dias é a menor sequência consecutive desses dias.</li>
+      <li>Palavras a revisar: quantas palavras estão vencidas na sua fila de revisão agora.</li>
       <li>Correções recebidas: mensagens da tutora com correção registrada.</li>
-      <li>Domínio de vocabulário: palavras revisadas com pelo menos 3 repetições.</li>
-      <li>Unidades concluídas: unidades cuja última tentativa foi marcada como concluída.</li>
+      <li>Domínio de vocabulário: palavras revisadas com pelo menos 3 repetições no canal verificado pelo servidor. A sua nota de “não lembrei” não entra aqui — ela não é medida.</li>
+      <li>Unidades dominadas: unidades cuja prática livre foi entregue em dias diferentes e com todos os passos verificados completos. A coluna por nível mostra o mesmo total separado por faixa.</li>
       <li>Sessões realizadas: quantidade de conversas salvas.</li>
-      <li>Frases revisadas: quantidade de tentativas de atividades registradas.</li>
+      <li>Itens verificados: itens avaliados pelo servidor com chave determinística (acerto ou erro). Não conta a sua tentativa de marcar a sessão como concluída.</li>
       <li>Última atividade: data da mensagem, conversa ou tentativa mais recente.</li>
     </ul>
     <p><a href="/plano">Ver meu plano e estudar vocabulário de hoje</a></p>

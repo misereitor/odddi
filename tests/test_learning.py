@@ -238,7 +238,11 @@ def test_progress_plan_fields_match_seeded_data(client):
 
     progress = client.get("/api/progress").json()
     assert progress["nivel"] is None  # sem user_learning (Todo 4) -> null
-    assert progress["unidades_concluidas"] == 1
+    # Todo 17: `unidades_concluidas` conta SO as unidades DOMINADAS
+    # (derive `app.scoring.unit_mastery`). A linha legada (5/5, sem
+    # `evidence_state`) NAO e uma unidade dominada -> 0.
+    assert progress["unidades_concluidas"] == 0
+    assert progress["unidades_por_nivel"] == {}
     assert progress["streak_dias"] >= 1
     assert progress["total_correcoes"] == 1
     assert progress["vocab_dominio"] == 1
@@ -248,7 +252,10 @@ def test_progress_plan_fields_match_seeded_data(client):
     zerado = client.get("/api/progress").json()
     assert zerado["nivel"] is None
     assert zerado["unidades_concluidas"] == 0
-    assert zerado["streak_dias"] == 0
+    # Todo 17: a sequencia conta DIAS DE ESTUDO (mensagem OU sessao
+    # iniciada) — a Bia abriu uma sessao, logo o dia conta.
+    assert zerado["streak_dias"] == 1
+    assert zerado["dias_estudo"] == 1
     assert zerado["total_correcoes"] == 0
     assert zerado["vocab_dominio"] == 0
 

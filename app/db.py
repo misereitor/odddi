@@ -2245,16 +2245,28 @@ def _progress_nivel(conn, user_id: int):
 
 
 def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
-    """Dias consecutivos com >=1 mensagem, ancorado em hoje ou ontem."""
-    rows = conn.execute(
-        "SELECT criado_em FROM messages WHERE user_id = ?", (user_id,)
-    ).fetchall()
+    """Dias consecutivos de ESTUDO, ancorado em hoje ou ontem.
+
+    Um dia conta como dia de estudo quando houve **mensagem** OU
+    **sessão de plano iniciada** (`learning_sessions` com `plan_date`/
+    `plan_id` — a sessão do dia, todo 7). Antes contava só `messages`,
+    o que zerava a sequência de quem só revisou vocabulário pelo painel
+    SRS. A semântica é "dias com atividade de estudo".
+    """
     days = set()
-    for r in rows:
+    for sql in (
+        "SELECT criado_em FROM messages WHERE user_id = ?",
+        "SELECT criado_em FROM learning_sessions WHERE user_id = ?",
+    ):
         try:
-            days.add(_parse_iso(r["criado_em"]).date())
-        except (TypeError, ValueError):
+            rows = conn.execute(sql, (user_id,)).fetchall()
+        except sqlite3.Error:
             continue
+        for r in rows:
+            try:
+                days.add(_parse_iso(r["criado_em"]).date())
+            except (TypeError, ValueError):
+                continue
     today = now_dt.date()
     if today in days:
         anchor = today
@@ -2268,6 +2280,80 @@ def _progress_streak(conn, user_id: int, now_dt: datetime) -> int:
         streak += 1
         day -= timedelta(days=1)
     return streak
+
+
+def _progress_dias_de_estudo(conn, user_id: int) -> int:
+    """Quantos dias distintos tiveram atividade de ESTUDO.
+
+    Mesmo critério do `_progress_streak` (mensagem OU sessão de plano),
+    mas contando o TOTAL de dias (não a sequência) — é o "dias com
+    atividade" que a tela mostra ao lado da sequência.
+    """
+    dias = set()
+    for sql in (
+        "SELECT criado_em FROM messages WHERE user_id = ?",
+        "SELECT criado_em FROM learning_sessions WHERE user_id = ?",
+    ):
+        try:
+            rows = conn.execute(sql, (user_id,)).fetchall()
+        except sqlite3.Error:
+            continue
+        for r in rows:
+            try:
+                dias.add(_parse_iso(r["criado_em"]).date())
+            except (TypeError, ValueError):
+                continue
+    return len(dias)
+
+
+def _progress_itens_verificados(conn, user_id: int) -> int:
+    """Itens `verificada` AVALIADOS (o novo significado de `frases_revisadas`).
+
+    A chave `frases_revisadas` SOBREVIVE no payload (é o contrato de
+    tela do `pickProgress`), mas o NÚMERO mudou: não é mais
+    `COUNT(attempts)` (que contava qualquer tentativa, inclusive o
+    autodeclarado `desconhecida`), e sim os itens com evidência
+    `verificada` — o reparo (`repair_of`) NÃO conta (a evidência que
+    vale é a do erro original).
+    """
+    try:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS n FROM attempts WHERE user_id = ?"
+            " AND evidence_state = 'verificada' AND repair_of IS NULL",
+            (user_id,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        # Banco pre-v10 (sem `evidence_state`): não há evidência
+        # verificada — NUNCA volta ao `COUNT(attempts)` mentiroso.
+        return 0
+    return int(linha["n"])
+
+
+def _progress_vocab_dominio(conn, user_id: int) -> int:
+    """Palavras com `repetitions >= 3` — SÓ NO CANAL VERIFICADO.
+
+    O auto-relato (`review_source='auto'`) é um atalho de estudo, não
+    uma medida (regra 4): ele NÃO empurra o contador de domínio. As
+    palavras do autoteste (`review_source='revisado'`) e as legadas
+    (`review_source` NULL, revisadas antes da v10) CONTAM.
+
+    A coluna `review_source` é gravada SÓ PELA ROTA (todo 11): as
+    chamadas legadas diretas a `db.review_vocab` deixam a coluna NULL e
+    a palavra continua contando.
+    """
+    try:
+        linha = conn.execute(
+            "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ?"
+            " AND repetitions >= 3 AND (review_source IS NULL OR review_source != 'auto')",
+            (user_id,),
+        ).fetchone()
+    except sqlite3.OperationalError:
+        # Banco pre-v10 (sem `review_source`): todas as palavras contam.
+        linha = conn.execute(
+            "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ? AND repetitions >= 3",
+            (user_id,),
+        ).fetchone()
+    return int(linha["n"])
 
 
 def _progress_ultima_atividade(conn, user_id: int):
@@ -2288,11 +2374,69 @@ def _progress_ultima_atividade(conn, user_id: int):
     return max(candidatos) if candidatos else None
 
 
+def _progress_unidades_dominadas(conn, user_id: int) -> tuple:
+    """Unidades DOMINADAS pelo derive, agrupadas por nível.
+
+    `dominada` é o derive de `app.scoring.unit_mastery` (regra 12): a
+    linha legada (sem `evidence_state`) e o autodeclarado
+    (`desconhecida`) NUNCA contam.
+
+    O `app.scoring` importa o `app.db` — por isso o import aqui é
+    TARDIO (dentro da função): na hora da chamada os dois módulos já
+    estão carregados e o derive fica em UM lugar só.
+    """
+    try:
+        from app import curriculum, scoring
+    except ImportError:  # pragma: no cover - o app esta sempre completo
+        return 0, {}
+
+    colunas = {r["name"] for r in conn.execute("PRAGMA table_info(attempts)")}
+    if "evidence_state" in colunas:
+        linhas = conn.execute(
+            "SELECT * FROM attempts WHERE user_id = ? ORDER BY id ASC", (user_id,)
+        ).fetchall()
+    else:
+        # Banco pre-v10: sem `evidence_state` nenhuma unidade é dominada.
+        return 0, {}
+    tentativas = [dict(r) for r in linhas]
+
+    por_nivel: dict = {}
+    total = 0
+    for unidade in curriculum.all_units():
+        derive = scoring.unit_mastery(unidade["id"], tentativas)
+        if derive.get("status") != "dominada":
+            continue
+        nivel = str(unidade.get("nivel") or "")
+        por_nivel[nivel] = por_nivel.get(nivel, 0) + 1
+        total += 1
+    return total, por_nivel
+
+
 def get_progress(user_id: int, now=None) -> dict:
     """Campos do plano: nivel, unidades_concluidas, streak_dias,
     total_correcoes, vocab_dominio (+ extras total_* p/ UI/testes;
-    R3 aditivo: sessoes_total, frases_revisadas=tentativas registradas,
-    ultima_atividade=ISO mais recente ou None)."""
+    R3 aditivo: sessoes_total, frases_revisadas, ultima_atividade=ISO
+    mais recente ou None).
+
+    SEMANTICA HONESTA (todo 17) — o que cada número significa:
+
+    - `frases_revisadas`: a CHAVE sobrevive (é o contrato de tela do
+      `pickProgress`), mas o NÚMERO passou a ser os ITENS `verificada`
+      AVALIADOS (`_progress_itens_verificados`) — nunca mais
+      `COUNT(attempts)`, que contava o autodeclarado `desconhecida`.
+      O rótulo visível é "Itens verificados".
+    - `unidades_concluidas`: as unidades DOMINADAS pelo derive
+      (`app.scoring.unit_mastery`), agrupadas por nível
+      (`unidades_por_nivel`). O derive é do `app/scoring.py` — quem o
+      roda é a ROTA (`app/learning.py`), que tem o `scoring` importado
+      (aqui não há como: `scoring` importa `db`).
+    - `vocab_dominio`: `repetitions >= 3` SÓ NO CANAL VERIFICADO — o
+      auto-relato (`review_source='auto'`) não empurra o contador
+      (regra 4); o autoteste (`'revisado'`) e as legadas (NULL) contam.
+    - `streak_dias`: dias consecutivos de ESTUDO (mensagem OU sessão de
+      plano iniciada) — a semântica é "dias com atividade".
+    - `dias_estudo`: quantos dias distintos tiveram atividade.
+    """
     now_dt = _now_arg(now)
     now_iso = now_dt.isoformat()
     with get_connection() as conn:
@@ -2304,26 +2448,22 @@ def get_progress(user_id: int, now=None) -> dict:
             "SELECT COUNT(*) AS n FROM learning_sessions WHERE user_id = ?",
             (user_id,),
         )
-        frases_revisadas = _count(
-            "SELECT COUNT(*) AS n FROM attempts WHERE user_id = ?", (user_id,)
+        frases_revisadas = _progress_itens_verificados(conn, user_id)
+        unidades_dominadas, unidades_por_nivel = _progress_unidades_dominadas(
+            conn, user_id
         )
         return {
             "nivel": _progress_nivel(conn, user_id),
-            "unidades_concluidas": _count(
-                "SELECT COUNT(DISTINCT unit_id) AS n FROM attempts"
-                " WHERE user_id = ? AND total > 0 AND acertos >= total",
-                (user_id,),
-            ),
+            # As unidades DOMINADAS pelo derive, agrupadas por nível.
+            "unidades_concluidas": unidades_dominadas,
+            "unidades_por_nivel": unidades_por_nivel,
             "streak_dias": _progress_streak(conn, user_id, now_dt),
             "total_correcoes": _count(
                 "SELECT COUNT(*) AS n FROM messages"
                 " WHERE user_id = ? AND correction_json IS NOT NULL",
                 (user_id,),
             ),
-            "vocab_dominio": _count(
-                "SELECT COUNT(*) AS n FROM vocab WHERE user_id = ? AND repetitions >= 3",
-                (user_id,),
-            ),
+            "vocab_dominio": _progress_vocab_dominio(conn, user_id),
             "total_sessions": _count(
                 "SELECT COUNT(*) AS n FROM learning_sessions WHERE user_id = ?",
                 (user_id,),
@@ -2342,6 +2482,9 @@ def get_progress(user_id: int, now=None) -> dict:
             "sessoes_total": sessoes_total,
             "frases_revisadas": frases_revisadas,
             "ultima_atividade": _progress_ultima_atividade(conn, user_id),
+            # Todo 17: dias com atividade de ESTUDO (mensagem OU sessão
+            # de plano iniciada) — a sequência (`streak_dias`) e o total.
+            "dias_estudo": _progress_dias_de_estudo(conn, user_id),
         }
 
 
