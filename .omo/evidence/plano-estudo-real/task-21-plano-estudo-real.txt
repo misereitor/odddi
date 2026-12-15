@@ -2550,3 +2550,121 @@ O desfecho **continua SKIPPED** e **nao mudou**:
 
 >>> SKIPPED (registro de build `commit → image ID` ausente para o commit
     `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+================================================================================
+28. VERIFICACAO DA RODADA 5 (saidas reais)
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+--- 1) OS TRES MODOS ---
+
+  $ bash scripts/smoke_e2e.sh --preflight-only
+    exit=10
+    [smoke] DESFECHO: SKIPPED (registro de build `commit → image ID` ausente para o commit
+        `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+  $ bash scripts/smoke_e2e.sh --all-variants
+    exit=0
+    CONTAGEM DE CONTRA-VARIANTES (derivada da execucao):
+      total            = 13
+      contrariantes    = 11  (todas tem de ser RECUSADAS)
+      positivas        = 2  (todas tem de ser ACEITAS)
+      recusadas        = 11  (so as contrariantes)
+      aceitas          = 2  (as positivas)
+      positivas_quebradas = 0  (tem de ser 0)
+    [smoke] OK: as 11 contra-variantes foram RECUSADAS e as 2 positivas foram ACEITAS
+
+  $ bash scripts/smoke_e2e.sh --check-consistency
+    exit=0
+    [check] OK: hash unico do desfecho, consistente entre evidencia e nota
+
+--- 2) AS 4 MUTACOES DO D1 (copias em /tmp, nunca no branch) ---
+
+  PROBE a-hash-real-divergente-na-nota exit=1 (esperado 1)
+      [check] FALHA: .omo/notepads/task21.md declara o hash autoritativo
+              2a3d606ef01060ecaa14525bf67e04a4f800d7de, mas o RUNTIME emite
+              d86f56f96d6777a89a804f67f2427cc647f5d21c (commit do codigo do smoke) — divergencia
+      PROBE a-hash-real-divergente-na-nota: OK
+  PROBE a2-hash-real-divergente-no-motivo exit=1 (esperado 1)
+      PROBE a2-hash-real-divergente-no-motivo: OK
+  PROBE b-hash-inventado-na-declaracao exit=1 (esperado 1)
+      PROBE b-hash-inventado-na-declaracao: OK
+  PROBE c-hash-inventado-so-na-tabela exit=1 (esperado 1)
+      [check] FALHA: o REGISTRO DE HASHES SUPERSEDED de
+              <arquivo-de-evidencia> cita
+              deadbeefdeadbeefdeadbeefdeadbeefdeadbeef, que NAO e um commit do repo — hash falso
+      PROBE c-hash-inventado-so-na-tabela: OK
+  PROBE d-estado-correto exit=0 (esperado 0)
+      PROBE d-estado-correto: OK
+
+  PROVAS QUE MORDERAM = 6
+  PROVAS QUE NAO MORDERAM = 0
+
+  (a) e (a2) cobrem o caso que a rodada 4 **nao** pegava: um hash REAL, mas
+  DIVERGENTE do runtime — a rodada 4 dava exit 0; agora falha, com o
+  arquivo e **os dois hashes** na mensagem.
+
+--- 3) DETERMINISMO: 100 EXECUCOES SEGUIDAS ---
+
+  distribuicao dos exit codes em 100 execucoes:
+        100 0
+  DETERMINISMO: OK (100/100 exit 0, um unico codigo)
+
+  (A rodada 4 media **5/25** falhas espurias sob carga, por uma race de
+  SIGPIPE no \`git ls-tree | grep -qx\` sob \`set -o pipefail\`. O gate usa
+  agora \`git cat-file -e <commit>:<path>\` — sem pipe.)
+
+--- 4) A REGRESSAO (o que ja estava fechado, preservado) ---
+
+  D1PROBE: OK — todas as 3 injecoes de hash falso foram DETECTADAS
+  D2MUT_EXIT=1
+  D2MUT: OK — o contador ERROU (exit=1) com a inversao reintroduzida: o gate do D2 tem
+      forca de prova
+  CONTROLES QUE MORDERAM = 17
+  CONTROLES QUE NAO MORDERAM = 0
+  PROVAS DA RODADA 4 (D9 + D10): 9/9 mordem
+  harness local do `http_flow.py` (D6): 14/14 etapas, exit 0
+
+--- 5) OS DEMAIS CONTROLES ---
+
+  audit_prod.sh --read-only   => exit 0 (ZERO operacao de Compose)
+  grep de segredo (briefing)  => 0 ocorrencias
+  gate de disco (bytes exatos)= RECUSA 26.843.545.599 / ACEITA 26.843.545.600
+  containers do smoke = 0 | volumes do smoke = 0 | redes do smoke = 0
+  projeto padrao intocado (app.db com o mesmo sha256/mtime/tamanho; volumes com o
+  mesmo CreatedAt; `docker images --digests` identico)
+  `pytest -q` => 991 passed
+
+================================================================================
+29. VERDICTO DA RODADA 5
+================================================================================
+
+| Defeito | Rodada 4 | Rodada 5 | Prova |
+|---|---|---|---|
+| DEF-21d-1 (MEDIO) — checker nao compara com o runtime | ABERTO | **FECHADO** | mutacao (a)/(a2): hash real-pero-divergente => exit 1 |
+| DEF-21d-2 (MEDIO) — tres hashes divergentes no repo | ABERTO | **FECHADO** | nota e evidencia declaram o hash do runtime; `git diff 93c1391..HEAD` e aditivo |
+| DEF-21d-3 (MEDIO) — checker nao-determinista | ABERTO | **FECHADO** | **100/100** execucoes com o mesmo exit code |
+| DEF-21d-4 (MENOR) — "reproducao literal" nao literal | PARCIAL | **FECHADO** | o bloco original esta reproduzido com o hash `5d734e2`, texto exato |
+| DEF-21d-5 (MENOR) — 5 afirmacoes residuais sem correcao | PARCIAL | **FECHADO** | 7 ocorrencias com o marcador inline |
+| DEF-21d-6 (INFO) — tabela do registro nao validada | ABERTO | **FECHADO** | mutacao (c): hash inventado so na tabela => exit 1 |
+| DEF-21d-7 (MENOR) — TTFT vs baseline sem "aproximacao" | ABERTO | **FECHADO** | secao 26 registra (a)-(d) explicitamente |
+| DEF-21d-8 (INFO) — gate ignora untracked | ABERTO | **REGISTRADO** | limitacao declarada na secao 26 |
+| D9, D10, D11, D12, D8, D2, D3, D6, D6b | FECHADOS | **PRESERVADOS** | 17/17 controles + 9/9 provas + 14/14 etapas |
+
+O desfecho **CONTINUA SKIPPED** e **nao mudou**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado como LLM da app. O projeto padrao intocado.
+
+Continua NAO VERIFICADO (honesto, secao 26 (d)):
+- **voz continua em aparelho Android: nao verificado — requer aparelho real.**
+- O smoke **nao valida voz** (STT/TTS nao exercitados).
+- O roteiro `--run` **nao foi executado** (o gate do registro aborta antes do
+  `up`): a **telemetria**, o **pico de VRAM**, o **502 com o `llm` parado** e
+  o **teardown** **nao foram exercitados**; e **o TTFT nao foi medido**.
+- A comparacao do TTFT com o baseline de `docs/model-decision.md` e uma
+  **APROXIMACAO** (o baseline foi medido fora da app).

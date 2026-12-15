@@ -736,3 +736,53 @@ O desfecho **continua SKIPPED** e **nao mudou**:
 
 >>> SKIPPED (registro de build `commit → image ID` ausente para o commit
     `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+## Provas da rodada 5 (resumo)
+
+| Prova | Resultado |
+|---|---|
+| `--preflight-only` | **exit 10** — `SKIPPED (registro de build …)` |
+| `--all-variants` | **exit 0** — `total=13 / contr=11 / pos=2 / recusadas=11 / aceitas=2 / positivas_quebradas=0` |
+| `--check-consistency` (estado correto) | **exit 0** |
+| (a) hash **real-pero-divergente** na nota | **exit 1** — detectado (a rodada 4 dava 0) |
+| (a2) hash **real-pero-divergente** no motivo | **exit 1** — detectado |
+| (b) hash **inventado** na declaração | **exit 1** — detectado |
+| (c) hash **inventado** só na tabela SUPERSEDED | **exit 1** — detectado (a rodada 4 dava 0) |
+| (d) estado correto | **exit 0** |
+| **determinismo: 100 execuções** | **100/100 exit 0**, um único código |
+| regressão D1 (3 hash falsos) | **3/3 detectados** |
+| regressão D2 (inversão) | contador **errou** (exit 1) |
+| regressão controles (17) | **17/17 mordem** |
+| regressão D9+D10 (9) | **9/9 mordem** |
+| regressão D6 (harness local) | **14/14 etapas, exit 0** |
+| `audit_prod.sh --read-only` | **exit 0** (ZERO operação de Compose) |
+| grep de segredo | **0 ocorrências** |
+| `pytest -q` | **991 passed** |
+
+**6/6** provas novas da rodada 5 mordem; nenhuma regressão.
+
+## A REGRA que a rodada 5 descobriu (importante para quem editar depois)
+
+O `code_sha` do runtime é
+`git log -1 --format=%H -- compose.smoke.yaml scripts/smoke_e2e.sh` — o
+**último** commit que tocou o código. Se a mudança de **código** e a de
+**evidência/nota** forem para o **mesmo commit**, a evidência (que está
+dentro dele) não pode citar o próprio hash — e o checker, que agora
+**compara** com o runtime, acusaria divergência. É um impasse
+auto-referente.
+
+**Logo: a mudança de código e a de evidência/nota vão em commits
+SEPARADOS**, e a evidência é escrita **depois** do commit de código,
+citando o hash dele. Assim o hash declarado é **sempre** o que o runtime
+emite — e o checker passa.
+
+## Continua NÃO verificado
+
+- **Voz contínua em aparelho Android: não verificado — requer aparelho real.**
+- O smoke **não valida voz** (STT/TTS não exercitados).
+- O roteiro `--run` **não foi executado** (o gate do registro aborta antes
+  do `up`): telemetria, pico de VRAM, 502 com o `llm` parado e teardown
+  **não foram exercitados**; e **o TTFT não foi medido**.
+- A comparação do TTFT com o baseline de `docs/model-decision.md` é uma
+  **aproximação** (o baseline foi medido **fora da app**, por
+  `scripts/bench_models.py`, com prompt e setup próprios).
