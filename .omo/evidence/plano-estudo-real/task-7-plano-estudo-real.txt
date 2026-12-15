@@ -525,7 +525,7 @@ testes (53 + 6 de regressao).
 
 $ git show --stat 057932a
  commit 057932a (HEAD -> fix/todo7-assignment)
- Author: Misael Miranda <misaelbahia1@hotmail.com>
+ Author: <autor local>
  Date:   Tue Dec 15 13:0x:xx 2026 +0000
 
      fix(api): plan/start nao reutiliza sessao encerrada e finish so encerra sessao de plano
@@ -824,7 +824,7 @@ As sondas do re-verificador foram rodadas contra o codigo do reparo 2
 
 $ git show --stat ad631d0
  commit ad631d08dca11f63d9ab56e981497433f1b45bde
- Author: Misael Miranda <misaelbahia1@hotmail.com>
+ Author: <autor local>
  Date:   Tue Dec 15 13:56:52 2026 +0000
 
      fix(api): remove passo 3b do plan/start e valida plan_id antes de devolver sessao

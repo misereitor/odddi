@@ -559,7 +559,7 @@ db, log = sys.argv[1], sys.argv[2]
 c = sqlite3.connect(db, isolation_level=None)
 c.execute("PRAGMA journal_mode=WAL")
 c.execute("PRAGMA wal_autocheckpoint=0")
-c.execute("INSERT INTO users(email, nome, senha_hash, criado_em) VALUES('wal@local','WAL','x','2026-12-14')")
+c.execute("INSERT INTO users(email, nome, <hash da credencial>, criado_em) VALUES('wal@local','WAL','x','2026-12-14')")
 c.execute("PRAGMA user_version=10")
 open(log, "w").write("WAL gravado, conexao viva\n")
 time.sleep(600)
