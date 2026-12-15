@@ -82,7 +82,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app import curriculum, db, errors, plan
+from app import curriculum, db, errors, level, plan
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["tutor"])
@@ -1137,14 +1137,47 @@ class PlacementRequest(BaseModel):
 
 
 class LevelPatchRequest(BaseModel):
-    nivel: str
+    # (todo 9 (c0)) `nivel` é OPCIONAL: o PATCH com SÓ `meta_dia_min`
+    # precisa chegar na rota (antes o FastAPI devolvia 422 "missing
+    # body.nivel" antes de qualquer regra). A validação de conjunto
+    # continua valendo quando o campo vem.
+    nivel: str | None = None
     meta_dia_min: int | None = Field(default=None, gt=0)
 
     @field_validator("nivel")
     @classmethod
-    def check_nivel(cls, v: str) -> str:
+    def check_nivel(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
         if v not in LEVELS:
             raise ValueError(f"nivel deve ser um de {LEVELS}")
+        return v
+
+    @field_validator("meta_dia_min", mode="before")
+    @classmethod
+    def check_meta_dia_min(cls, v):
+        # `bool` é subclasse de `int` no Python: `True` viraria 1
+        # minuto sem querer. Um booleano é payload malformado.
+        if isinstance(v, bool):
+            raise ValueError("meta_dia_min deve ser um inteiro positivo")
+        return v
+
+
+class MetaPatchRequest(BaseModel):
+    # (todo 9 (d)) A META do dia é uma coisa SEPARADA da faixa de
+    # trabalho: esta rota grava SÓ a meta (e o horário preferido de
+    # estudo, quando o cliente envia) e NUNCA toca em `nivel`,
+    # `level_source`, `level_reason` ou `level_history_json`.
+    meta_dia_min: int | None = Field(default=None, gt=0)
+    study_time_min: int | None = Field(default=None, gt=0)
+
+    @field_validator("meta_dia_min", "study_time_min", mode="before")
+    @classmethod
+    def check_minutos(cls, v):
+        # `bool` é subclasse de `int` no Python: `True` viraria 1
+        # minuto sem querer. Um booleano é payload malformado.
+        if isinstance(v, bool):
+            raise ValueError("minutos devem ser um inteiro positivo")
         return v
 
 
@@ -1258,13 +1291,232 @@ def placement(payload: PlacementRequest, current_user: dict = Depends(get_curren
 
 @router.patch("/learning/level")
 def patch_level(payload: LevelPatchRequest, current_user: dict = Depends(get_current_user)):
-    row = db.set_user_learning(
-        current_user["id"],
+    """Ajuste da FAIXA DE TRABALHO (e, opcionalmente, da meta do dia).
+
+    (todo 9 (c)/(c0)) Os DOIS efeitos são SEPARADOS:
+    - payload com `nivel` → **override manual**: grava a faixa, marca
+      `level_source='manual'` (o motor adaptativo fica PAUSADO), grava o
+      `level_reason` da pausa e **acrescenta** uma entrada em
+      `level_history_json` com `reason='manual'` (a pausa NÃO apaga o
+      histórico — ela é registrada como uma mudança);
+    - payload com SÓ `meta_dia_min` → grava **apenas** a meta: `nivel`,
+      `level_source`, `level_reason` e `level_history_json` ficam
+      INTACTOS (regressão do bug antigo, que marcava manual para
+      qualquer payload).
+    """
+    user_id = int(current_user["id"])
+    if payload.nivel is None and payload.meta_dia_min is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).",
+        )
+    if payload.nivel is None:
+        # SÓ a meta: a faixa NÃO é tocada (nem `nivel`, nem
+        # `level_source`, nem `level_reason`, nem `level_history_json`).
+        meta = _gravar_meta_dia_min(user_id, payload.meta_dia_min)
+        return {"nivel": _nivel_persistido(user_id), "meta_dia_min": meta}
+
+    # A faixa ANTERIOR é lida ANTES da gravação (o `from` do histórico
+    # é de onde a faixa VEIO, não para onde ela vai).
+    anterior = _nivel_persistido(user_id)
+    db.set_user_learning(
+        user_id,
         payload.nivel,
         payload.meta_dia_min,
         level_source="manual",
     )
+    _registrar_override_manual(
+        user_id,
+        nivel_novo=payload.nivel,
+        nivel_anterior=anterior,
+    )
+    row = db.get_user_learning(user_id)
     return {"nivel": payload.nivel, "meta_dia_min": int(row["meta_dia_min"])}
+
+
+def _nivel_persistido(user_id: int) -> str | None:
+    """A faixa CRUA gravada em `user_learning.nivel` (ou None).
+
+    Diferente de `_user_nivel`: NÃO aplica o default `A1` — o
+    default só é usado quando a linha ainda não existe (aí não há
+    faixa para preservar).
+    """
+    row = db.get_user_learning(user_id)
+    if row is None:
+        return None
+    nivel = row["nivel"]
+    return str(nivel) if nivel else None
+
+
+def _gravar_meta_dia_min(user_id: int, meta_dia_min: int | None) -> int:
+    """Grava SÓ a meta do dia (todo 9 (c0)/(d)).
+
+    UPDATE cirúrgico: `nivel`, `level_source`, `level_reason`,
+    `level_history_json` e `placement_taken_at` NÃO são tocados — a
+    meta do dia é uma coisa SEPARADA da faixa de trabalho. A linha
+    ainda inexistente é criada com a faixa DEFAULT documentada (A1) e
+    `level_source` NULL (nunca fingir placement/manual).
+    """
+    agora = db.utcnow_iso()
+    with db.get_connection() as conn:
+        with conn:
+            if meta_dia_min is None:
+                row = conn.execute(
+                    "SELECT meta_dia_min FROM user_learning WHERE user_id = ?",
+                    (int(user_id),),
+                ).fetchone()
+            else:
+                cursor = conn.execute(
+                    "UPDATE user_learning SET meta_dia_min = ?, atualizado_em = ?"
+                    " WHERE user_id = ?",
+                    (int(meta_dia_min), agora, int(user_id)),
+                )
+                row = conn.execute(
+                    "SELECT meta_dia_min FROM user_learning WHERE user_id = ?",
+                    (int(user_id),),
+                ).fetchone()
+                if row is None or cursor.rowcount == 0:
+                    conn.execute(
+                        "INSERT INTO user_learning (user_id, nivel, meta_dia_min,"
+                        " criado_em, atualizado_em, level_source, placement_taken_at)"
+                        " VALUES (?, ?, ?, ?, ?, NULL, NULL)",
+                        (
+                            int(user_id),
+                            DEFAULT_LEVEL,
+                            int(meta_dia_min),
+                            agora,
+                            agora,
+                        ),
+                    )
+                    row = conn.execute(
+                        "SELECT meta_dia_min FROM user_learning WHERE user_id = ?",
+                        (int(user_id),),
+                    ).fetchone()
+    return int(row["meta_dia_min"]) if row is not None else db.META_DIA_MIN_DEFAULT
+
+
+def _registrar_override_manual(
+    user_id: int, *, nivel_novo: str, nivel_anterior: str | None
+) -> None:
+    """Grava o MOTIVO e o HISTÓRICO do ajuste manual (todo 9 (c)).
+
+    O `level_source='manual'` (gravado por `db.set_user_learning`) já
+    PAUSA o motor adaptativo — mas a pausa não pode APAGAR o histórico:
+    a mudança do aluno é uma entrada do `level_history_json`, com o
+    MESMO formato das entradas do motor (`from`, `to`, `at`, `reason`,
+    `evidence`) e `reason='manual'`.
+
+    `placement_taken_at` NÃO é tocado (o placement continua valendo) e o
+    histórico existente é ACRESCENTADO (append-only), nunca reescrito.
+    """
+    now_iso = db.utcnow_iso()
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT nivel, level_history_json FROM user_learning WHERE user_id = ?",
+            (int(user_id),),
+        ).fetchone()
+        if row is None:
+            return
+        historico = _historico_de_faixa(row["level_history_json"])
+        historico.append(
+            {
+                "from": nivel_anterior,
+                "to": nivel_novo,
+                "at": now_iso,
+                "reason": "manual",
+                "evidence": {"origem": "ajuste manual do aluno"},
+            }
+        )
+        with conn:
+            conn.execute(
+                "UPDATE user_learning SET level_reason = ?,"
+                " level_updated_at = ?, level_history_json = ? WHERE user_id = ?",
+                (
+                    level.MOTIVO_PAUSA_MANUAL,
+                    now_iso,
+                    json.dumps(historico, ensure_ascii=False, sort_keys=True),
+                    int(user_id),
+                ),
+            )
+
+
+def _historico_de_faixa(bruto) -> list:
+    """`level_history_json` parseado (append-only; lista tolerante)."""
+    if not bruto:
+        return []
+    if isinstance(bruto, list):
+        return list(bruto)
+    try:
+        dados = json.loads(bruto)
+    except (TypeError, ValueError):
+        return []
+    return list(dados) if isinstance(dados, list) else []
+
+
+@router.patch("/learning/meta")
+def patch_meta(payload: MetaPatchRequest, current_user: dict = Depends(get_current_user)):
+    """A META DO DIA (e o horário preferido de estudo) — SEM tocar a
+    faixa de trabalho (todo 9 (d)).
+
+    Grava **apenas** `user_learning.meta_dia_min` (e
+    `user_prefs.study_time_min`, quando o cliente envia). `nivel`,
+    `level_source`, `level_reason` e `level_history_json` ficam
+    INTACTOS: editar a meta do dia nunca vira (nem desfaz) um override
+    manual da faixa.
+    """
+    user_id = int(current_user["id"])
+    if payload.meta_dia_min is None and payload.study_time_min is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Informe meta_dia_min (minutos por dia) ou study_time_min.",
+        )
+
+    meta = _gravar_meta_dia_min(user_id, payload.meta_dia_min)
+    if payload.study_time_min is not None:
+        _gravar_study_time_min(user_id, int(payload.study_time_min))
+    return {
+        "nivel": _nivel_persistido(user_id),
+        "meta_dia_min": meta,
+        "study_time_min": _study_time_min(user_id),
+    }
+
+
+def _study_time_min(user_id: int) -> int | None:
+    """`user_prefs.study_time_min` gravado (ou None)."""
+    try:
+        with db.get_connection() as conn:
+            row = conn.execute(
+                "SELECT study_time_min FROM user_prefs WHERE user_id = ?",
+                (int(user_id),),
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    if row is None:
+        return None
+    valor = row["study_time_min"]
+    return int(valor) if valor is not None else None
+
+
+def _gravar_study_time_min(user_id: int, minutos: int) -> None:
+    """Grava `user_prefs.study_time_min` (coluna v10, aditiva).
+
+    A coluna pode não existir em um banco pré-v10: aí o valor é
+    IGNORADO (a rota da meta não pode virar 500 por causa de uma
+    coluna ausente). A linha de `user_prefs` pode não existir ainda
+    (o registro do aluno não a cria): o INSERT cria a linha com os
+    DEFAULTS do schema (mesmo resultado de `db.upsert_user_prefs`).
+    """
+    try:
+        with db.get_connection() as conn:
+            with conn:
+                conn.execute(
+                    "INSERT INTO user_prefs (user_id, study_time_min) VALUES (?, ?)"
+                    " ON CONFLICT (user_id) DO UPDATE SET"
+                    " study_time_min = excluded.study_time_min",
+                    (int(user_id), int(minutos)),
+                )
+    except sqlite3.Error:
+        return
 
 
 @router.get("/learning/path")
