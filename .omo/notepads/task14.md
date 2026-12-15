@@ -295,3 +295,108 @@ do `tests/test_frontend.py` (resolvido por concatenacao).
 - O meu reparo renomeia 3 testes (`test_todo14_encerrar_*` ->
   `test_todo14_steps_encerrar_*`) e adiciona 7; nao toca em nenhum dos 2
   testes que o root esta' corrigindo.
+
+================================================================================
+REPARO (3a rodada) — o verificador REJEITOU a entrega `ff6b930` (7,5/10)
+================================================================================
+Commits do reparo (msg unica `fix(ui): feedback do srs permanece visivel depois da submissao`):
+  b7e05a7 — `app/static/app.js` (a correcao do D5) + `tests/test_frontend.py`
+            (harness SRS com a fila real) + `qa_task14.py` (checks do #srs-feedback)
+  0b32bd5 — `tests/test_frontend.py` (harness proprio de feedback + 3 testes)
+  fdf3e6a — `app/static/app.js` (o estado do modulo `srsFeedback`)
+  (+ commit final com a evidencia e esta nota)
+
+O verificador CONFIRMOU como SANADOS os 4 defeitos anteriores (D1: `kind` do
+servidor + `app/learning.py` intocado; D2: conflito do todo 13; D3: 7/7
+controles negativos mordem no gate; D4: o cartao fala da unidade escolhida).
+O unico defeito novo era o **D5** (GRAVE) + o **D6** (INFO).
+
+## Decisoes de reparo
+
+### D5 (GRAVE) — o feedback do SRS era apagado depois de cada submissao
+**Causa raiz**: `renderSrsAtual()` fazia `feedback.textContent = ""`
+INCONDICIONAL, e `enviarAutoteste`/`avaliarSrs` escreviam o feedback ANTES
+de chamar `renderSrsAtual()`. Com 1 item na fila o `renderSrsAtual()` saia
+cedo no `if (!item) { ...; return; }` e o clear NUNCA executava — o
+feedback sobrevivia POR ACASO (a mascara do D6). Com 2+ itens (a fila real
+tem 12) o clear apagava o texto.
+
+**Decisao (correcao na CAUSA RAIZ, nao no sintoma)**: o feedback da ultima
+submissao passa a viver no **estado do modulo** (`var srsFeedback = "";`):
+  * `enviarAutoteste()` grava `srsFeedback` (acerto OU erro) e escreve no DOM;
+  * `avaliarSrs()` grava `srsFeedback` ("Nota registrada (auto-relato: nao
+    vira evidencia verificada).") e escreve no DOM;
+  * `renderSrsAtual()` faz `feedback.textContent = srsFeedback || ""` — a
+    re-renderizacao do card PRESERVA o feedback;
+  * `carregarSrs()` zera `srsFeedback` — uma NOVA carga da fila comeca um
+    painel novo (o feedback da sessao anterior nao pode sobrar).
+
+Nao usei `setTimeout` (frágil) nem repintar o feedback depois do render
+(sintoma). Nao ha rotulo "hardcoded" novo: os textos do feedback sao os de
+antes, so deixaram de ser apagados.
+
+### D6 (INFO) — o harness SRS usava fila de 1 item
+O harness SRS (`_T14_HARNESS_JS`) passou a usar a **fila real** (12
+palavras: `filaReal()` / `dueReal()`) e agora verifica o `#srs-feedback`
+**DEPOIS** da submissao:
+  * o texto do acerto ("Acertou!...") e o texto do erro ("Nao e essa a
+    traducao...");
+  * o aviso do auto-relato ("...nao vira evidencia verificada");
+  * que o item avancou ("Palavra 2 de 12");
+  * que o feedback SOBREVIVE a uma re-renderizacao (trocar de modo).
+Alem disso, um harness NOVO (`_T14_HARNESS_FEEDBACK_JS`) com a fila
+parametrizada (N itens) e 3 testes: fila real (12), 2 itens e 1 item.
+
+## Medicao do `#srs-feedback` (node/vm + Chromium real)
+
+ANTES (ff6b930): fila 1 -> VISIVEL; fila 2/3/12 -> `""` (APAGADO, o bug).
+DEPOIS (fdf3e6a), os 4 cenarios:
+  autoteste CERTO  -> "Acertou! A evidência verificada foi gravada."        VISIVEL
+  autoteste ERRADO -> "Nao e essa a traducao. A evidencia verificada foi
+                      gravada como errada — ela conta no denominador."      VISIVEL
+  auto-relato      -> "Nota registrada (auto-relato: nao vira evidencia
+                      verificada)."                                         VISIVEL
+  fila de 1 item   -> os tres textos, VISIVEL (o caso que nunca manifesto
+                      o bug continua igual)
+Chromium real (QA Playwright, backend real, fila real de 13): 45/45 ok.
+O MESMO QA contra o app.js de ff6b930: 41/45 (4 FALHAS = o D5 reproduzido).
+
+## Controles negativos (9/9 mordem, dentro do gate `-k`)
+  D5-a  `feedback.textContent = ""` incondicional (o bug)          -> 3 failed
+  D5-b  o JS apaga o feedback DEPOIS da re-renderizacao           -> 4 failed
+  D5-c  o auto-relato apaga o feedback DEPOIS da re-renderizacao   -> 4 failed
+  D5-d  o autoteste manda `session_id` no payload                  -> 1 failed
+  D5-e  o autoteste troca a rota por `/learning/attempts/v2`       -> 4 failed
+  D5-f  o auto-relato troca a rota por `/learning/attempts/v2`      -> 1 failed
+  D5-g  o auto-relato manda `response` junto com o `grade`         -> 1 failed
+  D1-a  a rota `/units/{id}/close` volta                           -> 1 failed
+  D1-b  o `kind` vira constante no JS                              -> 2 failed
+Todas as mutacoes ficaram em `/tmp/opencode/t14c/mutwork` (copia
+temporaria) e foram removidas; o branch NUNCA teve codigo mutado.
+
+## O que ficou de fora
+- **D2**: ja' resolvido pelo root na integracao (`46cac87`); nenhum teste do
+  root foi editado aqui.
+- **`session_id` no item SRS**: neste codebase o payload do item SRS **NAO**
+  tem `session_id` (o painel do `/plano` e' o canal EXTRA —
+  `app/learning.py:601`: "Revisao EXTRA (o request NAO traz `session_id`)").
+  O controle foi feito na direcao INVERSA e equivalente: **adicionar** um
+  `session_id` faz o teste FALHAR (mutacao D5-d). O `session_id` do
+  `POST /api/learning/plan/finish` (o "Encerrar sessao") foi preservado e
+  continua coberto pelo gate.
+- **`attempts/v2`**: nao existe no `app/` deste branch (base `4fa6481`); e' a
+  rota do item do PLANO (todo 8, no wave3) — um canal diferente do painel
+  SRS extra. As mutacoes D5-e/D5-f trocam a rota do SRS por ela e o teste
+  MORDE.
+- Nenhum `app/*.py` foi tocado (`git diff 4fa6481 fdf3e6a -- app/learning.py`
+  e' VAZIO).
+
+## Comandos (depois do reparo)
+- `node --check app/static/app.js` -> exit 0
+- `python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"`
+  -> **39 passed**, 42 deselected (antes: 36 passed) — coleta 39 (>= 36)
+- `python3 -m pytest -q` -> **858 passed** (antes: 855) — exit 0
+- `python3 .omo/evidence/plano-estudo-real/qa_task14.py` -> **45/45 ok**
+  (antes: 40/40, sem checar o #srs-feedback)
+- AST-diff `4fa6481 -> fdf3e6a`: 0 funcoes removidas, 0 asserts removidos
+  (139 -> 278 asserts, 40 -> 93 funcoes)

@@ -607,3 +607,295 @@ na branch de integracao** — o root tem de fazer o merge.
        "removidas" sao as MESMAS funcoes renomeadas (para casar com o gate
        `-k "trilha or steps or nivel"` do briefing) — o corpo delas so ganhou
        o docstring do motivo.
+
+================================================================================
+REPARO (3a rodada) — o verificador REJEITOU a entrega `ff6b930` (7,5/10)
+================================================================================
+Verificador : subagente independente (ses_d85284cb8ffehGFfnCLONuGFsU)
+Nota        : 7,5/10 — REJECTED
+Relatorio   : /tmp/verify-todo14b-relatorio.md
+Branch      : feature/w3-todo14
+Base        : 4fa6481
+Entrega     : ff6b930 (7 commits aditivos sobre 37aba4c)
+Reparo      : b7e05a7, 0b32bd5, fdf3e6a (+ commit final de evidencia/nota)
+              (msg unica: `fix(ui): feedback do srs permanece visivel depois da submissao`)
+
+O verificador CONFIRMOU os 4 defeitos anteriores como SANADOS:
+  D1 (kind do servidor + app/learning.py intocado + payload real)  -> SANADO
+  D2 (conflito com o todo 13, resolvido na integracao `46cac87`)   -> SANADO
+  D3 (7/7 controles negativos mordem dentro do gate `-k`)           -> SANADO
+  D4 (o cartao fala da unidade selecionada)                        -> SANADO
+
+--------------------------------------------------------------------------------
+O QUE O VERIFICADOR ACHOU
+--------------------------------------------------------------------------------
+D5 (GRAVE) — O FEEDBACK DO SRS ERA APAGADO APOS CADA SUBMISSAO.
+    `app/static/app.js:3916` (branch ff6b930) — `renderSrsAtual()` fazia
+    `feedback.textContent = ""` DEPOIS de `enviarAutoteste`/`avaliarSrs` terem
+    escrito o feedback. Com a fila REAL (12 palavras) o aluno nunca via
+    "Acertou!" nem o aviso do auto-relato.
+    A CAUSA RAIZ: com 1 item na fila, `renderSrsAtual()` sai cedo no
+    `if (!item) { ...; return; }` e o `textContent = ""` NUNCA executava — o
+    feedback sobrevivia POR ACASO (a mascara). Com 2+ itens o clear apagava.
+    Viola o aceite (9) ("acerto mostra feedback") e o (10) (o aluno perde a
+    unica distincao visivel entre os dois canais SRS).
+
+D6 (INFO) — O harness/teste SRS do autor usava fila de 1 item
+    (`novoContexto([OPORTUNIDADE], [CURADA])`), por isso nao protegia os
+    aceites (9)/(10).
+
+--------------------------------------------------------------------------------
+O QUE MUDOU (escopo: `app/static/app.js` + `tests/test_frontend.py` + QA)
+--------------------------------------------------------------------------------
+`app/static/app.js` (CORRECAO NA CAUSA RAIZ, nao no sintoma):
+  * NOVO estado do modulo: `var srsFeedback = "";` — o feedback da ULTIMA
+    submissao vive no estado (e nao num `setTimeout` fragil).
+  * `renderSrsAtual()`: `if (feedback) feedback.textContent = srsFeedback || "";`
+    (era `= ""` incondicional). A re-renderizacao do card agora PRESERVA o
+    texto que a submissao acabou de escrever.
+  * `enviarAutoteste()`: grava `srsFeedback` (acerto OU erro) e escreve no DOM.
+  * `avaliarSrs()`: grava `srsFeedback` ("Nota registrada (auto-relato: nao
+    vira evidencia verificada).") e escreve no DOM.
+  * `carregarSrs()`: `srsFeedback = ""` — uma NOVA carga da fila comeca um
+    painel novo (o feedback da sessao anterior nao pode sobrar).
+
+`tests/test_frontend.py` (D5 + D6):
+  * O harness SRS (`_T14_HARNESS_JS`) passou a usar a FILA REAL (12 palavras:
+    `filaReal()` / `dueReal()`), e agora verifica o `#srs-feedback` DEPOIS da
+    submissao: o texto do acerto, o texto do erro (novo assert), o aviso do
+    auto-relato, que o item avancou ("Palavra 2 de 12") e que o feedback
+    SOBREVIVE a uma re-renderizacao (trocar de modo).
+  * NOVO harness proprio `_T14_HARNESS_FEEDBACK_JS` (node/vm) com a fila
+    parametrizada (N itens) e 3 testes:
+      - `test_todo14_steps_srs_feedback_permanece_visivel_na_fila_real` (12)
+      - `test_todo14_steps_srs_feedback_permanece_visivel_com_2_itens` (2)
+      - `test_todo14_steps_srs_feedback_permanece_visivel_com_1_item` (1)
+
+`.omo/evidence/plano-estudo-real/qa_task14.py`:
+  * Passou a checar o `#srs-feedback` no Chromium REAL (com a fila real):
+      - "QA (9) o feedback do acerto esta VISIVEL depois da submissao"
+      - "QA (9) o feedback do acerto diz 'Acertou'"
+      - "QA (9) o item avancou para a proxima palavra"
+      - "QA (10) o feedback do auto-relato esta VISIVEL"
+      - "QA (10) o auto-relato avisa que nao vira evidencia verificada"
+
+NADA de `app/*.py`, `app/static/plano.html`, `app/static/progresso.html`,
+`app/static/conversa.html`, `app/static/index.html`, `app/static/style.css`,
+`app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`, `Dockerfile`,
+`requirements.txt`, `.env` foi tocado.
+
+--------------------------------------------------------------------------------
+COMANDOS E SAIDAS (ANTES -> DEPOIS)
+--------------------------------------------------------------------------------
+$ node --check app/static/app.js
+EXIT=0                                     (antes: EXIT=0)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+ANTES (ff6b930): 36 passed, 42 deselected in 8.43s
+DEPOIS (fdf3e6a): 39 passed, 42 deselected in 10.73s
+COLETADOS PELO `-k`: 36 -> 39 (>= 36, como exigido; +3 testes novos)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel" --collect-only
+39/81 tests collected (42 deselected) in 0.21s
+
+$ python3 -m pytest -q
+ANTES (ff6b930): 855 passed in 249.91s
+DEPOIS (fdf3e6a): 858 passed in 196.51s   EXIT=0
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task14.py
+ANTES (ff6b930): === QA todo 14: 40/40 ok ===   (sem checar o #srs-feedback)
+DEPOIS (fdf3e6a): === QA todo 14: 45/45 ok ===   (checando o #srs-feedback)
+
+--------------------------------------------------------------------------------
+D5 — A MEDICAO DO `#srs-feedback` (node/vm, fila real, DOM proprio)
+--------------------------------------------------------------------------------
+ANTES (app.js de ff6b930) — a mascara do D5:
+  AUTOTESTE fila= 1 -> #srs-feedback="Acertou! A evidência verificada foi gravada." VISIVEL
+  AUTO-RELATO fila= 1 -> #srs-feedback="Nota registrada (auto-relato: não vira evidência verificada)." VISIVEL
+  AUTOTESTE fila= 2 -> #srs-feedback="" APAGADO (BUG)
+  AUTO-RELATO fila= 2 -> #srs-feedback="" APAGADO (BUG)
+  AUTOTESTE fila= 3 -> #srs-feedback="" APAGADO (BUG)
+  AUTO-RELATO fila= 3 -> #srs-feedback="" APAGADO (BUG)
+  AUTOTESTE fila=12 -> #srs-feedback="" APAGADO (BUG)
+  AUTO-RELATO fila=12 -> #srs-feedback="" APAGADO (BUG)
+
+DEPOIS (app.js de fdf3e6a) — os 4 cenarios exigidos:
+  AUTOTESTE ACERTO fila= 1 -> feedback="Acertou! A evidência verificada foi gravada." | contador="Palavra 1 de 1"  VISIVEL
+  AUTOTESTE ERRO   fila= 1 -> feedback="Não é essa a tradução. A evidência verificada foi gravada como errada — ela conta no denominador." | contador="Palavra 1 de 1"  VISIVEL
+  AUTO-RELATO       fila= 1 -> feedback="Nota registrada (auto-relato: não vira evidência verificada)."  VISIVEL
+  AUTOTESTE ACERTO fila= 2 -> feedback="Acertou! A evidência verificada foi gravada." | contador="Palavra 2 de 2"  VISIVEL
+  AUTOTESTE ERRO   fila= 2 -> feedback="Não é essa a tradução. A evidência verificada foi gravada como errada — ela conta no denominador." | contador="Palavra 2 de 2"  VISIVEL
+  AUTO-RELATO       fila= 2 -> feedback="Nota registrada (auto-relato: não vira evidência verificada)."  VISIVEL
+  AUTOTESTE ACERTO fila=12 -> feedback="Acertou! A evidência verificada foi gravada." | contador="Palavra 2 de 12"  VISIVEL
+  AUTOTESTE ERRO   fila=12 -> feedback="Não é essa a tradução. A evidência verificada foi gravada como errada — ela conta no denominador." | contador="Palavra 2 de 12"  VISIVEL
+  AUTO-RELATO       fila=12 -> feedback="Nota registrada (auto-relato: não vira evidência verificada)."  VISIVEL
+
+PROVA NO CHROMIUM REAL (QA Playwright, backend real, fila real de 13):
+  PASS :: QA (9) o feedback do acerto esta VISIVEL depois da submissao :: feedback='Acertou! A evidência verificada foi gravada.'
+  PASS :: QA (9) o feedback do acerto diz 'Acertou' :: Acertou! A evidência verificada foi gravada.
+  PASS :: QA (9) o item avancou para a proxima palavra :: Palavra 2 de 13
+  PASS :: QA (10) o feedback do auto-relato esta VISIVEL :: feedback='Nota registrada (auto-relato: não vira evidência verificada).'
+  PASS :: QA (10) o auto-relato avisa que nao vira evidencia verificada :: Nota registrada (auto-relato: não vira evidência verificada).
+  === QA todo 14: 45/45 ok ===
+
+E o MESMO QA contra o app.js ANTIGO (ff6b930) — o D5 e' REPRODUZIDO:
+  FALHA :: QA (9) o feedback do acerto esta VISIVEL depois da submissao :: feedback=''
+  FALHA :: QA (9) o feedback do acerto diz 'Acertou'
+  FALHA :: QA (10) o feedback do auto-relato esta VISIVEL :: feedback=''
+  FALHA :: QA (10) o auto-relato avisa que nao vira evidencia verificada
+  === QA todo 14: 41/45 ok ===
+
+--------------------------------------------------------------------------------
+D5/D6 — O TESTE QUE MORDE (app.js revertido para ff6b930, copia temporaria)
+--------------------------------------------------------------------------------
+$ (copia temporaria) git checkout ff6b930 -- app/static/app.js
+$ python3 -m pytest -q tests/test_frontend.py -k "srs"
+  FAILED tests/test_frontend.py::test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response
+  FAILED tests/test_frontend.py::test_todo14_steps_srs_feedback_permanece_visivel_na_fila_real
+  FAILED tests/test_frontend.py::test_todo14_steps_srs_feedback_permanece_visivel_com_2_itens
+  3 failed, 6 passed, 72 deselected in 3.03s
+
+  (o harness isolado com o app.js de ff6b930)
+  PRE-FIX (ff6b930) exit: 1
+  AssertionError [ERR_ASSERTION]: o feedback do acerto tem que ficar visivel depois da submissao
+
+  Nota: `..._com_1_item` PASSA com o app.js antigo — e' exatamente a
+  mascara do D6 (com 1 item o bug nunca se manifestava). O teste novo de
+  1 item existe para garantir que a correcao NAO QUEBROU esse caso.
+
+--------------------------------------------------------------------------------
+CONTROLES NEGATIVOS (mutacoes em COPIAS TEMPORARIAS `/tmp/opencode/t14c/mutwork`,
+                  NUNCA no branch) — todos dentro do gate `-k "trilha or steps or nivel"`
+--------------------------------------------------------------------------------
+D5-a  restaurar o `feedback.textContent = ""` INCONDITIONAL (o bug do D5)
+      node --check: exit 0
+      gate -k: exit 1 :: 3 failed, 36 passed, 42 deselected
+        FAILED test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response
+        FAILED test_todo14_steps_srs_feedback_permanece_visivel_na_fila_real
+        FAILED test_todo14_steps_srs_feedback_permanece_visivel_com_2_itens
+      => MORDE
+
+D5-b  o JS apaga o feedback DEPOIS da re-renderizacao (sintoma no cliente)
+      node --check: exit 0
+      gate -k: exit 1 :: 4 failed, 35 passed, 42 deselected
+        FAILED ..._srs_autoteste_nao_revela_a_traducao_e_manda_response
+        FAILED ..._srs_feedback_permanece_visivel_na_fila_real
+        FAILED ..._srs_feedback_permanece_visivel_com_2_itens
+        FAILED ..._srs_feedback_permanece_visivel_com_1_item
+      => MORDE
+
+D5-c  o auto-relato apaga o feedback DEPOIS da re-renderizacao
+      node --check: exit 0
+      gate -k: exit 1 :: 4 failed, 35 passed, 42 deselected
+        (os 4 testes de feedback SRS)
+      => MORDE
+
+D5-d  o autoteste manda `session_id` no payload (canal do PLANO, nao o EXTRA)
+      node --check: exit 0
+      gate -k: exit 1 :: 1 failed, 38 passed, 42 deselected
+        FAILED ..._srs_autoteste_nao_revela_a_traducao_e_manda_response
+      => MORDE (o painel extra e' o canal SEM sessao: mandar `session_id`
+         trocaria o canal do SRS)
+
+D5-e  o autoteste troca a rota do SRS por `/learning/attempts/v2`
+      node --check: exit 0
+      gate -k: exit 1 :: 4 failed, 35 passed, 42 deselected
+        (os 4 testes de feedback SRS)
+      => MORDE (a rota do SRS e' `POST /api/vocab/{id}/review`)
+
+D5-f  o auto-relato troca a rota do SRS por `/learning/attempts/v2`
+      node --check: exit 0
+      gate -k: exit 1 :: 1 failed, 38 passed, 42 deselected
+        FAILED ..._srs_autoteste_nao_revela_a_traducao_e_manda_response
+      => MORDE
+
+D5-g  o auto-relato manda `response` junto com o `grade` (mistura os canais)
+      node --check: exit 0
+      gate -k: exit 1 :: 1 failed, 38 passed, 42 deselected
+        FAILED ..._srs_autoteste_nao_revela_a_traducao_e_manda_response
+      => MORDE (o auto-relato leva SO `{grade}`)
+
+D1-a  a rota inventada `/units/{id}/close` volta (em carregarEscadaDaUnidade)
+      node --check: exit 0
+      gate -k: exit 1 :: 1 failed, 38 passed, 42 deselected
+        FAILED ..._steps_escada_nao_chama_rota_de_close
+      => MORDE (o D1 continua sanado)
+
+D1-b  o `kind` do passo vira uma CONSTANTE no JS (nao vem do servidor)
+      node --check: exit 0
+      gate -k: exit 1 :: 2 failed, 37 passed, 42 deselected
+        FAILED ..._steps_escada_tem_o_kind_real_do_servidor_no_dom
+        FAILED ..._steps_escada_fallback_sem_detalhe_usa_o_steps
+      => MORDE (o D1 continua sanado: o `kind` vem do `/steps`)
+
+=> 9/9 controles negativos mordem DENTRO do gate `-k "trilha or steps or nivel"`.
+
+--------------------------------------------------------------------------------
+AST-DIFF (4fa6481 -> fdf3e6a) — `tests/test_frontend.py`
+--------------------------------------------------------------------------------
+== FUNCS ONLY IN BASE (removidas) ==
+(nenhuma)
+
+== COMMON FUNCS: assert count delta ==
+(nenhuma — todo funcao comum tem EXATAMENTE o mesmo numero de asserts)
+
+== COMMON FUNCS: assert content removed ==
+(nenhuma)
+
+TOTAL assert statements removed across whole file: 0
+total assert stmts base: 139   head: 278
+num test funcs base: 40        head: 93
+=> Nenhuma funcao removida, nenhuma contagem diminuida, 0 asserts perdidos.
+
+AST-DIFF do REPARO (`ff6b930 -> fdf3e6a`): 0 funcoes removidas, 0 asserts
+removidos; 3 funcoes novas (os 3 testes de feedback do SRS) + os asserts
+novos DENTRO de `test_todo14_steps_srs_autoteste_nao_revela_a_traducao_e_manda_response`
+(fila real + feedback depois da submissao).
+
+--------------------------------------------------------------------------------
+`git diff --stat ff6b930 fdf3e6a` (o reparo)
+--------------------------------------------------------------------------------
+ .omo/evidence/plano-estudo-real/qa_task14.py |  23 ++
+ app/static/app.js                            |  32 ++-
+ tests/test_frontend.py                       | 304 ++++++++++++++++++++++++++-
+ 3 files changed, 348 insertions(+), 11 deletions(-)
+
+`git diff --name-status 4fa6481 fdf3e6a` (escopo completo da branch):
+ A  .omo/evidence/plano-estudo-real/qa_task14.py
+ A  .omo/evidence/plano-estudo-real/task-14-plano-estudo-real.txt
+ A  .omo/notepads/task14.md
+ M  app/static/app.js
+ M  app/static/plano.html
+ M  tests/test_frontend.py
+
+--------------------------------------------------------------------------------
+O QUE FICOU DE FORA
+--------------------------------------------------------------------------------
+* **D2** (o assert obsoleto do todo 13) — ja' foi resolvido pelo root na
+  integracao (`46cac87`); nenhum teste do root foi editado aqui.
+* **`session_id` no payload do item SRS**: o briefing pedia o controle
+  negativo "(b) remover o `session_id` do payload do item SRS". Neste
+  codebase o payload do item SRS **NAO tem** `session_id` (o painel do
+  `/plano` e' o canal EXTRA: `app/learning.py:601` — "Revisao EXTRA (o
+  request NAO traz `session_id`)"). O controle foi feito na direcao
+  INVERSA e equivalente: **adicionar** um `session_id` ao payload faz o
+  teste FALHAR (mutacao D5-d) — o que protege o contrato do canal extra.
+  O `session_id` do `POST /api/learning/plan/finish` (o "Encerrar sessao")
+  foi preservado e continua coberto pelo gate.
+* **`attempts/v2`**: nao existe no `app/` deste branch (base `4fa6481`); a
+  rota existe no wave3 (todo 8) para a submissao do item do PLANO, que e'
+  um canal diferente do painel SRS extra. As mutacoes D5-e/D5-f trocam a
+  rota do SRS por `/api/learning/attempts/v2` e o teste MORDE.
+* **Nenhum `app/*.py` foi tocado** — `git diff 4fa6481 fdf3e6a -- app/learning.py`
+  e' VAZIO.
+
+--------------------------------------------------------------------------------
+LIMPEZA / SEGURANCA
+--------------------------------------------------------------------------------
+* Nenhum container/porta de producao tocado (3000/443/80/8000).
+* O QA rodou com `DB_PATH` temporario (`/tmp/qa-task14-*/qa.db`), porta
+  efemera do uvicorn e o mock LLM de `tests/mock_llm_server.py` — o Ollama
+  de producao NUNCA foi chamado.
+* As mutacoes do controle negativo ficaram em `/tmp/opencode/t14c/mutwork`
+  (copia temporaria) e foram removidas; o branch NUNCA teve codigo mutado.
+* Plano, checkbox e `.omo/ulw-execute/` NAO foram tocados.
