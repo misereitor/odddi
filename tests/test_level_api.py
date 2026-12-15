@@ -145,7 +145,7 @@ def _perfil_com_faixa(user_id, nivel="A1", level_source="placement"):
 # ===========================================================================
 
 
-def test_patch_level_com_so_meta_nao_e_422(client, ana):
+def test_patch_level_meta_only_nao_e_422(client, ana):
     """(c0) o PATCH com SÓ `meta_dia_min` NÃO cai em 422 do FastAPI:
     `nivel` é opcional no modelo (a validação de conjunto continua
     valendo quando o campo vem)."""
@@ -155,7 +155,7 @@ def test_patch_level_com_so_meta_nao_e_422(client, ana):
     assert resp.json()["meta_dia_min"] == 30
 
 
-def test_patch_level_com_so_meta_grava_a_meta(client, ana):
+def test_patch_level_meta_only_grava_a_meta(client, ana):
     """(c0) `meta_dia_min == 30` gravado no banco."""
     resp = client.patch("/api/learning/level", json={"meta_dia_min": 30})
     assert resp.status_code == 200, resp.text
@@ -165,7 +165,7 @@ def test_patch_level_com_so_meta_grava_a_meta(client, ana):
     assert resp.json()["meta_dia_min"] == 30
 
 
-def test_patch_level_com_so_meta_preserva_a_origem_da_faixa(client, ana):
+def test_patch_level_meta_only_preserva_a_origem_da_faixa(client, ana):
     """(c0) REGRESSÃO do bug antigo (que marcava `manual` para QUALQUER
     payload): o `level_source` fica INALTERADO."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -177,7 +177,7 @@ def test_patch_level_com_so_meta_preserva_a_origem_da_faixa(client, ana):
     assert linha["level_source"] == "placement"
 
 
-def test_patch_level_com_so_meta_nao_toca_a_faixa_nem_o_historico(client, ana):
+def test_patch_level_meta_only_nao_toca_a_faixa_nem_o_historico(client, ana):
     """(c0) `nivel`, `level_reason` e `level_history_json` ficam
     INTACTOS: a meta do dia é uma coisa SEPARADA da faixa."""
     _perfil_com_faixa(ana["id"], nivel="B1", level_source="adaptive")
@@ -218,7 +218,7 @@ def test_patch_level_com_so_meta_nao_toca_a_faixa_nem_o_historico(client, ana):
     assert len(_historico(ana["id"])) == 1
 
 
-def test_patch_level_com_so_meta_preserva_o_placement(client, ana):
+def test_patch_level_meta_only_preserva_o_placement(client, ana):
     """(c0) o `placement_taken_at` NÃO é sobrescrito pela edição da
     meta (o placement continua significando "completou o teste")."""
     _perfil_com_faixa(ana["id"], nivel="A2", level_source="placement")
@@ -252,7 +252,7 @@ def test_patch_level_aceita_nivel_e_meta_no_mesmo_payload(client, ana):
 # ===========================================================================
 
 
-def test_patch_meta_existe_e_responde_200(client, ana):
+def test_patch_meta_route_existe_e_responde_200(client, ana):
     """(d) a rota `PATCH /api/learning/meta` EXISTE (antes: 404)."""
     resp = client.patch("/api/learning/meta", json={"meta_dia_min": 20})
 
@@ -260,7 +260,7 @@ def test_patch_meta_existe_e_responde_200(client, ana):
     assert resp.json()["meta_dia_min"] == 20
 
 
-def test_patch_meta_grava_a_meta_no_banco(client, ana):
+def test_patch_meta_route_grava_a_meta_no_banco(client, ana):
     """(d) `meta_dia_min == 20` gravado (SELECT próprio)."""
     resp = client.patch("/api/learning/meta", json={"meta_dia_min": 20})
     assert resp.status_code == 200, resp.text
@@ -269,7 +269,7 @@ def test_patch_meta_grava_a_meta_no_banco(client, ana):
     assert int(linha["meta_dia_min"]) == 20
 
 
-def test_patch_meta_preserva_o_level_source(client, ana):
+def test_patch_meta_route_preserva_o_level_source(client, ana):
     """(d) o `level_source` fica INALTERADO (aceite (4) do briefing)."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
 
@@ -280,7 +280,7 @@ def test_patch_meta_preserva_o_level_source(client, ana):
     assert linha["level_source"] == "placement"
 
 
-def test_patch_meta_preserva_a_faixa_e_o_historico(client, ana):
+def test_patch_meta_route_preserva_a_faixa_e_o_historico(client, ana):
     """(d) `nivel`, `level_reason` e `level_history_json` ficam
     INTACTOS: editar a meta nunca vira (nem desfaz) um override
     manual."""
@@ -322,7 +322,7 @@ def test_patch_meta_preserva_a_faixa_e_o_historico(client, ana):
     assert len(_historico(ana["id"])) == 1
 
 
-def test_patch_meta_nao_marca_manual_em_faixa_inexistente(client, ana):
+def test_patch_meta_route_nao_marca_manual_em_faixa_inexistente(client, ana):
     """(d) sem linha de faixa: a meta cria a linha com a faixa DEFAULT
     documentada (A1) e `level_source` NULL — NUNCA fingir
     placement/manual."""
@@ -335,7 +335,7 @@ def test_patch_meta_nao_marca_manual_em_faixa_inexistente(client, ana):
     assert linha["placement_taken_at"] is None
 
 
-def test_patch_meta_grava_o_horario_de_estudo(client, ana):
+def test_patch_meta_route_grava_o_horario_de_estudo(client, ana):
     """(d) o `study_time_min` (`user_prefs`, coluna v10) é gravado
     quando o cliente envia."""
     resp = client.patch(
@@ -349,7 +349,7 @@ def test_patch_meta_grava_o_horario_de_estudo(client, ana):
         assert int(prefs["study_time_min"]) == 45
 
 
-def test_patch_meta_aceita_somente_o_horario_de_estudo(client, ana):
+def test_patch_meta_route_aceita_somente_o_horario_de_estudo(client, ana):
     """(d) `study_time_min` sozinho também é aceito (a meta do dia é
     opcional)."""
     resp = client.patch("/api/learning/meta", json={"study_time_min": 30})
@@ -365,7 +365,7 @@ def test_patch_meta_aceita_somente_o_horario_de_estudo(client, ana):
 # ===========================================================================
 
 
-def test_patch_level_com_nivel_marca_manual(client, ana):
+def test_patch_level_manual_override_marca_manual(client, ana):
     """(c) o PATCH com `nivel` marca `level_source='manual'` (o motor
     adaptativo fica PAUSADO)."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -378,7 +378,7 @@ def test_patch_level_com_nivel_marca_manual(client, ana):
     assert linha["level_source"] == "manual"
 
 
-def test_patch_level_com_nivel_grava_o_level_reason(client, ana):
+def test_patch_level_manual_override_grava_o_level_reason(client, ana):
     """(c) o `level_reason` é GRAVADO (a pausa do motor adaptativo é
     visível para o aluno — antes ficava None)."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -393,7 +393,7 @@ def test_patch_level_com_nivel_grava_o_level_reason(client, ana):
     assert "pausada" in linha["level_reason"].lower()
 
 
-def test_patch_level_com_nivel_acrescenta_uma_entrada_de_historico(client, ana):
+def test_patch_level_manual_override_acrescenta_uma_entrada_de_historico(client, ana):
     """(c) o PATCH com `nivel` ACRESCENTA uma entrada em
     `level_history_json` com `reason='manual'` — a pausa NÃO apaga o
     histórico."""
@@ -412,7 +412,7 @@ def test_patch_level_com_nivel_acrescenta_uma_entrada_de_historico(client, ana):
     assert isinstance(entrada["evidence"], dict)
 
 
-def test_patch_level_com_nivel_nao_apaga_o_historico_existente(client, ana):
+def test_patch_level_manual_override_nao_apaga_o_historico_existente(client, ana):
     """(c) o histórico é APPEND-ONLY: a entrada anterior (adaptativa)
     continua intacta e a manual é ACRESCENTADA."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -453,7 +453,7 @@ def test_patch_level_com_nivel_nao_apaga_o_historico_existente(client, ana):
     assert historico[1]["to"] == "B1"
 
 
-def test_dois_patches_de_nivel_acumulam_duas_entradas(client, ana):
+def test_patch_level_manual_override_acumula_duas_entradas(client, ana):
     """`stale_state`: dois PATCHes de nível consecutivos acumulam 2
     entradas de histórico (não 1) — o append não sobrescreve."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -469,7 +469,7 @@ def test_dois_patches_de_nivel_acumulam_duas_entradas(client, ana):
     assert historico[1]["from"] == "A2"
 
 
-def test_patch_level_com_nivel_pausa_o_motor_adaptativo(client, ana):
+def test_patch_level_manual_override_pausa_o_motor_adaptativo(client, ana):
     """(c) o `level_source='manual'` PAUSA o motor adaptativo: uma
     sessão elegível posterior NÃO promove nem rebaixa a faixa."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -504,7 +504,7 @@ def test_patch_level_sem_cookie_401(client):
     assert resp.status_code == 401
 
 
-def test_patch_meta_sem_cookie_401(client):
+def test_patch_meta_route_sem_cookie_401(client):
     """(d) a rota nova exige a MESMA autenticação das vizinhas."""
     resp = client.patch("/api/learning/meta", json={"meta_dia_min": 20})
     assert resp.status_code == 401
@@ -518,7 +518,7 @@ def test_patch_nivel_invalido_422(client, ana):
         assert resp.status_code == 422, invalido
 
 
-def test_patch_meta_dia_invalido_422(client, ana):
+def test_patch_meta_route_dia_invalido_422(client, ana):
     """(3) `meta_dia_min` precisa ser inteiro positivo."""
     for invalido in (0, -1, -30, "abc", 30.5, True):
         resp = client.patch("/api/learning/meta", json={"meta_dia_min": invalido})
@@ -543,7 +543,7 @@ def test_patch_level_payload_vazio_422(client, ana):
     assert linha is None
 
 
-def test_patch_meta_payload_vazio_422(client, ana):
+def test_patch_meta_route_payload_vazio_422(client, ana):
     """(3) payload sem NENHUM campo → 422 nomeado (não grava nada)."""
     resp = client.patch("/api/learning/meta", json={})
     assert resp.status_code == 422
@@ -578,7 +578,7 @@ def test_patch_corpo_nao_json_422_e_nunca_500(client, ana):
     assert resp.status_code == 422
 
 
-def test_patch_meta_dia_nulo_422(client, ana):
+def test_patch_meta_route_dia_nulo_422(client, ana):
     """(3) `meta_dia_min` nulo → 422 (a rota não aceita "sem valor")."""
     resp = client.patch("/api/learning/meta", json={"meta_dia_min": None})
     assert resp.status_code == 422
@@ -635,7 +635,7 @@ def test_patch_cookie_invalido_401(client, ana):
 # ===========================================================================
 
 
-def test_patch_meta_apos_o_override_manual_preserva_a_pausa(client, ana):
+def test_patch_meta_route_apos_o_override_manual_preserva_a_pausa(client, ana):
     """`stale_state`: editar a meta DEPOIS de um override manual não
     desliga a pausa nem reescreve o histórico."""
     _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
@@ -670,7 +670,7 @@ def test_patch_level_so_meta_apos_o_override_manual_preserva_a_pausa(client, ana
     assert depois["level_history_json"] == antes["level_history_json"]
 
 
-def test_patch_meta_reflete_o_valor_gravado(client, ana):
+def test_patch_meta_route_reflete_o_valor_gravado(client, ana):
     """`stale_state`: a resposta devolve o valor GRAVADO (o banco é a
     fonte da verdade, não o payload)."""
     resp = client.patch("/api/learning/meta", json={"meta_dia_min": 20})
@@ -681,3 +681,98 @@ def test_patch_meta_reflete_o_valor_gravado(client, ana):
     assert resp.status_code == 200, resp.text
     assert resp.json()["meta_dia_min"] == 55
     assert int(_perfil(ana["id"])["meta_dia_min"]) == 55
+
+
+# ===========================================================================
+# A rota de INSIGHTS (aceite (1)/(1c)/(1d)/(5)/(6)/(7) do briefing) —
+# os testes de motor estão em `tests/test_level_insights.py`; aqui ficam
+# os que ligam o PATCH manual ao ESPELHO do estado.
+# ===========================================================================
+
+
+def test_insights_reflet_o_override_manual_gravado(client, ana):
+    """(1d) depois do override manual, a rota de insights mostra
+    `source='manual'` e o `reason` explica a pausa — e o `history`
+    mostra a entrada manual."""
+    _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
+    assert client.patch("/api/learning/level", json={"nivel": "A2"}).status_code == 200
+
+    resp = client.get("/api/learning/level/insights")
+    assert resp.status_code == 200, resp.text
+    corpo = resp.json()
+
+    assert corpo["nivel"] == "A2"
+    assert corpo["source"] == "manual"
+    assert "pausada" in corpo["reason"]
+    assert len(corpo["history"]) == 1
+    assert corpo["history"][0]["reason"] == "manual"
+
+
+def test_insights_nao_promove_o_override_manual(client, ana):
+    """(1d)/(2) com `level_source='manual'` o motor adaptativo está
+    PAUSADO: o `estimate_band` decide `pausado_manual` e a faixa NÃO
+    sai do lugar."""
+    _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
+    assert client.patch("/api/learning/level", json={"nivel": "A2"}).status_code == 200
+
+    estimativa = level.estimate_band(ana["id"])
+
+    assert estimativa["decisao"] == "pausado_manual"
+    assert estimativa["nivel"] == "A2"
+    assert _perfil(ana["id"])["nivel"] == "A2"
+
+
+def test_insights_history_acumula_manual_e_adaptativa(client, ana):
+    """(6) `level_history_json` acumula 2 entradas (manual +
+    adaptativa) sem reescrever a primeira."""
+    _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
+    assert client.patch("/api/learning/level", json={"nivel": "A2"}).status_code == 200
+
+    # O motor adaptativo (o ÚNICO escritor da faixa) acrescenta a
+    # segunda entrada.
+    level.apply_band_change(
+        ana["id"],
+        "B1",
+        "faixa de trabalho promovida de A2 para B1: bateria fechada",
+        evidence={"sessoes": 2},
+        confidence=0.9,
+    )
+
+    historico = _historico(ana["id"])
+    assert len(historico) == 2
+    assert historico[0]["reason"] == "manual"
+    assert historico[0]["to"] == "A2"
+    assert historico[1]["to"] == "B1"
+    assert historico[1]["reason"] != "manual"
+
+
+def test_insights_preserva_o_placement_taken_at(client, ana):
+    """(5) o `placement_taken_at` NÃO é sobrescrito (nem pelo
+    override manual, nem pela promoção adaptativa)."""
+    _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
+    carimbo = _perfil(ana["id"])["placement_taken_at"]
+
+    assert client.patch("/api/learning/level", json={"nivel": "A2"}).status_code == 200
+    assert _perfil(ana["id"])["placement_taken_at"] == carimbo
+
+    level.apply_band_change(
+        ana["id"], "B1", "faixa promovida", evidence={}, confidence=0.9
+    )
+    assert _perfil(ana["id"])["placement_taken_at"] == carimbo
+
+
+def test_insights_llm_suggestion_nao_muda_a_faixa(client, ana):
+    """(7) o `level_suggestion` do LLM NUNCA vira faixa: o único
+    escritor é o `evaluate_session` (todo 5) — e o PATCH manual também
+    não o aplica."""
+    _perfil_com_faixa(ana["id"], nivel="A1", level_source="placement")
+
+    # A "sugestão" do LLM é só um texto — nenhuma rota a aplica.
+    assert client.patch("/api/learning/meta", json={"meta_dia_min": 30}).status_code == 200
+    assert client.patch("/api/learning/level", json={"nivel": "A2"}).status_code == 200
+
+    resp = client.get("/api/learning/level/insights")
+    corpo = resp.json()
+
+    assert corpo["nivel"] == "A2"
+    assert _perfil(ana["id"])["nivel"] == "A2"
