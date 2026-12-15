@@ -332,9 +332,42 @@ $ git diff --stat 16a7a03 efda16a
               task-14-plano-estudo-real.txt}, .omo/notepads/task14.md
 
 (2) CORRECAO
-    hash: (ver `git log --oneline -3` no fim deste arquivo)
+    hash: 46cac87182b2a4748c9968dbc95a244add16b1ed
     msg:  fix(test): alinha os testes do merge da wave 3 com as rotas reais do backend
     arquivos: tests/test_frontend.py (+ a evidencia e a nota)
+
+--- 6.3 git log --oneline final ------------------------------------------
+
+$ git log --oneline -3
+46cac87 fix(test): alinha os testes do merge da wave 3 com as rotas reais do backend
+efda16a chore(merge): todo 14 - escada de passos e status derivados no plano
+16a7a03 chore(merge): todo 13 - CTA do plano de hoje na home
+
+--- 6.4 git diff --stat do COMMIT DE CORRECAO ---------------------------
+
+$ git show --stat --oneline 46cac87
+ .omo/evidence/plano-estudo-real/task-integration-wave3-14-plano-estudo-real.txt | 354 +++++++++++++++++++++
+ .omo/notepads/task-integration-wave3-14.md         | 178 +++++++++++
+ tests/test_frontend.py                             | 108 ++++++-
+ 3 files changed, 623 insertions(+), 17 deletions(-)
+
+--- 6.5 Terceiro commit (documentacao) ----------------------------------
+
+Um terceiro commit, APENAS de documentacao, fecha este arquivo com os
+hashes finais (ele nao toca em codigo nem em teste):
+
+    docs(omo): completa a evidencia da integracao wave 3 com o hash final
+    arquivos: .omo/evidence/plano-estudo-real/task-integration-wave3-14-plano-estudo-real.txt
+
+Estado final do repo (arvore limpa):
+
+$ git status --short
+?? .omo/briefs/        (untracked, aceito)
+?? app/__pycache__/    (untracked, aceito)
+?? scripts/__pycache__/(untracked, aceito)
+?? tests/__pycache__/  (untracked, aceito)
+
+Nenhum arquivo de produto foi alterado em nenhum dos 3 commits.
 
 -------------------------------------------------------------------------------
 7. TABELA DE RESUMO
