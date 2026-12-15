@@ -4,7 +4,7 @@ Plano: .omo/plans/plano-estudo-real.md
 Item: "- [ ] 21. Smoke end-to-end com o Ollama local real"
 Worktree: /opt/odddi-wt/w4-todo21    Branch: feature/w4-todo21
 Base: feature/w3-integration @ 7988412 (991 testes verdes)
-Data da execucao: 2026-12-15T19:42:40.422164+00:00
+Data da execucao: 2026-12-15T19:43:17.605287+00:00
 Docker: 29.0.4 / Compose v2.40.3
 
 ================================================================================
@@ -35,20 +35,19 @@ NADA DO PROJETO PADRAO FOI TOCADO (prova na secao 9).
 ================================================================================
 
 $ git log --oneline -3
+5859006 chore(smoke): verificação end-to-end com o Ollama local
 5d734e2 chore(smoke): verificação end-to-end com o Ollama local
 7a18117 chore(smoke): verificação end-to-end com o Ollama local
-d51ce95 chore(smoke): verificação end-to-end com o Ollama local
 [exit=0]
 $ git status --short
- D .omo/evidence/plano-estudo-real/<arquivo-de-evidencia-deste-todo>
 ?? .omo/briefs/
 [exit=0]
 $ git diff --stat 7988412..HEAD
- .../<arquivo-de-evidencia-deste-todo>                  | 693 +++++++++++++++++++++
+ .../<arquivo-de-evidencia-deste-todo>                  | 692 +++++++++++++++++++++
  .omo/notepads/task21.md                            | 152 +++++
  compose.smoke.yaml                                 |  74 +++
  scripts/smoke_e2e.sh                               | 578 +++++++++++++++++
- 4 files changed, 1497 insertions(+)
+ 4 files changed, 1496 insertions(+)
 [exit=0]
 
 Arquivos novos (todos no escopo permitido do todo):
@@ -73,7 +72,7 @@ ponto deste todo.
 Medicao real (o host tem ~40,9 GiB livres):
 $ df -B1 --output=avail /
       Avail
-44002430976
+43996160000
 [exit=0]
 Limiar: 25 * 1024**3 = 26843545600 bytes
 [smoke] auto-teste do gate de disco (bytes exatos)
@@ -465,11 +464,9 @@ antes/depois, secao 9; e o log de comandos, que mostra sempre
 7. PROVENIENCIA DA IMAGEM E A CONSTATACAO DO REGISTRO DE BUILD AUSENTE
 ================================================================================
 $ git rev-parse HEAD
-5d734e233a64dc2187cebd6a12b3aab193b7d77f
+585900675f76f152c6cdb552f6ffb965b2448ea2
 [exit=0]
 $ git diff --stat
- .../<arquivo-de-evidencia-deste-todo>                  | 693 ---------------------
- 1 file changed, 693 deletions(-)
 [exit=0]
 $ docker image inspect ingles-ia-local-app:latest --format '{{.Created}} {{.Id}}'
 2026-12-11T22:36:05.956550728Z sha256:3b13627ffeeacdda95cee939fd388b6c9167032cc58afd13fa4f127d4f8d4dcd
@@ -527,7 +524,7 @@ $ bash scripts/audit_prod.sh --read-only
 [audit_prod] projeto resolvido: ingles-ia-local (volume=ingles-ia-local_dados_db) DB_PATH=/data/db/app.db
 [audit_prod] stack PARADA: sem probe de /health — SKIPPED (stack parada).
 [audit_prod] relatorio -> /opt/odddi-wt/w4-todo21/.omo/evidence/prod-audit.json
-[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.98 (>= 25) verdict_pass=True
+[audit_prod] modo=read-only projeto=ingles-ia-local stack_running=False probe=SKIPPED (stack parada) prod_ports_unchanged=True bind_ok=None foreign_unchanged=True app_mapping_ok=None llm_no_publish=True no_extra_mapping=True disk_gib=40.97 (>= 25) verdict_pass=True
 [audit_prod] PASS: producao inalterada, bind 127.0.0.1:3100, disco ok.
 [exit=0]
 
