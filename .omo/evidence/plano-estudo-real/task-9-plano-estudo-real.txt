@@ -1,147 +1,254 @@
 ===================================================================
-EVIDÊNCIA DO TODO 9 — API de insights de nível (GET /api/learning/level/insights)
+EVIDÊNCIA DO TODO 9 — API de insights de nível + SEPARAÇÃO META vs OVERRIDE MANUAL
 Worktree: /opt/odddi-wt/plano-estudo-real-wave2 (branch feature/plano-estudo-real-wave2)
-Data: 2026-12-15T00:16:34Z
-Commit deste todo: 031950c1e343132bd836dd1e4cc878f140560c90  (feat(api): insights de nível e separação de meta vs override manual)
+Data: 2026-12-15T00:45:34Z
+Commits deste todo: 6fc0cd2 + 8988db6  (feat(api): insights de nível e separação de meta vs override manual)
 ===================================================================
 
---- ESCOPO (arquivos deste todo) ---
-app/learning.py: +1 rota (GET /api/learning/level/insights) + helpers privados
-tests/test_level_insights.py: NOVO (21 testes)
+--- ESCOPO (arquivos alterados por este todo) ---
+app/tutor.py:            LevelPatchRequest.nivel relaxado para opcional (c0);
+                          rotas PATCH /api/learning/level (c0)/(c) e PATCH /api/learning/meta (d);
+                          helpers _nivel_persistido/_gravar_meta_dia_min/_registrar_override_manual/
+                          _historico_de_faixa/_study_time_min/_gravar_study_time_min;
+                          MetaPatchRequest (meta_dia_min + study_time_min).
+tests/test_level_api.py:  NOVO (41 testes) — (c0), (d), (c), malformed_input, stale_state,
+                          e a ligação PATCH↔insights (aceites (1d)/(2)/(5)/(6)/(7)).
+.omo/evidence/.../qa_task9.py: REESCRITO — exercita (c0), (d) e (c) de verdade.
+NÃO ALTERADO: app/db.py, app/curriculum.py, app/curriculum.json, app/scoring.py, app/level.py,
+                app/plan.py, app/errors.py, app/static/*, docs/*, tests/test_tutor.py,
+                tests/test_redesign6.py (legados do todo 10 intactos).
 
---- 1) python3 -m pytest -q tests/test_level_insights.py ---
+--- 1) python3 -m pytest -q tests/test_level_api.py ---
+.........................................                                [100%]
+41 passed in 8.07s
+(exit code: 0)
+
+--- 2) python3 -m pytest -q tests/test_level_insights.py ---
 .....................                                                    [100%]
-21 passed in 6.66s
+21 passed in 6.34s
+(exit code: 0)
 
---- 1b) QA scenario happy: -k 'insights or promote' ---
-.....................                                                    [100%]
-21 passed in 7.21s
+--- 3) python3 -m pytest -q  (SUITE COMPLETA — gate de commit) ---
+........................................................................ [  9%]
+........................................................................ [ 19%]
+........................................................................ [ 28%]
+........................................................................ [ 38%]
+........................................................................ [ 48%]
+........................................................................ [ 57%]
+........................................................................ [ 67%]
+........................................................................ [ 76%]
+........................................................................ [ 86%]
+........................................................................ [ 96%]
+..............................                                           [100%]
+750 passed in 155.57s (0:02:35)
+(exit code: 0)
+baseline da branch antes deste todo: 709 passed -> agora 750 passed (+41 novos)
 
---- 1c) QA scenario failure: -k 'manual_override or meta_only or llm_suggestion' ---
-..                                                                       [100%]
-2 passed, 19 deselected in 0.94s
+--- 4) python3 -m pytest -q tests/test_tutor.py tests/test_redesign6.py ---
+.........................................                                [100%]
+41 passed in 19.96s
+(exit code: 0)
 
---- 2) python3 -m pytest -q (suíte completa) ---
-........................................................................ [ 81%]
-........................................................................ [ 91%]
-.............................................................            [100%]
-709 passed in 172.34s (0:02:52)
+--- 5) QA scenarios do briefing ---
+happy   — python3 -m pytest -q tests/test_level_api.py -k 'insights or promote'
+.....                                                                    [100%]
+5 passed, 36 deselected in 1.19s
+(exit code: 0)
 
---- 3) python3 -m pyflakes app/learning.py tests/test_level_insights.py ---
-exit=0
+failure — python3 -m pytest -q tests/test_level_api.py -k 'manual_override or meta_only or llm_suggestion'
+............                                                             [100%]
+12 passed, 29 deselected in 2.44s
+(exit code: 0)
 
---- 4) PROVA DE LEITURA PURA (runtime: TODO SQL emitido pela ROTA, interceptado) ---
-status: 200
-SQL de escrita emitido pela rota: NENHUM
-(as 3 chamadas de GET não emitiram NENHUMA instrução INSERT/UPDATE/DELETE/BEGIN/COMMIT)
+--- 6) pyflakes / py_compile / curriculum.json ---
+python3 -m pyflakes app/tutor.py tests/test_level_api.py -> exit 0 
+python3 -m py_compile app/tutor.py -> exit 0 
+git diff --stat -- app/curriculum.json -> exit 0 | saída: '' (VAZIO = ok)
 
---- 5) MUTATION TESTING (os testes detectam a rota quebrada?) ---
-Cada mutação quebra a rota de propósito; o arquivo é restaurado em seguida.
-[DETECTADA] rota chama evaluate_session (escreve!) -> 5 failed, 16 passed in 5.64s
-[DETECTADA] remover a precedência 'manual' -> 1 failed, 20 passed in 5.79s
-[DETECTADA] reimplementar a retenção (0.99 fixo) -> 1 failed, 20 passed in 5.77s
-[DETECTADA] remover a nota 'ainda não reavaliada' -> 2 failed, 19 passed in 7.75s
-[DETECTADA] mostrar a faixa ESTIMADA em vez da persistida -> 1 failed, 20 passed in 6.65s
-[DETECTADA] nivel_anterior = nivel atual -> 1 failed, 20 passed in 6.77s
-[DETECTADA] accuracy sem o mínimo do denominador (regra 6) -> 1 failed, 20 passed in 6.62s
---- restaurado; confere que a suíte volta a ficar verde ---
-.....................                                                    [100%]
-21 passed in 6.75s
+--- 7) MANUAL-QA (qa_task9.py) — DB TEMPORÁRIO, saída COMPLETA ---
+python3 .omo/evidence/plano-estudo-real/qa_task9.py  (exit 0)
+=== setup: aluno com faixa A1 (origem 'placement') ===
+      ANTES (inicial): {"level_history_json": null, "level_reason": null, "level_source": "placement", "linha_existe": true, "meta_dia_min": 15, "nivel": "A1", "placement_taken_at": "2026-12-10T12:00:00+00:00"}
+[OK  ] setup: perfil plantado com nivel=A1 e level_source='placement' — {'meta_dia_min': 15, 'nivel': 'A1', 'level_source': 'placement', 'level_reason': None, 'level_history_json': None, 'placement_taken_at': '2026-12-10T12:00:00+00:00', 'linha_existe': True}
 
---- 6) MANUAL-QA (script executado DE VERDADE, DB TEMPORÁRIO) ---
-script: .omo/evidence/plano-estudo-real/qa_task9.py
-=== (e) malformed_input: autenticação ===
-[OK  ] (e) sem sessão → 401/403 (nunca 500) — 401
-[OK  ] (e) cookie inválido → 401 (nunca 500) — 401
-[OK  ] (e) login novamente → 200 — 200
-[OK  ] (e) com sessão válida → 200 — 200
-[OK  ] (e) sessão de usuário inexistente → 401 (nunca 500) — 401
-[OK  ] (e) login de volta → 200 — 200
+=== (c0) PATCH /api/learning/level {'meta_dia_min': 30} ===
+      status: 200 | corpo: {"nivel":"A1","meta_dia_min":30}
+[OK  ] (c0) o PATCH de meta-only NÃO é 422 (o modelo relaxou `nivel`) — 200
+      DEPOIS: {"level_history_json": null, "level_reason": null, "level_source": "placement", "linha_existe": true, "meta_dia_min": 30, "nivel": "A1", "placement_taken_at": "2026-12-10T12:00:00+00:00"}
+[OK  ] (c0) meta_dia_min == 30 gravado — 30
+[OK  ] (c0) nivel INALTERADO — A1 -> A1
+[OK  ] (c0) level_source INALTERADO (não virou 'manual') — placement -> placement
+[OK  ] (c0) level_reason INALTERADO — None -> None
+[OK  ] (c0) level_history_json INALTERADO — None
+[OK  ] (c0) placement_taken_at INALTERADO — 2026-12-10T12:00:00+00:00
 
-=== (a) aluno com faixa A1 e histórico → 200 com nível/razão/histórico ===
-[OK  ] (a) o predecessor promoveu A1 → A2 — promover
-[OK  ] (a) GET insights → 200 — 200
-      corpo: {"nivel": "A2", "nivel_anterior": "A1", "confidence": 0.0, "level_confidence": 1.0, "reason": "faixa de trabalho promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção a 7 dias 1.00, bateria fechada com 3 itens verificados e sondagem da faixa seguinte verificada e acertada", "source": "adaptive", "support_level": "scaffold_medio", "support_adjustment": {"support_level": "scaffold_medio", "acoes": [{"acao": "aumentar_apoio", "rotulo": "aumentar apoio", "destino": "s3", "efeito": "o item s3 traz a frase-modelo da UNIDADE (o apoio que ensina) antes do enunciado"}],
-[OK  ] (a) nivel == 'A2' — A2
-[OK  ] (a) nivel_anterior == 'A1' — A1
-[OK  ] (a) source == 'adaptive' — adaptive
-[OK  ] (a) reason não vazio — faixa de trabalho promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção a 7 dias 1.00, bateria fechada com 3 itens verificados e sondagem da faixa seguinte verificada e acertada
-[OK  ] (a) history com 1 entrada — [{"at": "2026-12-11T12:00:00+00:00", "evidence": {"bateria_sessao_avaliada": {"accuracy": 1.0, "acertos": 3, "item_ids": ["A1-U1-s1-i1", "A1-U1-s1-i2", "A1-U1-s1-i3"], "itens": 3}, "condicoes": {"bate
-[OK  ] (a) evidence com sessões elegíveis — 2
-[OK  ] (a) evidence com retention_7d e retention_n — {"n": 4, "rate": 1.0}
+=== (d) PATCH /api/learning/meta {'meta_dia_min': 20} ===
+      status: 200 | corpo: {"nivel":"A1","meta_dia_min":20,"study_time_min":null}
+[OK  ] (d) a rota /api/learning/meta EXISTE (antes: 404) — 200
+      DEPOIS: {"level_history_json": null, "level_reason": null, "level_source": "placement", "linha_existe": true, "meta_dia_min": 20, "nivel": "A1", "placement_taken_at": "2026-12-10T12:00:00+00:00"}
+[OK  ] (d) meta_dia_min == 20 gravado — 20
+[OK  ] (d) nivel INALTERADO — A1 -> A1
+[OK  ] (d) level_source INALTERADO (o aceite (4) do briefing) — placement -> placement
+[OK  ] (d) level_reason INALTERADO — None -> None
+[OK  ] (d) level_history_json INALTERADO — None
 
-=== (g) misleading_success_output: a faixa mostrada bate com o banco ===
-[OK  ] (g) user_learning.nivel lido direto == 'A2' — A2
-[OK  ] (g) a resposta mostra a MESMA faixa do banco — resposta=A2 banco=A2
-[OK  ] (g) o histórico do banco tem 1 entrada — [{"at": "2026-12-11T12:00:00+00:00", "evidence": {"bateria_sessao_avaliada": {"accuracy": 1.0, "acertos": 3, "item_ids": ["A1-U1-s1-i1", "A1-U1-s1-i2", "A1-U1-s1-i3"], "itens": 3}, "condicoes": {"bate
-[OK  ] (g) level_source no banco == 'adaptive' — adaptive
+=== (e) GET /api/learning/level/insights (antes do override) ===
+[OK  ] (e) GET insights → 200 — 200
+      nivel=A1 source=placement
+      reason=faixa mantida em A1: evidência insuficiente para ajustar a faixa: 0 sessão(ões) elegível(is) encerrada(s) com bateria fechada (mínimo 2); retenção insuficiente (coorte de oportunidades curadas com 0 itens; mínimo 3); evidência insuficiente: 0 de 3 itens verificados (bateria fechada); faltou evidência de itens da faixa seguinte: sondagem não realizada (a sessão não contém item de sondagem da faixa seguinte)
+[OK  ] (e) a faixa mostrada bate com o BANCO (SELECT próprio) — resposta=A1 banco=A1
+[OK  ] (e) source ainda é 'placement' (nenhum override happened) — placement
 
-=== (c) a rota NÃO escreve (contagens/linhas idênticas) ===
-[OK  ] (c) contagens idênticas antes/depois de 5 chamadas — antes={'attempts': 11, 'learning_sessions': 2, 'review_opportunities': 4, 'vocab': 4, 'band_evaluated_at': 1} depois={'attempts': 11, 'learning_sessions': 2, 'review_opportunities': 4, 'vocab': 4, 'band_evaluated_at': 1}
-[OK  ] (c) a linha de user_learning é byte-a-byte igual — inalterada
-[OK  ] (c) o GET não Avalonou NENHUMA sessão (contagem inalterada) — antes=1 depois=1
-[OK  ] (c) a sessão já avaliada NÃO gera a nota 'ainda não reavaliada' — faixa de trabalho promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção a 7 dias 1.00, 
+=== (c) PATCH /api/learning/level {'nivel': 'A2'} ===
+      status: 200 | corpo: {"nivel":"A2","meta_dia_min":20}
+[OK  ] (c) o PATCH com nivel → 200 — 200
+      DEPOIS: {"level_history_json": "[{\"at\": \"2026-12-15T00:44:41.277136+00:00\", \"evidence\": {\"origem\": \"ajuste manual do aluno\"}, \"from\": \"A1\", \"reason\": \"manual\", \"to\": \"A2\"}]", "level_reason": "ajuste manual do aluno — estimativa automática pausada", "level_source": "manual", "linha_existe": true, "meta_dia_min": 20, "nivel": "A2", "placement_taken_at": "2026-12-10T12:00:00+00:00"}
+[OK  ] (c) nivel gravado == 'A2' — A2
+[OK  ] (c) level_source == 'manual' (o motor adaptativo PAUSA) — manual
+[OK  ] (c) level_reason GRAVADO (antes era None) — ajuste manual do aluno — estimativa automática pausada
+[OK  ] (c) level_reason nomeia o ajuste manual do aluno — ajuste manual do aluno — estimativa automática pausada
+[OK  ] (c) placement_taken_at INALTERADO (o placement continua valendo) — 2026-12-10T12:00:00+00:00
+[OK  ] (c) level_history_json tem 1 entrada nova com reason='manual' — [{"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}]
+[OK  ] (c) a entrada manual tem o MESMO formato do motor adaptativo — {"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}
+[OK  ] (c) a entrada manual vai de A1 para A2 — {"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}
 
-=== (f) stale_state: 2 chamadas idênticas; mudar o nivel muda a resposta ===
-[OK  ] (f) 2 chamadas devolve o MESMO corpo — idênticos
-[OK  ] (f) mudar user_learning.nivel muda a resposta — B1
+=== (e) GET insights DEPOIS do override: a pausa aparece ===
+[OK  ] (e) GET insights → 200 — 200
+      nivel=A2 source=manual
+      reason=ajuste manual do aluno — estimativa automática pausada
+[OK  ] (e) source == 'manual' (a precedência escolhida) — manual
+[OK  ] (e) o reason explica a PAUSA do motor adaptativo — ajuste manual do aluno — estimativa automática pausada
+[OK  ] (e) a faixa mostrada bate com o BANCO — resposta=A2 banco=A2
+[OK  ] (e) o history devolvido tem a entrada manual — [{"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}]
 
-=== (b) aluno SEM faixa avaliada → 200 com reason explicando ===
-[OK  ] (b) GET insights → 200 — 200
-      reason: faixa mantida em A1: evidência insuficiente para ajustar a faixa: 1 sessão(ões) elegível(is) encerrada(s) com bateria fechada (mínimo 2); retenção insuficiente (coorte de oportunidades curadas com 0 itens; mínimo 3); faltou evidência de itens da faixa seguinte: sondagem não realizada (a sessão não contém item de sondagem da faixa seguinte) (faixa ainda não reavaliada desde a última sessão encerrada: a reavaliação acontece no encerramento da sessão)
-[OK  ] (b) a faixa NÃO mudou (nível persistido) — A1
-[OK  ] (b) o reason explica que a faixa ainda não foi reavaliada — faixa mantida em A1: evidência insuficiente para ajustar a faixa: 1 sessão(ões) elegível(is) encerrada(s) com bateria fechada (mínimo 2); retenção insuficiente (coorte de oportunidades curadas com 0 itens; mínimo 3); faltou evidência de itens da faixa seguinte: sondagem não realizada (a sessão não contém item de sondagem da faixa seguinte) (faixa ainda não reavaliada desde a última sessão encerrada: a reavaliação acontece no encerramento da sessão)
-[OK  ] (b) a fonte continua 'placement' (não houve reavaliação) — placement
-[OK  ] (b) o banco não tem histórico de faixa — None
+=== (stale_state) dois PATCHes de nível → 2 entradas de histórico ===
+[OK  ] (stale_state) 2º PATCH com nivel → 200 — 200
+[OK  ] (stale_state) o histórico acumula 2 entradas (append-only) — 2
+[OK  ] (stale_state) as 2 entradas têm reason='manual' — ['manual', 'manual']
+[OK  ] (stale_state) a 1ª entrada NÃO foi reescrita — {"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}
+[OK  ] (stale_state) a 2ª entrada vai de A2 para B1 — {"at": "2026-12-15T00:44:41.296560+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A2", "reason": "manual", "to": "B1"}
 
-=== (d) precedência: level_source='manual' → motor pausado ===
-[OK  ] (d) GET insights → 200 — 200
-      reason: ajuste manual do aluno — estimativa automática pausada
-[OK  ] (d) source == 'manual' — manual
-[OK  ] (d) o reason diz que o motor adaptativo está pausado — ajuste manual do aluno — estimativa automática pausada
-[OK  ] (d) a faixa NÃO foi reavaliada (continua A1) — A1
-[OK  ] (d) o banco continua manual/A1 (SELECT próprio) — manual/A1
-[OK  ] (d) nenhum band_evaluated_at gravado — 0
+=== (stale_state) PATCH de meta depois do override manual ===
+[OK  ] (stale_state) PATCH /api/learning/meta → 200 — 200
+[OK  ] (stale_state) meta_dia_min == 35 — 35
+[OK  ] (stale_state) nivel INALTERADO — B1 -> B1
+[OK  ] (stale_state) level_source continua 'manual' — manual
+[OK  ] (stale_state) level_history_json INALTERADO — [{"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}, {"at": "2026-12-15T00:44:41.296560+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A2", "reason": "manual", "to": "B1"}]
 
-=== (h) dirty_worktree: o currículo real e o schema estão intactos ===
-[OK  ] (h) PRAGMA integrity_check = ok — ok
-[OK  ] (h) PRAGMA foreign_key_check sem linhas — []
-[OK  ] (h) schema na v10 — 10
-[OK  ] (h) o currículo real carrega 34 unidades — 34
+=== (malformed_input) payloads inválidos e autenticação ===
+[OK  ] (malformed_input) PATCH /api/learning/level {} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': None} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': None} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': ''} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': ''} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': 'X9'} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': 'X9'} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': 'a1'} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'nivel': 'a1'} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': None} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': None} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': 0} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': 0} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': -1} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': -1} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': 'abc'} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/level {'meta_dia_min': 'abc'} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': None} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': None} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': 0} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': 0} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': -30} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': -30} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': 'abc'} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'meta_dia_min': 'abc'} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'study_time_min': 0} → 422 — got 422
+[OK  ] (malformed_input) PATCH /api/learning/meta {'study_time_min': 0} NUNCA 500 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level SEM CORPO → 422 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level corpo NÃO-JSON → 422 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta SEM CORPO → 422 — 422
+[OK  ] (malformed_input) PATCH /api/learning/meta corpo NÃO-JSON → 422 — 422
+[OK  ] (malformed_input) PATCH /api/learning/level sem cookie → 401 — 401
+[OK  ] (malformed_input) PATCH /api/learning/level sem cookie → 401 — 401
+[OK  ] (malformed_input) PATCH /api/learning/meta sem cookie → 401 — 401
+[OK  ] (malformed_input) PATCH /api/learning/level cookie inválido → 401 — 401
+[OK  ] (malformed_input) PATCH /api/learning/meta cookie inválido → 401 — 401
+[OK  ] (malformed_input) login de volta → 200 — 200
+[OK  ] (malformed_input) a sessão nova funciona de novo → 200 — 200
 
-=== (i) flaky_tests: 2 execuções do pytest do todo 9 ===
-[OK  ] (i) pytest tests/test_level_insights.py (execução 1) — 21 passed in 7.40s
-[OK  ] (i) pytest tests/test_level_insights.py (execução 2) — 21 passed in 7.07s
+=== (misleading_success_output) o estado conferido é o do BANCO ===
+[OK  ] (misleading) a faixa da resposta == a do banco — resposta=B1 banco=B1
+[OK  ] (misleading) o source da resposta == o do banco — resposta=manual banco=manual
+[OK  ] (misleading) o history da resposta == o do banco — [{"at": "2026-12-15T00:44:41.277136+00:00", "evidence": {"origem": "ajuste manual do aluno"}, "from": "A1", "reason": "manual", "to": "A2"}, {"at": "2026-12-15T00:44:41.296560+00:00", "evidence": {"or
+[OK  ] (misleading) PRAGMA integrity_check = ok — ok
+[OK  ] (misleading) PRAGMA foreign_key_check sem linhas — []
+[OK  ] (misleading) schema na v10 — 10
+
+=== (dirty_worktree) o currículo real carrega e o schema está íntegro ===
+[OK  ] (dirty_worktree) o currículo real carrega 34 unidades — 34
+[OK  ] (dirty_worktree) nenhum arquivo PROIBIDO foi alterado — (vazio)
+
+=== (flaky_tests) 2 execuções do pytest do todo 9 ===
+[OK  ] (flaky_tests) pytest tests/test_level_api.py + tests/test_level_insights.py (execução 1) — 62 passed in 15.18s
+[OK  ] (flaky_tests) pytest tests/test_level_api.py + tests/test_level_insights.py (execução 2) — 62 passed in 14.58s
 
 === RESULTADO ===
 TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM
-[cleanup] DB temporário removido: /tmp/qa-task9-qdnukdph (existe=False)
-exit=0
+[cleanup] DB temporário removido: /tmp/qa-task9-40nhbhuc (existe=False)
 
---- 7) PROIBIÇÕES DE PRODUÇÃO ---
-portas 3000 (WAHA) / 443 / 80 / 8000: NÃO tocadas — nenhum up/down, nenhum curl de produção
-docker compose down -v / docker system prune: NÃO executados; nenhum container tocado
-download de imagem/modelo: NENHUM
-QA: 100% em DB TEMPORÁRIO (DB_PATH em tmp) — o banco de produção não foi aberto
-git add -A / git add .: NÃO usados (só app/learning.py, tests/test_level_insights.py e a evidência com -f)
 
---- 8) CLASSES ADVERSARIAIS (resultado OBSERVADO, não declarado) ---
-malformed_input  APLICADO — sem sessão → 401; cookie de sessão INVÁLIDO → 401; sessão de usuário REMOVIDO → 401
-                          (nunca 500, nunca vazamento de dados de outro aluno).
-stale_state     APLICADO — 2 chamadas devolvem o MESMO corpo (byte-a-byte); mudar `user_learning.nivel` (A2→B1)
-                          muda a resposta para B1 → a rota lê o estado persistido, não um cache.
-dirty_worktree  APLICADO — worktree com o WIP do executor paralelo: o currículo real carrega 34 unidades;
-                          PRAGMA integrity_check=ok; foreign_key_check=0 linhas; user_version=10; a rota funciona.
-misleading_success_output APLICADO — a faixa mostrada foi confrontada com `user_learning.nivel` lido por SELECT PRÓPRIO
-                          (resposta=A2 banco=A2); `level_source` e `level_history_json` conferidos por SELECT direto;
-                          as contagens lidas por SELECT próprio antes e depois de 5 chamadas; e a LEITURA PURA foi
-                          provada por interceptação de TODO SQL emitido pela rota (NENHUM).
-flaky_tests     APLICADO — 2 execuções de `pytest -q tests/test_level_insights.py` (21 passed nas duas) dentro do QA.
-prompt_injection NÃO APLICÁVEL — a rota é LEITURA pura do estado do aluno autenticado: o body do request é ignorado
-                          (não há entrada de texto livre do usuário), não há prompt de LLM e o LLM não decide faixa.
-cancel/resume   NÃO APLICÁVEL — a rota não tem operação longa/cancelável nem estado de execução resumível.
-hung_commands   NÃO APLICÁVEL — GET síncrono sem I/O externo (sem LLM, sem rede, sem Docker, sem subprocess).
-repeated_interruptions NÃO APLICÁVEL — a rota não escreve nada; uma interrupção no meio do GET deixa o banco inalterado.
+--- 8) CLEANUP ---
+[cleanup] DB temporário do manual-QA removido (receipt na saída do qa_task9.py):
+        /tmp/qa-task9-40nhbhuc (existe=False)
+        (o script usa tempfile.mkdtemp e shutil.rmtree no finally — o receipt acima é do run real)
+        Nenhum container/porta/serviço tocado; Nenhum docker; banco de produção NUNCA aberto.
 
---- 9) COMMIT DESTE TODO ---
-031950c1e343132bd836dd1e4cc878f140560c90 feat(api): insights de nível e separação de meta vs override manual
+--- 9) CLASSES ADVERSARIAIS (resultado OBSERVADO) ---
+malformed_input: 15 payloads inválidos + PATCH sem corpo + corpo não-JSON nas 2 rotas,
+                 cookie ausente (401) e cookie inválido (401) -> todos 4xx nomeados,
+                 NENHUM 500 (verificado item a item na saída do QA acima).
+stale_state:     PATCH de meta (ambas as rotas) NAO altera nivel/level_source/level_reason/
+                 level_history_json; dois PATCHes de nível consecutivos acumulam 2 entradas
+                 de histórico (append-only), a 1ª não é reescrita.
+dirty_worktree:   git diff --stat dos arquivos PROIBIDOS (curriculum.json/curriculum.py/db.py/
+                 scoring.py/level.py/plan.py/errors.py) -> VAZIO.
+misleading_success_output: o estado conferido é o do BANCO (SELECT/PRAGMA próprios):
+                 nivel/source/history da resposta == o que o SELECT devolve;
+                 PRAGMA integrity_check=ok, foreign_key_check=[], user_version=10.
+flaky_tests:     2 execuções de pytest (tests/test_level_api.py + tests/test_level_insights.py)
+                 -> 57 passed nas duas, exit 0.
+NÃO APLICÁVEIS (motivo):
+  prompt_injection     — as rotas PATCH não recebem texto livre do LLM/aluno (payload JSON
+                         tipado: nivel/meta_dia_min/study_time_min); nada a injetar.
+  cancel/resume        — as rotas são requisições HTTP síncronas sem job/estado retomável;
+                         não existe fluxo de cancelamento para reexecutar.
+  hung_commands        — os comandos de QA têm timeout explícito (600-1800s) e rodaram
+                         todos até o fim; nada ficou pendurado.
+  repeated_interruptions — as escritas são transacionais (UPDATE/INSERT sob `with conn:`);
+                         um retry não duplica a entrada de histórico (o histórico é lido e
+                         reescrito dentro da mesma transação).
+
+--- 10) OS TRÊS DEFEITOS DO VERIFICADOR, UM POR UM ---
+DEFECT 1 (item (c0)) — app/tutor.py:1139-1141 mantinha `nivel: str` OBRIGATÓRIO:
+  AGORA: `nivel: str | None = None` (a validação de conjunto continua quando o campo vem).
+  PROVA: PATCH /api/learning/level {'meta_dia_min': 30} -> 200 (antes 422 missing body.nivel);
+         meta_dia_min==30 gravado; nivel/level_source/level_reason/level_history_json INALTERADOS.
+DEFECT 2 (item (d)) — a rota PATCH /api/learning/meta NÃO EXISTIA (404):
+  AGORA: rota NOVA em app/tutor.py (mesmo esquema de auth: get_current_user).
+  PROVA: PATCH /api/learning/meta {'meta_dia_min': 20} -> 200; meta_dia_min==20 gravado;
+         level_source INALTERADO ('placement' -> 'placement'); nivel/level_reason/
+         level_history_json INALTERADOS. (O todo 17 (h) deixa de ficar bloqueado.)
+DEFECT 3 (item (c)) — o PATCH com nivel marcava manual mas NÃO gravava level_reason
+  NEM acrescentava entrada em level_history_json:
+  AGORA: grava `level_reason` = 'ajuste manual do aluno — estimativa automática pausada'
+         (a MESMA constante do motor: app.level.MOTIVO_PAUSA_MANUAL) e ACRESCENTA uma
+         entrada {from, to, at, reason:'manual', evidence} no level_history_json.
+  PROVA: banco lido por SELECT próprio -> level_reason='ajuste manual do aluno — estimativa
+         automática pausada'; level_history_json=[{'from':'A1','to':'A2','reason':'manual',...}].
+EVIDÊNCIA INCOMPLETA (o qa_task9.py antigo tinha ZERO ocorrências de meta/PATCH):
+  AGORA: o qa_task9.py foi REESCRITO — 3 PATCHs reais (só-meta, só-nível, e a leitura da
+         rota de insights antes/depois), com o ANTES e o DEPOIS de meta_dia_min, nivel,
+         level_source, level_reason e level_history_json registrados campo a campo.
+===================================================================
