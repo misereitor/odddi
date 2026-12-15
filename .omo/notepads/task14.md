@@ -400,3 +400,69 @@ temporaria) e foram removidas; o branch NUNCA teve codigo mutado.
   (antes: 40/40, sem checar o #srs-feedback)
 - AST-diff `4fa6481 -> fdf3e6a`: 0 funcoes removidas, 0 asserts removidos
   (139 -> 278 asserts, 40 -> 93 funcoes)
+
+## Fecho do D8 (MENOR) — a sobrevivencia do aviso do auto-relato — 2026-12-15
+
+O verificador (`ses_d84f98fd7ffez43gQZndpYEPa4`, relatorio
+`/tmp/verify-todo14c-relatorio.md`) deixou **1 defeito MENOR de
+COBERTURA** (D8): o harness do **auto-relato** nao tinha a checagem de
+**sobrevivencia** que o harness do **autoteste** tinha. Uma mutacao que
+zera o `srsFeedback` **depois** da render no auto-relato fazia o aviso
+sumir na render seguinte e **passava** nos testes (o M7 do verificador:
+"0 failed *** NAO MORDE ***").
+
+### O que foi feito (reparo SO DE TESTE)
+- **`tests/test_frontend.py`** (+275 linhas, **0 removidas**):
+  - harness NOVO `_T14_HARNESS_RELATO_JS` (node/vm, fila REAL
+    parametrizada N=12/2/1) que mede **SO** o auto-relato: o request leva
+    SO `{grade}`, o aviso fica VISIVEL depois da submissao, o aviso
+    **sobrevive a uma re-renderizacao** (trocar de modo duas vezes — a
+    MESMA mecanica do autoteste) e o aviso **nunca** e' o feedback do
+    autoteste ("Acertou" / "Não é essa a tradução");
+  - `test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao`
+    parametrizado em **[12, 2, 1]** (3 testes novos);
+  - o harness principal (`_T14_HARNESS_JS`) e o parametrizado
+    (`_T14_HARNESS_FEEDBACK_JS`) ganharam a checagem de sobrevivencia
+    no caminho do auto-relato + os controles de separacao dos canais
+    (nos DOIS sentidos).
+- **`app/static/app.js`**: **NAO TOCADO** — o comportamento ja' estava
+  correto (o `srsFeedback` e' gravado nos dois canais e preservado na
+  re-renderizacao). O D8 era lacuna de cobertura, nao bug.
+- **`.omo/evidence/plano-estudo-real/qa_task14.py`** (+42 linhas): 6
+  checagens novas no Chromium real (a sobrevivencia do auto-relato e a
+  separacao dos dois canais, nos dois sentidos).
+
+### A prova da mordida
+Mutacao M7 (em `/tmp/todo14-d8-mut`, worktree temporaria): dentro de
+`avaliarSrs()`, `srsFeedback = "";` **depois** de `renderSrsAtual()`.
+
+| cenario | resultado |
+|---|---|
+| testes de HEAD (2d0932c) + M7 | **39 passed** (a mutacao e' INVISIVEL — a lacuna era real) |
+| cobertura nova + M7 | **5 failed, 37 passed** (o novo falha + os 3 de SRS existentes continuam falhando) |
+| so o teste novo (`-k auto_relato_sobrevive`) + M7 | **2 failed, 1 passed** (o de 1 item passa: a mascara do D5) |
+| QA (Chromium real) + M7 | **49/51** — 2 FALHAS na sobrevivencia do auto-relato |
+
+### Numeros
+- `node --check app/static/app.js` -> **EXIT=0**
+- `pytest -q tests/test_frontend.py -k "trilha or steps or nivel"` ->
+  **42 passed**, 42 deselected (baseline 39)
+- `pytest -q` -> **861 passed** (baseline 858)
+- `python3 .omo/evidence/plano-estudo-real/qa_task14.py` -> **51/51 ok**
+  (baseline 45/45)
+- AST-diff `2d0932c -> aqui`: asserts 278 -> 280, funcoes 93 -> 95,
+  **0 removido**; asserts dos harnesses: 29->34, 9->17, 0->11.
+
+### Medicao no Chromium real (fila de 12+ itens)
+`#srs-feedback` no auto-relato: "Nota registrada (auto-relato: não vira
+evidência verificada)." — **VISIVEL** depois da submissao **e** depois
+de trocar de modo duas vezes (re-render do card). O texto do autoteste
+("Acertou! ...") nunca aparece no caminho do auto-relato, e vice-versa.
+
+### O que ficou de fora
+- `app/static/app.js` (comportamento ja' correto), `D7` (merge — ja'
+  feito pelo root em `8fe5b72`), `D9`/`D10` (INFO do relatorio, itens
+  separados), e todo arquivo fora do escopo (nenhum `app/*.py`,
+  `app/curriculum.json`, `app/static/*.html`, `app/static/style.css`,
+  `scripts/`, `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt`,
+  `.env`).

@@ -24,6 +24,8 @@ Cenarios:
      `{response, opportunity_id}` (sem `grade`);
   8. o painel SRS em modo AUTO-RELATO mostra a traducao e o request
      leva SO `{grade}` (sem `response`);
+  8b. o aviso do auto-relato SOBREVIVE a uma re-renderizacao do card
+     (trocar de modo) e NUNCA e' o feedback do autoteste (e vice-versa);
   9. um item de `source='llm'` so oferece o auto-relato;
  10. a tela declara o desvio do piso de SRS (numero real + motivo, sem
      prometer 3).
@@ -505,6 +507,21 @@ def main():
                   "Acertou" in feedback_acerto, feedback_acerto)
             check("QA (9) o item avancou para a proxima palavra",
                   "2 de " in contador, contador)
+            # (9) SOBREVIVENCIA: trocar de modo re-renderiza o card e o
+            # feedback do acerto nao pode sumir.
+            page.click("#btn-modo-auto-relato")
+            page.wait_for_timeout(300)
+            page.click("#btn-modo-autoteste")
+            page.wait_for_timeout(300)
+            feedback_acerto_depois = page.inner_text("#srs-feedback").strip()
+            check("QA (9) o feedback do acerto SOBREVIVE a re-renderizacao",
+                  bool(feedback_acerto_depois),
+                  f"feedback={feedback_acerto_depois!r}")
+            # Os DOIS canais nao se misturam: o feedback do autoteste
+            # NUNCA e' o aviso do auto-relato.
+            check("QA (9) o feedback do autoteste NAO e' o aviso do auto-relato",
+                  "não vira evidência verificada" not in feedback_acerto_depois,
+                  feedback_acerto_depois)
 
             # O auto-relato: o card mostra a traducao e manda SO {grade}.
             page.goto(base + "/plano#revisao", wait_until="networkidle")
@@ -538,6 +555,31 @@ def main():
             check("QA (10) o auto-relato avisa que nao vira evidencia verificada",
                   "não vira evidência verificada" in feedback_relato,
                   feedback_relato)
+            # (10) SOBREVIVENCIA: o aviso do auto-relato (a unica
+            # distincao visivel entre os dois canais) tem que continuar
+            # visivel depois de uma re-renderizacao do card (trocar de
+            # modo). A fila REAL tem 12 palavras + 1 do LLM: o card
+            # re-renderiza de verdade.
+            contador_relato = page.inner_text("#srs-contador").strip()
+            check("QA (10) o auto-relato avancou para a proxima palavra",
+                  "2 de " in contador_relato, contador_relato)
+            page.click("#btn-modo-autoteste")
+            page.wait_for_timeout(300)
+            page.click("#btn-modo-auto-relato")
+            page.wait_for_timeout(300)
+            feedback_relato_depois = page.inner_text("#srs-feedback").strip()
+            check("QA (10) o aviso do auto-relato SOBREVIVE a re-renderizacao",
+                  bool(feedback_relato_depois),
+                  f"feedback={feedback_relato_depois!r}")
+            check("QA (10) o aviso do auto-relato continua dizendo que nao vira evidencia",
+                  "não vira evidência verificada" in feedback_relato_depois,
+                  feedback_relato_depois)
+            # Os DOIS canais nao se misturam: o aviso do auto-relato
+            # NUNCA e' o feedback do autoteste.
+            check("QA (10) o aviso do auto-relato NAO e' o feedback do autoteste",
+                  "Acertou" not in feedback_relato_depois
+                  and "Não é essa a tradução" not in feedback_relato_depois,
+                  feedback_relato_depois)
 
             # (9) o item de `source='llm'` so oferece o auto-relato.
             page.goto(base + "/plano#revisao", wait_until="networkidle")

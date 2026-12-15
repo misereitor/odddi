@@ -2213,6 +2213,11 @@ function textoDoCard(els) {
   c.ctx.trocarModoSrs("autoteste");
   assert.ok(c.els["srs-feedback"].textContent.length > 0,
     "o feedback tem que sobreviver a re-renderizacao do card");
+  /* Os DOIS canais nao se misturam: o feedback do AUTOTESTE nunca
+   * pode ser o aviso do auto-relato (e vice-versa). */
+  assert.ok(c.els["srs-feedback"].textContent.indexOf("não vira evidência verificada") < 0,
+    "o feedback do autoteste nao pode virar o aviso do auto-relato: "
+    + c.els["srs-feedback"].textContent);
 
   /* ---------- (j2) AUTO-RELATO ---------- */
   const c2 = novoContexto(filaReal(), dueReal());
@@ -2244,6 +2249,25 @@ function textoDoCard(els) {
     + feedbackRelato);
   assert.strictEqual(c2.els["srs-en"].textContent, "good morning");
   assert.strictEqual(c2.els["srs-contador"].textContent, "Palavra 2 de 12");
+  /* (10) O aviso do auto-relato SOBREVIVE a uma re-renderizacao — a
+   * MESMA checagem que o caminho do autoteste faz (a distincao
+   * visivel entre os dois canais nao pode sumir na 2a renderizacao). */
+  c2.ctx.trocarModoSrs("autoteste");
+  c2.ctx.trocarModoSrs("auto-relato");
+  const fbRelatoAposRender = c2.els["srs-feedback"].textContent;
+  assert.ok(fbRelatoAposRender.length > 0,
+    "o aviso do auto-relato tem que sobreviver a re-renderizacao do card");
+  assert.ok(fbRelatoAposRender.indexOf("não vira evidência verificada") >= 0,
+    "o aviso do auto-relato tem que sobreviver a re-renderizacao do card: "
+    + fbRelatoAposRender);
+  /* Os DOIS canais nao se misturam: o aviso do auto-relato nunca
+   * pode ser o feedback do autoteste. */
+  assert.ok(fbRelatoAposRender.indexOf("Acertou") < 0,
+    "o aviso do auto-relato nao pode virar o feedback do autoteste: "
+    + fbRelatoAposRender);
+  assert.ok(fbRelatoAposRender.indexOf("Não é essa a tradução") < 0,
+    "o aviso do auto-relato nao pode virar o feedback do autoteste: "
+    + fbRelatoAposRender);
 
   /* ---------- (j) item de `source='llm'`: SO auto-relato ---------- */
   const c3 = novoContexto([], [LLM]);
@@ -2430,6 +2454,11 @@ function novoContexto(correct) {
     + " (fila de " + N + " itens): " + JSON.stringify(fbAcerto));
   assert.ok(fbAcerto.indexOf("Acertou") >= 0,
     "(9) o feedback do acerto tem que dizer 'Acertou': " + fbAcerto);
+  /* Os DOIS canais nao se misturam: o feedback do AUTOTESTE nunca
+   * pode ser o aviso do auto-relato. */
+  assert.ok(fbAcerto.indexOf("não vira evidência verificada") < 0,
+    "(9) o feedback do autoteste nao pode virar o aviso do auto-relato: "
+    + fbAcerto);
   /* O item avancou (o card mostra a proxima palavra) — o feedback
    * sobreviveu a re-renderizacao. (Com 1 item a fila ACABOU: o
    * painel some e o feedback continua no DOM.) */
@@ -2437,6 +2466,18 @@ function novoContexto(correct) {
     assert.strictEqual(c.els["srs-contador"].textContent,
       "Palavra 2 de " + N, c.els["srs-contador"].textContent);
   }
+  /* (9) A MESMA checagem de sobrevivencia do caminho do auto-relato:
+   * trocar de modo re-renderiza o card e o feedback do acerto nao
+   * pode sumir. */
+  c.ctx.trocarModoSrs("auto-relato");
+  c.ctx.trocarModoSrs("autoteste");
+  const fbAcertoDepois = c.els["srs-feedback"].textContent;
+  assert.ok(fbAcertoDepois.length > 0,
+    "(9) o feedback do acerto tem que SOBREVIVER a re-renderizacao do card"
+    + " (fila de " + N + " itens): " + JSON.stringify(fbAcertoDepois));
+  assert.ok(fbAcertoDepois.indexOf("Acertou") >= 0,
+    "(9) o feedback do acerto tem que SOBREVIVER a re-renderizacao do card: "
+    + fbAcertoDepois);
 
   /* ---------- (9) AUTOTESTE: o feedback do ERRO fica visivel ---------- */
   const cErr = novoContexto(false);
@@ -2462,10 +2503,33 @@ function novoContexto(correct) {
   assert.ok(fbRelato.indexOf("não vira evidência verificada") >= 0,
     "(10) o auto-relato tem que avisar que nao vira evidencia verificada: "
     + fbRelato);
+  /* Os DOIS canais nao se misturam: o aviso do auto-relato nunca
+   * pode ser o feedback do autoteste. */
+  assert.ok(fbRelato.indexOf("Acertou") < 0,
+    "(10) o aviso do auto-relato nao pode virar o feedback do autoteste: "
+    + fbRelato);
+  assert.ok(fbRelato.indexOf("Não é essa a tradução") < 0,
+    "(10) o aviso do auto-relato nao pode virar o feedback do autoteste: "
+    + fbRelato);
   if (N > 1) {
     assert.strictEqual(c2.els["srs-contador"].textContent,
       "Palavra 2 de " + N, c2.els["srs-contador"].textContent);
   }
+  /* (10) A checagem de SOBREVIVENCIA do auto-relato: a MESMA que o
+   * caminho do autoteste tem. Trocar de modo re-renderiza o card e o
+   * aviso ("nao vira evidencia verificada") nao pode sumir. */
+  c2.ctx.trocarModoSrs("autoteste");
+  c2.ctx.trocarModoSrs("auto-relato");
+  const fbRelatoDepois = c2.els["srs-feedback"].textContent;
+  assert.ok(fbRelatoDepois.length > 0,
+    "(10) o aviso do auto-relato tem que SOBREVIVER a re-renderizacao do card"
+    + " (fila de " + N + " itens): " + JSON.stringify(fbRelatoDepois));
+  assert.ok(fbRelatoDepois.indexOf("não vira evidência verificada") >= 0,
+    "(10) o aviso do auto-relato tem que SOBREVIVER a re-renderizacao do card: "
+    + fbRelatoDepois);
+  assert.ok(fbRelatoDepois.indexOf("Acertou") < 0,
+    "(10) o aviso do auto-relato nao pode virar o feedback do autoteste: "
+    + fbRelatoDepois);
 
   console.log("NODE_TODO14_FEEDBACK_OK");
 })().catch(function (e) {
@@ -2517,6 +2581,217 @@ def test_todo14_steps_srs_feedback_permanece_visivel_com_1_item():
     run = _t14_rodar_harness_feedback(1)
     assert run.returncode == 0, run.stderr + run.stdout
     assert "NODE_TODO14_FEEDBACK_OK" in run.stdout
+
+
+# --------------------------------------------------------------- D8
+# O aviso do AUTO-RELATO ("nao vira evidencia verificada") e' a unica
+# distincao VISIVEL entre os dois canais do painel SRS. Ele tinha que
+# sobreviver a uma re-renderizacao — a checagem que o caminho do
+# AUTOTESTE ja tinha, mas que faltava no caminho do auto-relato
+# (lacuna de cobertura D8). Este harness mede SO o auto-relato: o
+# aviso nao pode sumir na 2a renderizacao e nunca pode ser o feedback
+# do autoteste (e vice-versa).
+
+_T14_HARNESS_RELATO_JS = r"""
+const fs = require("fs");
+const vm = require("vm");
+const assert = require("assert");
+
+const APP_JS = process.argv[2];
+const src = fs.readFileSync(APP_JS, "utf8");
+const N = Number(process.argv[3] || 12);
+
+function makeEl(id) {
+  const el = {
+    id: id, value: "", textContent: "", innerText: "", className: "",
+    attrs: {}, _classes: new Set(),
+    setAttribute: function (k, v) { this.attrs[k] = v; },
+    removeAttribute: function (k) { delete this.attrs[k]; },
+    getAttribute: function (k) { return this.attrs[k]; },
+    addEventListener: function () {},
+    appendChild: function (c) { return c; },
+    querySelector: function () { return null; },
+    querySelectorAll: function () { return []; },
+    childNodes: [], focus: function () {},
+  };
+  el.classList = {
+    add: function (c) { el._classes.add(c); },
+    remove: function (c) { el._classes.delete(c); },
+    contains: function (c) { return el._classes.has(c); },
+    toggle: function (c, force) {
+      const on = force === undefined ? !el._classes.has(c) : !!force;
+      if (on) el._classes.add(c); else el._classes.delete(c);
+      return on;
+    },
+  };
+  return el;
+}
+
+/* A fila REAL: N palavras curadas (as do backend). */
+const PALAVRAS = [
+  ["hello", "olá"], ["good morning", "bom dia"], ["good night", "boa noite"],
+  ["bye", "tchau"], ["thanks", "obrigado"], ["please", "por favor"],
+  ["name", "nome"], ["friend", "amigo"], ["teacher", "professora"],
+  ["student", "estudante"], ["class", "aula"], ["book", "livro"],
+];
+
+function novoContexto() {
+  const els = {};
+  ["srs-painel", "srs-vazio", "srs-en", "srs-pt", "srs-exemplo",
+   "srs-contador", "srs-aviso", "srs-resposta", "srs-resposta-linha",
+   "srs-notas", "srs-feedback", "srs-erro", "srs-cartao",
+   "btn-modo-autoteste", "btn-modo-auto-relato", "btn-enviar-autoteste",
+   "progresso-lista", "plano-erro", "sessao-status"].forEach(function (id) {
+    els[id] = makeEl(id);
+  });
+  const ops = [];
+  const due = [];
+  for (let i = 0; i < N; i++) {
+    ops.push({ opportunity_id: 77 + i, vocab_id: 11 + i, en: PALAVRAS[i % 12][0],
+               unit_id: "A1-U1", review_due_at: "2026-12-10T00:00:00+00:00" });
+    due.push({ id: 11 + i, en: PALAVRAS[i % 12][0], pt: PALAVRAS[i % 12][1],
+               source: "curated", unit_id: "A1-U1",
+               due_at: "2026-12-10T00:00:00+00:00" });
+  }
+  const chamadas = [];
+  const ctx = {
+    console: console,
+    document: {
+      readyState: "loading",
+      addEventListener: function () {},
+      getElementById: function (id) { return els[id] || null; },
+      createElement: function (tag) { return makeEl(tag); },
+      querySelectorAll: function () { return []; },
+    },
+    window: {
+      location: { hash: "", search: "" },
+      localStorage: null,
+      isSecureContext: false,
+      addEventListener: function () {},
+    },
+    navigator: {},
+    setTimeout: setTimeout,
+    clearTimeout: clearTimeout,
+    setInterval: setInterval,
+    clearInterval: clearInterval,
+    fetch: function (caminho, opts) {
+      const opcoes = opts || {};
+      chamadas.push({
+        url: String(caminho),
+        method: opcoes.method || "GET",
+        body: opcoes.body ? JSON.parse(opcoes.body) : null,
+      });
+      const url = String(caminho);
+      const responder = function (status, corpo) {
+        return Promise.resolve({
+          ok: status >= 200 && status < 300, status: status,
+          json: function () { return Promise.resolve(corpo); },
+        });
+      };
+      if (url.indexOf("/api/learning/review/opportunities") >= 0) {
+        return responder(200, ops);
+      }
+      if (url.indexOf("/api/vocab/due") >= 0) return responder(200, due);
+      if (url.indexOf("/review") >= 0 && opcoes.method === "POST") {
+        return responder(200, { correct: true, score: 1.0,
+                                review_source: "revisado" });
+      }
+      return responder(200, {});
+    },
+  };
+  vm.createContext(ctx);
+  vm.runInContext(src, ctx);
+  ctx.carregarProgresso = async function () { return null; };
+  return { ctx: ctx, els: els, chamadas: chamadas };
+}
+
+(async function () {
+  /* ---------- (10) AUTO-RELATO: o aviso SOBREVIVE a re-renderizacao --- */
+  const c = novoContexto();
+  await c.ctx.carregarSrs();
+  assert.strictEqual(c.ctx.srsFila.length, N, JSON.stringify(c.ctx.srsFila.length));
+  c.ctx.trocarModoSrs("auto-relato");
+  await c.ctx.avaliarSrs({ getAttribute: function () { return "4"; } });
+
+  /* O request do auto-relato leva SO `{grade}` (nunca `response`). */
+  const posts = c.chamadas.filter(function (x) {
+    return x.method === "POST" && x.url.indexOf("/review") >= 0;
+  });
+  assert.strictEqual(posts.length, 1, JSON.stringify(posts));
+  assert.deepStrictEqual(Object.keys(posts[0].body), ["grade"], JSON.stringify(posts[0].body));
+
+  /* (10) O aviso do auto-relato esta VISIVEL depois da submissao. */
+  const aviso = c.els["srs-feedback"].textContent;
+  assert.ok(aviso.length > 0,
+    "(10) o aviso do auto-relato tem que ficar VISIVEL depois da submissao"
+    + " (fila de " + N + " itens): " + JSON.stringify(aviso));
+  assert.ok(aviso.indexOf("não vira evidência verificada") >= 0,
+    "(10) o auto-relato tem que avisar que nao vira evidencia verificada: "
+    + aviso);
+  /* NUNCA o feedback do autoteste (os canais nao se misturam). */
+  assert.ok(aviso.indexOf("Acertou") < 0,
+    "(10) o aviso do auto-relato nao pode ser o feedback do autoteste: " + aviso);
+  assert.ok(aviso.indexOf("Não é essa a tradução") < 0,
+    "(10) o aviso do auto-relato nao pode ser o feedback do autoteste: " + aviso);
+  if (N > 1) {
+    assert.strictEqual(c.els["srs-contador"].textContent,
+      "Palavra 2 de " + N, c.els["srs-contador"].textContent);
+  }
+
+  /* (10) A SOBREVIVENCIA: trocar de modo re-renderiza o card e o aviso
+   * NAO pode sumir — e' a unica distincao visivel entre os canais. */
+  c.ctx.trocarModoSrs("autoteste");
+  c.ctx.trocarModoSrs("auto-relato");
+  const avisoDepois = c.els["srs-feedback"].textContent;
+  assert.ok(avisoDepois.length > 0,
+    "(10) o aviso do auto-relato tem que SOBREVIVER a re-renderizacao do card"
+    + " (fila de " + N + " itens): " + JSON.stringify(avisoDepois));
+  assert.ok(avisoDepois.indexOf("não vira evidência verificada") >= 0,
+    "(10) o aviso do auto-relato tem que SOBREVIVER a re-renderizacao do card: "
+    + avisoDepois);
+  assert.ok(avisoDepois.indexOf("Acertou") < 0,
+    "(10) o aviso do auto-relato nao pode ser o feedback do autoteste: "
+    + avisoDepois);
+
+  console.log("NODE_TODO14_RELATO_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+
+
+def _t14_rodar_harness_relato(n=12):
+    """Roda o harness do AUTO-RELATO (node/vm) e devolve o resultado."""
+    node = _shutil.which("node")
+    if node is None:
+        pytest.skip("node nao disponivel neste ambiente")
+    with _tempfile.TemporaryDirectory() as tmp:
+        harness = Path(tmp) / "harness_relato.js"
+        harness.write_text(_T14_HARNESS_RELATO_JS, encoding="utf-8")
+        return _subprocess.run(
+            [node, str(harness), str(STATIC_DIR / "app.js"), str(n)],
+            capture_output=True, text=True, timeout=60,
+        )
+
+
+@pytest.mark.parametrize("n", [12, 2, 1])
+def test_todo14_steps_srs_auto_relato_sobrevive_a_re_renderizacao(n):
+    """(10) O aviso do auto-relato SOBREVIVE a uma re-renderizacao.
+
+    O aviso ("Nota registrada (auto-relato: nao vira evidencia
+    verificada)") e' a unica distincao VISIVEL entre os dois canais do
+    painel SRS. Uma re-renderizacao do card (trocar de modo) nao pode
+    faze-lo sumir — a mesma checagem de sobrevivencia que o caminho do
+    autoteste ja tinha.
+
+    Com 1 item o card some no fim da fila (a mascara do D5): o aviso
+    continua no DOM. Com 2+ itens o card RE-renderiza e o aviso tem que
+    continuar visivel.
+    """
+    run = _t14_rodar_harness_relato(n)
+    assert run.returncode == 0, run.stderr + run.stdout
+    assert "NODE_TODO14_RELATO_OK" in run.stdout
 
 
 def test_todo14_steps_srs_autoteste_grava_evidencia_verificada_no_servidor(client):
