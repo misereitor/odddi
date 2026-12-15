@@ -231,9 +231,18 @@ def _plano(client, unit_id=None):
 
 
 def _abrir_plano(client, unit_id=None):
-    """Abre a sessão de plano do dia (`plan/start`) e devolve o corpo."""
+    """Abre a sessão de plano do dia (`plan/start`) e devolve o corpo.
+
+    O `unit_id` vai no CORPO do `plan/start`: é ele que faz o servidor
+    recalcular o plano do dia com aquela unidade como a tarefa `new` —
+    sem ele, o `plan_id` do GET (`?unit_id=...`) não bate com o plano
+    recalculado e o `plan/start` devolve `409 plano_desatualizado`.
+    """
     plano = _plano(client, unit_id)
-    resp = client.post("/api/learning/plan/start", json={"plan_id": plano["plan_id"]})
+    corpo = {"plan_id": plano["plan_id"]}
+    if unit_id:
+        corpo["unit_id"] = unit_id
+    resp = client.post("/api/learning/plan/start", json=corpo)
     assert resp.status_code == 200, resp.text
     return resp.json()
 
@@ -1402,6 +1411,142 @@ def _plano_do_aluno(client, *, support_level, email="ana@example.com", user_id=N
     return user, plano, subs
 
 
+def _praticar_producao(client, unit_id, passo, *, prefixo):
+    """Pratica o `s3`/`s4` de uma unidade num dia (pela API).
+
+    A produção livre (`s4`) é o que põe a unidade na fila de repetição
+    e faz o `s4` ser reacessível como SUB-ITEM da tarefa `new` (o
+    outro caminho pelo qual o `s4` entra no plano).
+    """
+    sessao = _abrir_plano(client, unit_id=unit_id)
+    sid = int(sessao["session_id"])
+    itens = _itens_planos(sessao)
+    alvo = _item_por_step(itens, passo)
+    if alvo is None:
+        _encerrar(client, sid)
+        return False
+    indice = itens.index(alvo)
+    for posicao, item in enumerate(itens[:indice]):
+        resp = _submeter(
+            client,
+            sid,
+            item,
+            _resposta_do_item(item),
+            submission_id=f"{prefixo}-{posicao}-{item['item_id']}",
+        )
+        assert resp.status_code == 200, resp.text
+    resp = _submeter(client, sid, alvo, PRODUCAO, submission_id=f"{prefixo}-alvo")
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["evidence_state"] == "praticada"
+    _encerrar(client, sid)
+    return True
+
+
+def _plano_com_s4_na_tarefa_new(client, *, support_level, email):
+    """O plano de um aluno em que o `s4` aparece como SUB-ITEM da tarefa
+    `new` (e não só como `repeat`).
+
+    Esse é o OUTRO caminho pelo qual o `s4` entra no plano: quando a
+    unidade alvo já tem TODOS os seus itens fechados avaliados, a
+    tarefa `new` oferece a produção livre como sub-item. Sem este
+    cenário, a verificação do 8e cobria só o `s4` que chega como
+    `repeat` — e a vazão do ajuste para o `s4` DENTRO da tarefa `new`
+    passava despercebida.
+
+    O CENÁRIO (pelo mesmo caminho de produção do motor):
+      1. os itens FECHADOS de TODA a faixa são avaliados (pela API) —
+         sem isso, a tarefa `new` completa a bateria com itens de
+         OUTRA unidade e o `s4` nunca entra como sub-item;
+      2. o `s3` e o `s4` da unidade alvo são praticados;
+      3. no dia seguinte, a tarefa `new` da unidade alvo oferece o `s4`
+         como sub-item.
+    """
+    user = _aluno(client, email=email)
+    conn = db.get_connection()
+    try:
+        with conn:
+            conn.execute(
+                "UPDATE user_learning SET support_level = ? WHERE user_id = ?",
+                (support_level, int(user["id"])),
+            )
+    finally:
+        conn.close()
+
+    # (1) TODOS os itens FECHADOS da FAIXA avaliados — pela API.
+    #     (a tarefa `new` completa a bateria com itens de OUTRA unidade
+    #     da mesma faixa enquanto houver item fechado por avaliar).
+    #
+    #     Cada unidade é avaliada num DIA PROPRIO (o `plan/start` é
+    #     idempotente no mesmo dia: um segundo `plan/start` no mesmo
+    #     dia com outro `plan_id` é `409 plano_desatualizado`).
+    import app.learning as learn
+
+    unidades_a1 = [
+        str(u["id"]) for u in curriculum.all_units() if str(u.get("nivel")) == "A1"
+    ]
+    for indice, unit_id in enumerate(unidades_a1):
+        learn._relogio_do_servidor = lambda m=T0 + indice * DIA: m
+        try:
+            # O `plan/start` faz o ROLLOVER (encerra a sessao do dia
+            # anterior) ANTES de validar o `plan_id` — e o
+            # encerramento muda a fila de repeticao, logo muda o
+            # plano. Por isso o `plan_id` e lido DEPOIS do rollover:
+            # o `plan/start` e repetido ate casar (a 2a tentativa ja
+            # ve o plano estavel).
+            sessao = None
+            for _tentativa in range(3):
+                plano = _plano(client, unit_id=unit_id)
+                resp = client.post(
+                    "/api/learning/plan/start", json={"plan_id": plano["plan_id"]}
+                )
+                if resp.status_code == 200:
+                    sessao = resp.json()
+                    break
+                assert resp.status_code == 409, resp.text
+            assert sessao is not None, (
+                f"o plan/start nao casou para a unidade {unit_id}"
+            )
+            session_id = int(sessao["session_id"])
+            itens = _itens_planos(sessao)
+            for posicao, item in enumerate(itens):
+                if str(item.get("item_kind")) != "verificada":
+                    continue
+                resp = _submeter(
+                    client,
+                    session_id,
+                    item,
+                    _chave_da_ocorrencia(item),
+                    submission_id=f"s4new-{unit_id}-{posicao}-{item['item_id']}",
+                )
+                assert resp.status_code == 200, resp.text
+            _encerrar(client, session_id)
+        finally:
+            learn._relogio_do_servidor = lambda: T0
+
+    # (2) O `s3` e o `s4` da unidade alvo praticados (as DUAS producoes).
+    _praticar_producao(client, "A1-U1", "s3", prefixo="s4new-s3")
+    _praticar_producao(client, "A1-U1", "s4", prefixo="s4new-s4")
+
+    # (3) O dia seguinte: o `s4` entra como `repeat` E como sub-item da
+    #     tarefa `new` da unidade alvo.
+    learn._relogio_do_servidor = lambda: T0 + DIA
+    try:
+        plano = _plano(client, unit_id="A1-U1")
+    finally:
+        learn._relogio_do_servidor = lambda: T0
+    return user, plano
+
+    # O dia seguinte: o `s4` entra como `repeat` E como sub-item.
+    import app.learning as learn
+
+    learn._relogio_do_servidor = lambda: T0 + DIA
+    try:
+        plano = _plano(client, unit_id="A1-U1")
+    finally:
+        learn._relogio_do_servidor = lambda: T0
+    return user, plano
+
+
 def test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro(
     client, db_file
 ):
@@ -1531,8 +1676,24 @@ def test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro(
         f"{ids_sem} != {ids_alto}"
     )
 
-    # (vi) O `s4` NÃO RECEBE NENHUMA DAS DUAS (é a produção livre que
-    # conta para o domínio — regra 2).
+    # (vi) O AJUSTE NÃO VAZA PARA NENHUM OUTRO ITEM DO PLANO — nem
+    # para o `s4` (a produção livre que conta para o domínio, regra 2),
+    # nem para o `repeat`, nem para qualquer outro item.
+    #
+    # A verificação varre o PLANO INTEIRO (itens de topo E sub-itens):
+    # o apoio só pode ir para o `s3` e a exigência reduzida só para o
+    # `s2`. Um item de qualquer outro passo que os receba é uma VAZÃO
+    # — e esta é a rede que pega a mutação do motor que faz o ajuste
+    # vazar.
+    vazamentos_alto = _vazou_ajuste(plano_alto)
+    assert not vazamentos_alto, (
+        f"o ajuste do plateau vazou para fora do s3/s2: {vazamentos_alto}"
+    )
+    vazamentos_sem = _vazou_ajuste(plano_sem)
+    assert not vazamentos_sem, (
+        f"o ajuste do plateau vazou no cenário sem apoio: {vazamentos_sem}"
+    )
+
     # O `s4` só aparece no plano quando há fila de repetição; para
     # observá-lo, o aluno precisa de um `s3` já praticado.
     _sem_s4, plano_s4, subs_s4 = _plano_com_s4(
@@ -1540,11 +1701,18 @@ def test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro(
     )
     s4 = subs_s4.get("s4")
     assert s4 is not None, "o cenário do s4 não trouxe o item de produção livre"
+    # O `s4` NÃO recebe nenhuma das duas.
     assert s4.get("apoio") in (None, False), (
         f"o s4 recebeu o apoio do plateau: {s4.get('apoio')}"
     )
     assert s4.get("variante") == "normal", (
         f"o s4 recebeu a exigência reduzida: {s4.get('variante')}"
+    )
+    # E a varredura do plano INTEIRO (com o `s4` presente) também não
+    # acha vazamento — é o que pega o ajuste vazando para o `repeat`.
+    vazamentos_s4 = _vazou_ajuste(plano_s4)
+    assert not vazamentos_s4, (
+        f"o ajuste do plateau vazou no plano com o s4: {vazamentos_s4}"
     )
     # E o `s4` NUNCA entra na bateria (a produção livre não é `verificada`).
     ids_s4 = [
@@ -1554,6 +1722,85 @@ def test_ajuste_do_plateau_manifesta_nos_dois_destinos_e_em_nenhum_outro(
         if str(sub.get("item_kind")) == "verificada"
     ]
     assert not any(str(i).endswith("-s4-i1") for i in ids_s4), ids_s4
+
+    # (vii) O `s4` COMO SUB-ITEM DA TAREFA `new` (o OUTRO caminho pelo
+    # qual o `s4` entra no plano) — a varredura do plano inteiro tem de
+    # cobri-lo também. Sem este cenário, a vazão do ajuste para o `s4`
+    # dentro da tarefa `new` passava despercebida.
+    _sem_s4b, plano_s4b = _plano_com_s4_na_tarefa_new(
+        client, support_level="scaffold_alto", email="dora@example.com"
+    )
+    subs_s4b = [
+        sub
+        for item in plano_s4b["itens"]
+        for sub in (item.get("sub_itens") or [])
+        if str(sub.get("step_id") or "").endswith("-s4")
+    ]
+    assert subs_s4b, (
+        "o cenário não produziu o s4 como sub-item da tarefa `new`: "
+        f"{plano_s4b['itens']}"
+    )
+    for sub in subs_s4b:
+        assert sub.get("apoio") in (None, False), (
+            f"o s4 da tarefa `new` recebeu o apoio do plateau: {sub.get('apoio')}"
+        )
+        assert sub.get("variante") == "normal", (
+            f"o s4 da tarefa `new` recebeu a exigência reduzida: {sub.get('variante')}"
+        )
+    # E a varredura do plano INTEIRO (com o `s4` nos dois caminhos).
+    vazamentos_s4b = _vazou_ajuste(plano_s4b)
+    assert not vazamentos_s4b, (
+        f"o ajuste do plateau vazou no plano com o s4 da tarefa `new`: "
+        f"{vazamentos_s4b}"
+    )
+
+
+def _todos_os_itens(plano, *, incluir_sub=True):
+    """TODOS os itens do plano (de topo E os sub-itens), achatados.
+
+    O ajuste do plateau tem de ser verificado em TODOS eles — não
+    apenas no `s4`: a vazão do apoio (para o `repeat`, para o `s4`
+    dentro da tarefa `new`, para qualquer outro item) só é detectável
+    se a verificação varre o plano INTEIRO.
+    """
+    saida = []
+    for item in plano.get("itens") or []:
+        saida.append(item)
+        if not incluir_sub:
+            continue
+        for sub in item.get("sub_itens") or []:
+            saida.append(sub)
+    return saida
+
+
+def _vazou_ajuste(plano, *, rotulo_passo=None):
+    """Os itens do plano que receberam o AJUSTE do plateau indevidamente.
+
+    A VAZÃO é o apoio (`apoio=True`) ou a exigência reduzida
+    (`variante='curta'`) num item que NÃO é o destino da ação:
+      - o apoio só pode ir para o `s3`;
+      - a exigência reduzida só pode ir para o `s2`.
+    """
+    vazamentos = []
+    for item in _todos_os_itens(plano):
+        rotulo = str(item.get("step_id") or "").rsplit("-", 1)[-1]
+        if rotulo_passo is not None and rotulo != rotulo_passo:
+            continue
+        achados = []
+        if item.get("apoio") is True and rotulo != "s3":
+            achados.append("apoio")
+        if str(item.get("variante") or "") == "curta" and rotulo != "s2":
+            achados.append("exigencia_reduzida")
+        if achados:
+            vazamentos.append(
+                {
+                    "item_id": item.get("item_id"),
+                    "step_id": item.get("step_id"),
+                    "kind": item.get("kind"),
+                    "vazou": achados,
+                }
+            )
+    return vazamentos
 
 
 def _plano_com_s4(client, *, support_level, email):
