@@ -974,29 +974,55 @@ check_consistency() {
             echo "[check] FALHA: $f cita $autoritativo, mas o commit do codigo do smoke e $code_sha"
             rc=1
         fi
-        # todos os hashes citados em motivos de SKIPPED
-        local hashes
-        hashes="$(grep -oE 'SKIPPED \(registro de build .*commit .{1,3}[0-9a-f]{40}' "$f" \
-                  | grep -oE '[0-9a-f]{40}$' | sort -u)"
-        if [ -z "$hashes" ]; then
-            echo "[check] (nenhum motivo de SKIPPED de registro de build nesta saida)"
+
+        # --- os motivos de SKIPPED, MESMO QUEBRADOS EM LINHAS -------------
+        # O motivo real e quebrado (o texto entre `SKIPPED (` e o hash cai
+        # na linha seguinte). O checker normaliza as quebras ANTES de
+        # casar, e varre TODAS as ocorrencias do arquivo (nao so o
+        # headline).
+        local normalizado="$TMPV/normalized.$(basename "$f")"
+        tr '\n' ' ' < "$f" > "$normalizado"
+        # cada ocorrencia do motivo + o hash citado + se esta SUPERSEDED
+        local achados
+        achados="$(python3 - "$normalizado" "$f" <<'PYEOF'
+import re, sys
+normalizado, arquivo = sys.argv[1], sys.argv[2]
+texto = open(normalizado, encoding="utf-8").read()
+# motivo do SKIPPED do registro de build: com o hash 40-hex no fim
+padrao = re.compile(
+    r"SKIPPED\s*\(\s*registro de build\s.*?commit\s+`?([0-9a-f]{40})`?"
+    r"(?:[^)]*)",
+    re.S,
+)
+for m in padrao.finditer(texto):
+    inicio = m.start()
+    # a janela seguinte (ate 400 chars) diz se o bloco e SUPERSEDED
+    janela = texto[inicio:inicio + 600]
+    superseded = "SUPERSEDED" in janela
+    linha = texto.count("\n", 0, inicio) + 1
+    print("%s\t%s\t%s\t%s" % (arquivo, m.group(1), "1" if superseded else "0", linha))
+PYEOF
+)"
+        if [ -z "$achados" ]; then
+            echo "[check] (nenhum motivo de SKIPPED de registro de build encontrado em $f)"
         fi
-        local h n
-        for h in $hashes; do
+        local arq h sup linha n
+        while IFS=$'\t' read -r arq h sup linha; do
+            [ -n "$h" ] || continue
+            n=$(grep -c "^$arq	$h	" <<< "$achados")
             if [ "$h" = "$autoritativo" ]; then
-                n=$(grep -cE "SKIPPED \(registro de build .*commit .{1,3}$h" "$f")
-                echo "[check] OK: hash $h em $n motivo(s) de SKIPPED (== autoritativo)"
-            elif grep -q "SUPERSEDED" <<< "$(grep -E "commit .{1,3}$h" "$f")"; then
-                echo "[check] OK: hash $h aparece marcado como SUPERSEDED (rodada anterior)"
+                echo "[check] OK: hash $h em $n motivo(s) de SKIPPED (== autoritativo), linha(s) $linha"
+            elif [ "$sup" = "1" ]; then
+                echo "[check] OK: hash $h aparece marcado como SUPERSEDED (rodada anterior), linha $linha"
             else
-                echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo)"
+                echo "[check] FALHA: hash $h em um motivo de SKIPPED != autoritativo ($autoritativo), linha $linha de $f"
                 rc=1
             fi
-        done
+        done <<< "$achados"
     done
 
     # o script tem de imprimir o hash que ele mesmo checa
-    echo "[check] o script usa 'git rev-parse HEAD' em tempo de execucao (unica fonte)"
+    echo "[check] o script usa 'git log -1 --format=%H -- <os artefatos do smoke>' em tempo de execucao (unica fonte)"
     if [ $rc -ne 0 ]; then
         echo "[check] FALHA: a consistencia do hash do desfecho NAO se verifica" >&2
         exit 1
