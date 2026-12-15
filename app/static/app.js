@@ -229,7 +229,7 @@ function primeiroNome(displayName, email) {
 }
 
 /* Completeza do placement no cliente (o servidor tambem barra, 400):
- * valores = array alinhado a PLACEMENT_TASKS (strings ou {id,value}). */
+ * valores = array alinhado as tarefas do placement (strings ou {id,value}). */
 function placementFaltantes(valores) {
   var faltantes = [];
   var lista = Array.isArray(valores) ? valores : [];
@@ -553,19 +553,6 @@ function compararFrase(esperado, transcrito) {
   });
   return { esperado: listaEsp, transcrito: listaTra };
 }
-
-/* Perguntas do teste de nivel (placement): enunciados e opcoes, SEM as
- * respostas — quem pontua e o servidor (POST /api/learning/placement). */
-var PLACEMENT_TASKS = [
-  { id: "p1", kind: "choice", prompt_en: "Choose the correct word: She ___ a student.", options: ["is", "are", "am", "be"] },
-  { id: "p2", kind: "choice", prompt_en: "Choose the correct word: I ___ to school yesterday.", options: ["go", "went", "goes", "going"] },
-  { id: "p3", kind: "choice", prompt_en: "Choose the correct word: Where ___ you live?", options: ["do", "does", "are", "is"] },
-  { id: "p4", kind: "choice", prompt_en: "Choose the correct word: He has lived here ___ 2020.", options: ["since", "for", "from", "at"] },
-  { id: "p5", kind: "choice", prompt_en: "Choose the correct sentence ending: If it rains tomorrow, we ___.", options: ["will stay", "would have stayed", "stays", "stayed"] },
-  { id: "p6", kind: "choice", prompt_en: "Choose the correct word: The report ___ by the secretary yesterday.", options: ["wrote", "was written", "writes", "is write"] },
-  { id: "p7", kind: "written", prompt_en: "Write one sentence in English about yesterday. Use a past verb." },
-  { id: "p8", kind: "written", prompt_en: "Write one sentence in English explaining why learning English is useful. Use 'although' or 'because'." },
-];
 
 /* ---------------- utilidades de DOM / rede ---------------- */
 
@@ -2007,8 +1994,23 @@ async function esperarFimDaFala() {
 
 /* Fala da tutora na continua: microfone/VAD suspensos o tempo todo,
  * guarda de ~500ms anti-eco ao final e volta a escuta. Reusa o token
- * e o Interromper do R5 (sem simulacao de interrupcao por voz). */
+ * e o Interromper do R5 (sem simulacao de interrupcao por voz).
+ * AUTOPLAY (todo 18 (c)): com o toggle OFF, a voz continua NAO fala
+ * sozinha — nenhuma chamada automatica de TTS. O botao "Ouvir tutora"
+ * do balao continua disponivel (clique explicito). */
 async function falarPayloadVoz(payload) {
+  var autoplay = registrarDecisaoAutoplay("voz");
+  if (!autoplay) {
+    /* Sem autoplay: nao sintetiza, so volta a escutar. O botao
+     * "Ouvir tutora" do balao continua disponivel (clique explicito). */
+    if (!voz.active || voz.paused) return;
+    avisarToqueParaOuvir();
+    voz.guardUntil = Date.now() + 500;
+    if (voz.vad) voz.vad.reset();
+    voz.suspended = false;
+    definirEstadoVoz("vozPodeFalar", "Pode falar.");
+    return;
+  }
   voz.suspended = true;
   definirEstadoVoz("vozFalando", "A Mia está falando…");
   try {
@@ -3093,8 +3095,31 @@ async function carregarPlano() {
   }
 }
 
+/* Tarefas do placement: FONTE UNICA = GET /api/learning/placement/tasks
+ * (o curriculo e a fonte; o array duplicado no JS saiu no todo 18).
+ * O gloss PT-BR de cada item explica o que se pede — NUNCA da a
+ * resposta (regra 19). */
+var placementTarefas = [];
+var placementCarregando = false;
+var placementCarregou = false;
+
+function normalizarTarefasPlacement(dados) {
+  var lista = Array.isArray(dados) ? dados : [];
+  return lista.filter(function (t) {
+    return t && typeof t === "object" && typeof t.id === "string" && t.id;
+  }).map(function (t) {
+    return {
+      id: t.id,
+      kind: t.kind === "written" ? "written" : "choice",
+      prompt_en: String(t.prompt_en || ""),
+      gloss_pt: String(t.gloss_pt || ""),
+      options: Array.isArray(t.options) ? t.options.map(String) : [],
+    };
+  });
+}
+
 function valoresPlacement() {
-  return PLACEMENT_TASKS.map(function (task) {
+  return placementTarefas.map(function (task) {
     var campo = $("placement-" + task.id);
     return campo ? campo.value : "";
   });
@@ -3110,7 +3135,7 @@ function atualizarContadorPlacement() {
       ? "Todas as perguntas respondidas. Pronto para enviar!"
       : "Faltam " + faltantes.length + (faltantes.length === 1 ? " pergunta" : " perguntas");
   }
-  PLACEMENT_TASKS.forEach(function (task, indice) {
+  placementTarefas.forEach(function (task, indice) {
     var campo = $("placement-" + task.id);
     if (!campo) return;
     var falta = faltantes.indexOf(indice) >= 0;
@@ -3126,12 +3151,21 @@ function atualizarContadorPlacement() {
 
 function montarPlacement() {
   var form = $("form-placement");
-  if (!form || form.childNodes.length > 0) return;
-  PLACEMENT_TASKS.forEach(function (task) {
+  if (!form) return;
+  if (form.childNodes.length > 0) return;
+  placementTarefas.forEach(function (task) {
     var rotulo = document.createElement("label");
     rotulo.textContent = task.prompt_en;
     rotulo.setAttribute("for", "placement-" + task.id);
     form.appendChild(rotulo);
+    /* Gloss PT-BR: explica o que se pede, nunca revela a resposta. */
+    if (task.gloss_pt) {
+      var gloss = document.createElement("p");
+      gloss.className = "aviso gloss-pt";
+      gloss.setAttribute("data-gloss-task-id", task.id);
+      gloss.textContent = task.gloss_pt;
+      form.appendChild(gloss);
+    }
     var campo;
     if (task.kind === "choice") {
       campo = document.createElement("select");
@@ -3163,11 +3197,37 @@ function montarPlacement() {
   atualizarContadorPlacement();
 }
 
+/* Carrega as 8 tarefas do placement da API (fonte unica). Retorna a
+ * lista normalizada (vazia se a API falhar). */
+async function carregarTarefasPlacement() {
+  if (placementCarregando) return placementTarefas;
+  placementCarregando = true;
+  try {
+    var dados = await apiFetch("/api/learning/placement/tasks");
+    placementTarefas = normalizarTarefasPlacement(dados);
+    placementCarregou = true;
+    var form = $("form-placement");
+    /* So remounta se o form ainda nao tem os campos (nao perde o que o
+     * aluno ja digitou). */
+    if (form && !form.querySelector("[data-task-id]")) {
+      form.textContent = "";
+      montarPlacement();
+    }
+    return placementTarefas;
+  } catch (e) {
+    mostrarErro("placement-resumo",
+      "Não foi possível carregar as perguntas do teste de nível: " + e.message);
+    return [];
+  } finally {
+    placementCarregando = false;
+  }
+}
+
 async function enviarPlacement() {
-  montarPlacement();
+  await carregarTarefasPlacement();
   placementEnvioTentado = true;
   var faltantes = atualizarContadorPlacement();
-  var respostas = PLACEMENT_TASKS.map(function (task) {
+  var respostas = placementTarefas.map(function (task) {
     var campo = $("placement-" + task.id);
     return { id: task.id, value: campo ? campo.value : "" };
   });
@@ -3178,7 +3238,7 @@ async function enviarPlacement() {
       "Faltam " + faltantes.length + (faltantes.length === 1 ? " pergunta" : " perguntas")
         + ": responda todas antes de enviar."
     );
-    var primeiro = $("placement-" + PLACEMENT_TASKS[faltantes[0]].id);
+    var primeiro = $("placement-" + placementTarefas[faltantes[0]].id);
     if (primeiro && primeiro.focus) primeiro.focus();
     return;
   }
@@ -3190,7 +3250,7 @@ async function enviarPlacement() {
     var el = $("placement-resultado");
     if (el) {
       el.textContent = "Sua estimativa de nível: " + dados.nivel
-        + " (pontuação " + dados.score + " de " + PLACEMENT_TASKS.length + ")";
+        + " (pontuação " + dados.score + " de " + placementTarefas.length + ")";
     }
     var explicacao = $("placement-explicacao");
     if (explicacao) {
@@ -3461,6 +3521,13 @@ function initPratica() {
   carregarFrases();
 }
 
+/* Hash do boot da pagina: #placement (teste de nivel), #revisao (painel
+ * SRS) e #pratica (pratica de frases). Sem '#' e em minusculas. */
+function hashDoBoot() {
+  if (typeof window === "undefined") return "";
+  return String(window.location.hash || "").replace(/^#/, "").toLowerCase();
+}
+
 async function initPlano() {
   ligarRetryPlano();
   ligarRetryProgresso();
@@ -3471,17 +3538,25 @@ async function initPlano() {
 
   var btnPlacement = $("btn-refazer-placement");
   if (btnPlacement) {
-    btnPlacement.addEventListener("click", function () {
-      montarPlacement();
+    btnPlacement.addEventListener("click", async function () {
+      await carregarTarefasPlacement();
       var secao = $("secao-placement");
       if (secao) secao.classList.remove("oculto");
     });
   }
-  /* R2: vindo do onboarding (/plano#placement), abre o teste direto. */
-  if (typeof window !== "undefined" && window.location.hash.indexOf("placement") >= 0) {
-    montarPlacement();
+  /* Hash no boot: #placement abre o teste, #revisao o painel SRS,
+   * #pratica a pratica de frases. */
+  var hash = hashDoBoot();
+  if (hash.indexOf("placement") >= 0) {
+    await carregarTarefasPlacement();
     var secaoHash = $("secao-placement");
     if (secaoHash) secaoHash.classList.remove("oculto");
+  }
+  if (hash.indexOf("revisao") >= 0) {
+    await carregarSrs();
+  }
+  if (hash.indexOf("pratica") >= 0) {
+    await carregarFrases();
   }
   var btnEnviarPlacement = $("btn-enviar-placement");
   if (btnEnviarPlacement) btnEnviarPlacement.addEventListener("click", enviarPlacement);
@@ -3786,7 +3861,6 @@ if (typeof module !== "undefined" && module.exports) {
     autoplayDecisionText: autoplayDecisionText,
     confidencePercent: confidencePercent,
     pickProgress: pickProgress,
-    PLACEMENT_TASKS: PLACEMENT_TASKS,
     RASCUNHO_MENSAGEM_CHAVE: RASCUNHO_MENSAGEM_CHAVE,
     RASCUNHO_TRANSCRICAO_CHAVE: RASCUNHO_TRANSCRICAO_CHAVE,
     AUTOPLAY_CHAVE: AUTOPLAY_CHAVE,
