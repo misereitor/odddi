@@ -1,0 +1,359 @@
+===============================================================
+EVIDENCIA — todo 5: app/level.py (faixa curricular adaptativa,
+limiares distintos e plateau)
+worktree : /opt/odddi-wt/plano-estudo-real-wave1
+branch   : feature/plano-estudo-real-wave1
+data     : 2026-12-14
+base     : 87c9173 (todo 2/4) / bb19cb4 (todo 3) / 919c7d7 (todo 1)
+commits  : 1c66bcb (esqueleto) -> 4827dfc (testes) -> 1cf2e3e (recuo x plateau,
+           atomicidade) -> dafba7b (entrada malformada = no-op)
+arquivos : app/level.py (novo) + tests/test_level.py (novo) — NADA mais
+===============================================================
+
+### 1. CMD: python3 -m pytest -q tests/test_level.py
+.........................................                                [100%]
+41 passed in 3.74s
+
+### 2. CMD: python3 -m pytest -q   (SUITE COMPLETA = GATE DE COMMIT) — RUN 1
+........................................................................ [ 90%]
+............................................                             [100%]
+476 passed in 115.05s (0:01:55)
+
+### 3. CMD: python3 -m pytest -q   (SUITE COMPLETA) — RUN 2 (flaky check)
+........................................................................ [ 90%]
+............................................                             [100%]
+476 passed in 100.31s (0:01:40)
+=> 2 execuções IDÊNTICAS (476 passed): sem flakiness.
+
+### 3b. CMD: python3 -m pytest -q   (SUITE COMPLETA, após o último commit)
+........................................................................ [ 75%]
+........................................................................ [ 90%]
+..............................................                           [100%]
+478 passed in 75.46s (0:01:15)
+(+2 = os 2 testes de malformed_input do commit dafba7b)
+
+### 4. CMD: python3 -m pytest -q tests/test_level.py -k "promote or plateau or manual"  (QA happy do brief)
+...........                                                              [100%]
+11 passed, 30 deselected in 2.58s
+
+### 5. CMD: python3 -m pytest -q tests/test_level.py -k "insufficient or demote or legacy_null or single_trigger"  (QA failure do brief)
+...........                                                              [100%]
+11 passed, 30 deselected in 2.18s
+### 6. CMD: python3 -m ruff check app/level.py tests/test_level.py
+All checks passed!
+
+### 7. CMD: python3 -m py_compile app/level.py tests/test_level.py
+(compila — exit 0)
+
+### 8. RELOGIO INJETAVEL (nenhum datetime.now() direto no motor)
+$ grep -nE 'datetime\.now\(\)|datetime\.today\(\)|date\.today\(\)|time\.time\(\)' app/level.py
+46:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+=> 0 ocorrencias NO CODIGO (a unica mencao e o docstring; o clock entra por
+   now= / db._now_arg, como manda o plano).
+
+### 9. ISOLAMENTO DE DOMINIO (o motor nao importa FastAPI)
+$ grep -nE 'import fastapi|from fastapi' app/level.py
+=> 0 ocorrencias
+
+### 10. SEM uuid/random no motor
+$ grep -nE '\b(import uuid|import random|uuid\.|random\.)' app/level.py
+=> 0 ocorrencias
+
+### 11. SQL PARAMETRIZADO (sem f-string em SQL no modulo novo)
+$ grep -nE 'f"(SELECT|INSERT|UPDATE|DELETE)' app/level.py
+=> 0 ocorrencias
+
+### 12. SEM escrita em disco a partir do modulo
+$ grep -nE '\bopen\(|Path\(.*\)\.write|\.write_text' app/level.py
+=> 0 ocorrencias
+
+### 13. ISOLAMENTO DE USUARIO (anti-enumeracao)
+`evaluate_session` filtra SEMPRE por `user_id`:
+  - _ler_sessao:  "WHERE id = ? AND user_id = ?"
+  - _ler_sessoes: "WHERE user_id = ?"
+  - _ler_tentativas: "WHERE user_id = ? ORDER BY id ASC"
+Teste: `test_single_trigger_unknown_session_is_a_noop` (sessao 999999 de
+outro usuario -> no-op, nada muda).
+
+===============================================================
+MANUAL-QA EXECUTADO DE VERDADE
+Script: .omo/qa_task5_level.py   (DB TEMPORÁRIO, nunca o de produção)
+CMD: python3 .omo/qa_task5_level.py
+===============================================================
+
+=== (a) promoção de A1→A2 com as 4 condições ===
+[OK  ] (a) decisão = promover — promover
+[OK  ] (a) nivel gravado = A2 — A2
+[OK  ] (a) level_source = adaptive — adaptive
+[OK  ] (a) level_reason não vazio
+[OK  ] (a) 1 entrada no histórico — 1
+[OK  ] (a) entrada {from:'A1', to:'A2'} — {"at": "2026-12-11T12:00:00+00:00", "evidence": {"bateria_sessao_avaliada": {"accuracy": 1.0, "acertos": 3, "item_ids":
+[OK  ] (a) placement_taken_at intacto
+
+=== (b) cada condição ausente nomeada no `reason` ===
+[OK  ] (b1) sem retenção → não promove — manter
+[OK  ] (b1) reason cita retenção — faixa mantida em A1: retenção insuficiente (0.25 < 0.80)
+[OK  ] (b1) nivel segue A1
+[OK  ] (b2) sem sondagem → não promove — manter
+[OK  ] (b2) reason cita sondagem — faixa mantida em A1: faltou evidência de itens da faixa seguinte: sondagem não realizada (a sessão não contém
+[OK  ] (b3) sondagem errada → não promove — manter
+[OK  ] (b3) reason cita 'sondagem não acertada' — faixa mantida em A1: faltou evidência de itens da faixa seguinte: sondagem não acertada (score 0.0 < 0.80)
+[OK  ] (b4) sondagem desconhecida → não promove — manter
+[OK  ] (b4) reason cita 'sondagem não verificada' — faixa mantida em A1: faltou evidência de itens da faixa seguinte: sondagem não verificada (evidence_state='des
+[OK  ] (b5) bateria 2/3 → não promove — manter
+[OK  ] (b5) reason cita 'evidência insuficiente: 2 de 3' — faixa mantida em A1: evidência insuficiente para ajustar a faixa: 1 sessão(ões) elegível(is) encerrada(s) com
+
+=== (c) `3/3, 3/3, 0/3` NÃO promove ===
+[OK  ] (c) janela = as 2 mais recentes — [14, 15]
+[OK  ] (c) accuracy da sessão da sondagem = 0/3 — 0.0
+[OK  ] (c) NÃO promove — manter
+[OK  ] (c) nivel segue A1
+[OK  ] (c) janela de OFERTA continua aberta (2 mais antigas) — [13, 14]
+
+=== (d) plateau grava `support_level` + as DUAS ações ===
+[OK  ] (d) plateau detectado
+[OK  ] (d) DUAS ações nomeadas e distintas — ['aumentar_apoio', 'reduzir_exigencia']
+[OK  ] (d) destinos distintos s3/s2 (s4 nunca) — ['s3', 's2']
+[OK  ] (d) support_level GRAVADO = scaffold_alto — scaffold_alto
+[OK  ] (d) nivel INALTERADO (A1) — A1
+[OK  ] (d) reason cita 'sem ganho' — faixa mantida em A1: retenção insuficiente (coorte de oportunidades curadas com 0 itens; m
+[OK  ] (d) contagem da bateria intacta (BAND_MIN_VERIFIED_ITEMS == 3) — 3
+
+=== (e) `manual` pausa e o re-teste de placement retoma ===
+[OK  ] (e) manual PAUSA o motor — pausado_manual
+[OK  ] (e) nivel não muda — A1
+[OK  ] (e) level_source continua manual — manual
+[OK  ] (e) reason cita a pausa — ajuste manual do aluno — estimativa automática pausada
+[OK  ] (e) re-teste de placement RETOMA o motor — promover
+[OK  ] (e) nivel = A2 após retomar — A2
+
+=== (f) `evaluate_session` 2x = 1 entrada de histórico ===
+[OK  ] (f) 1ª = promover — promover
+[OK  ] (f) 2ª = no-op (ignorar) — ignorar
+[OK  ] (f) 2ª não mudou nada
+[OK  ] (f) exatamente 1 entrada no histórico — 1
+[OK  ] (f) band_evaluated_at gravado — 2026-12-11T12:00:00+00:00
+
+=== (g) `estimate_band` NÃO escreve ===
+[OK  ] (g) banco INALTERADO por estimate_band — antes={'nivel': 'A1', 'level_source': 'placement', 'support_level': 'scaffold_medio', 'level_reason': None, 'level_confidence': None, 'level_updated_at': None, 'level_history_json': None, 'sessoes_avaliadas': 0, 'tentativas': (13, 13)} depois={'nivel': 'A1', 'level_source': 'placement', 'support_level': 'scaffold_medio', 'level_reason': None, 'level_confidence': None, 'level_updated_at': None, 'level_history_json': None, 'sessoes_avaliadas': 0, 'tentativas': (13, 13)}
+[OK  ] (g) nenhuma sessão marcada como avaliada
+[OK  ] (g) histórico ainda vazio
+
+=== (h) casos-limite adversariais ===
+[OK  ] (h) sessão inexistente → no-op — ignorar
+[OK  ] (h) sessão aberta → no-op — ignorar
+[OK  ] (h) sessão aberta NÃO é marcada como avaliada
+[OK  ] (h) details_json corrompido → lido sem exceção — manter
+[OK  ] (h) session_id string → no-op (sem exceção) — ignorar
+[OK  ] (h) session_id None → no-op (sem exceção) — ignorar
+[OK  ] (h) user_id string → no-op (sem exceção) — ignorar
+[OK  ] (h) estimate_band com user_id malformado → no-op — ignorar
+
+=== RESULTADO ===
+TODAS AS VERIFICAÇÕES DO MANUAL-QA PASSARAM
+[cleanup] DB temporário removido: /tmp/qa-task5-fcjj06ir
+
+===============================================================
+RESULTADO DE CADA CASO DE ACEITAÇÃO (41 testes, tests/test_level.py)
+===============================================================
+(1)  1 sessão elegível -> faixa NÃO muda, confidence < 1
+     -> test_insufficient_one_session_does_not_move_band_and_confidence_below_one
+(2)  2 sessões sem sondagem e sem retenção -> NÃO avança, reason nomeia as 2
+     -> test_insufficient_without_sondagem_and_retention_names_both_conditions
+(3)  4 condições cumulativas -> A1 vira A2, adaptive, 1 entrada no historico
+     -> test_promote_a1_to_a2_with_all_four_conditions
+     -> test_promote_requires_sondagem_verified_and_correct
+(3b) cada condicao ausente impede e e nomeada:
+     (i)   sessão aberta        -> test_promote_blocked_when_session_is_not_encerrada
+     (ii)  bateria 2 de 3       -> test_promote_blocked_when_battery_incomplete_names_the_count
+     (iii) sondagem errada     -> test_promote_blocked_when_sondagem_wrong_names_it
+     (iii2) sondagem `desconhecida` -> test_promote_requires_sondagem_verified_and_correct
+     (iv)  sondagem pulada      -> test_promote_blocked_when_sondagem_skipped_names_it
+     (v)   plateau (motor)     -> test_plateau_returns_two_named_actions_and_persists_support_level
+                                  test_plateau_does_not_change_the_battery_size
+                                  test_support_level_mapping_is_fixed
+(3c) sondagem NUNCA altera a accuracy da bateria (3/3 continua 3/3)
+     -> test_sondagem_errada_nao_altera_accuracy_da_bateria
+(3d) JANELA DE PROMOÇÃO = as 2 mais RECENTES (caso limite 3/3,3/3,0/3)
+     -> test_promotion_window_takes_two_most_recent_not_the_two_best
+     -> test_offer_window_keeps_authorization_open_in_the_limit_case
+     -> test_retention_dropped_between_assembly_and_finish_blocks_promotion
+     -> test_battery_dedup_counts_distinct_item_ids
+     -> test_battery_uses_the_most_recent_occurrence
+(4)  2 sessões com accuracy 0.2 -> A2 recua para A1
+     -> test_demote_a2_to_a1_with_two_low_accuracy_sessions
+     -> test_demote_requires_two_sessions
+     -> test_demote_has_precedence_over_plateau
+(5)  3 sessões sem ganho -> DUAS ações nomeadas + support_level GRAVADO
+     -> test_plateau_returns_two_named_actions_and_persists_support_level
+     -> test_sem_scaffold_means_no_actions
+(6)  evidência incompleta -> nada muda
+     -> test_insufficient_abandoned_session_changes_nothing
+     -> test_insufficient_session_without_verified_items_changes_nothing
+(7)  'manual' PAUSA o motor
+     -> test_manual_source_pauses_the_band_motor
+     -> test_legacy_null_source_does_not_pause_the_motor  (NULL legado NAO pausa)
+     -> test_onboarding_source_does_not_pause_the_motor  (onboarding NAO pausa)
+     -> test_placement_retake_resumes_the_motor           (re-teste retoma)
+(8)  placement_taken_at imutavel
+     -> test_placement_taken_at_is_immutable_on_adaptive_change
+(9)  level_history_json acumula, a primeira nunca e reescrita
+     -> test_level_history_accumulates_and_never_rewrites
+     -> test_apply_band_change_appends_to_history_and_keeps_placement
+     -> test_apply_band_change_appends_without_rewriting_the_first_entry
+(10) gatilho unico
+     -> test_single_trigger_evaluate_twice_writes_one_history_entry
+     -> test_single_trigger_open_session_is_a_noop
+     -> test_single_trigger_unknown_session_is_a_noop
+(11) a faixa da sessao e FIXADA no inicio (assignment_json)
+     -> test_band_is_fixed_in_assignment_json_for_the_running_session
+(v)  estimate_band e LEITURA PURA
+     -> test_estimate_band_never_writes
+     -> test_estimate_band_returns_the_contracted_keys
+(+)  atomicidade (regra 17): o conn= do chamador carrega a faixa E o
+     band_evaluated_at
+     -> test_evaluate_session_with_caller_connection_is_atomic
+(+)  malformed_input: identificador malformado = no-op (nunca exceção)
+     -> test_malformed_identifiers_are_noop_not_exception
+     -> test_corrupted_details_json_is_read_without_exception
+
+===============================================================
+ADVERSARIAIS
+===============================================================
+malformed_input   : SONDADO. Sessão inexistente (999999) -> no-op, sem
+                     exceção (test_single_trigger_unknown_session_is_a_noop +
+                     QA (h)). `details_json` CORROMPIDO ("NAO-E-JSON") lido
+                     sem exceção: `_detalhes()` devolve {} e o score cai no
+                     fallback acertos/total (QA (h) +
+                     test_corrupted_details_json_is_read_without_exception).
+                     `session_id`/`user_id` malformados (string, None) ->
+                     NO-OP, nunca ValueError/TypeError: o motor devolve
+                     `decisao='ignorar'` e a rota decide o 4xx
+                     (test_malformed_identifiers_are_noop_not_exception +
+                     QA (h)).
+stale_state       : SONDADO. (a) evaluate_session 2x na MESMA sessão -> a 2ª
+                     é no-op e o histórico fica com 1 entrada
+                     (test_single_trigger_evaluate_twice_writes_one_history_entry
+                     + QA (f)). (b) a sessão já avaliada (band_evaluated_at
+                     gravado) NUNCA é reavaliada — o UPDATE tem
+                     `band_evaluated_at IS NULL` e o `rowcount == 0` aborta
+                     como corrida. (c) a retenção é RELIDA no instante do
+                     `finish`: o teste
+                     test_retention_dropped_between_assembly_and_finish_blocks_promotion
+                     planta a coorte com 1.0 na montagem e a baixa antes do
+                     finish -> a faixa NÃO sobe e o reason cita a retenção.
+dirty_worktree    : VERIFICADO. `git status --short` antes do commit final:
+                     apenas `.omo/` (não rastreado, fora do escopo) e
+                     `__pycache__/`. Nenhum arquivo do escopo alheio
+                     alterado — `git diff --stat` do commit mostra SO
+                     `app/level.py` e `tests/test_level.py`.
+misleading_success_output : VERIFICADO PELO BANCO, não pelo relatório. O
+                     QA (g) tira uma ASSINATURA do `user_learning` +
+                     contagem de sessões marcadas + contagem de tentativas
+                     ANTES e DEPOIS de 5 chamadas de `estimate_band` e
+                     compara os dicionários: idênticos. O QA (f) relê o
+                     `level_history_json` e o `band_evaluated_at` no banco.
+flaky_tests       : VERIFICADO. A suite completa rodou 2x seguidas:
+                     476 passed / 476 passed, tempos 115.05s e 100.31s.
+                     O relógio é injetado em TODOS os testes do módulo
+                     (nenhuma dependência de `datetime.now()`).
+
+NAO APLICAVEIS (motivo em 1 linha):
+  prompt_injection       : NAO APLICAVEL — o modulo nao consome texto do
+                           aluno nem prompt do LLM (a evidencia vem do
+                           `attempts`, com score calculado em Python); nao
+                           existe entrada de texto que possa carregar
+                           injecao.
+  cancel/resume          : NAO APLICAVEL — o todo nao tem fase
+                           cancelavel: a avaliacao e uma transacao
+                           atomica de leitura+decisao, sem estado
+                           intermediario a retomar.
+  hung_commands          : NAO APLICAVEL — o modulo nao faz rede, nao
+                           chama LLM, nao espera por processo externo; o
+                           unico I/O e o SQLite local (DB temporario no
+                           QA).
+  repeated_interruptions  : NAO APLICAVEL — a transacao e
+                           `BEGIN IMMEDIATE` com ROLLBACK em erro e o
+                           gatilho unico (band_evaluated_at) torna a
+                           reexecucao idempotente; nao ha estado parcial
+                           a reconciliar apos interrupcao.
+
+===============================================================
+DECISOES DE PROJETO (para o revisor)
+===============================================================
+1. PRECEDENCIA DO RECUO SOBRE O PLATEAU. A regra 8 manda responder ao
+   plateau com DUAS ações de apoio; a regra 9 manda recuar com 2 sessões
+   <= 0.40. Um aluno com 3 sessões a 0/3 satisfaz AS DUAS. O motor
+   escolhe o RECUO (a faixa estava grande demais) e o plateau so age
+   quando NAO ha recuo. Sem essa precedencia, o teste (4) do brief
+   (2 sessões a 0.2 -> recua) quebraria, porque 3 sessoes sem ganho
+   disparariam o plateau antes. Teste:
+   test_demote_has_precedence_over_plateau.
+
+2. JANELAS SEPARADAS, UMA SO IMPLEMENTACAO. `offer_window()` (as 2 mais
+   ANTIGAS que satisfazem accuracy + retencao) e a janela de promocao (as
+   2 mais RECENTES com bateria fechada, selecionadas SEM filtrar por
+   accuracy) sao dois conjuntos lidos em dois instantes diferentes — e o
+   caso limite `3/3, 3/3, 0/3` so e coerente por isso. O `offer_window`
+   e a MESMA selecao que o todo 4 usa na montagem (a regra 9 pede "o
+   mesmo codigo nos dois lados").
+
+3. A BATERIA E DA FAIXA ATUAL. Regra 15: "todos da faixa atual". O
+   filtro e por `unit_id`/`item_id` comecando com a faixa (`A1-`), o que
+   tambem garante que a sondagem (faixa seguinte) nunca entra.
+
+4. O SCORE DA BATERIA VEM DA OCORRENCIA ATIVA. O `item_id` repetido
+   (repeat -> new) conta UMA vez e vale o score da ocorrencia MAIS
+   RECENTE (aceite 3d (vi)).
+
+5. CONFIANCA = FRAÇÃO DAS SESSOES QUE SUSTENTAM. `sustentam / max(n,
+   LEVEL_MIN_SESSIONS)`: com 1 sessão so, a confiança nunca chega a 1
+   (aceite (1) pede `confidence < 1`).
+
+6. `support_level` SO MUDA NO PLATEAU. Sem plateau, o motor NAO mexe no
+   apoio (o valor vigente do `user_learning` e' preservado); o plateau
+   grava `scaffold_alto` (as DUAS acoes). O mapeamento FIXO esta em
+   `SUPPORT_ACTIONS`: `sem_scaffold` = 0 acoes; `scaffold_medio` = apoio
+   no `s3`; `scaffold_alto` = apoio no `s3` + `s2` curto. O `s4` nunca
+   recebe nenhuma e nenhuma acao altera a contagem da bateria.
+
+7. `estimate_band` NAO ESCREVE. Comprovado no QA (g) por assinatura do
+   banco antes/depois. Quem persiste o plateau e o `evaluate_session`
+   (o unico escritor).
+
+8. RELOGIO INJETAVEL EM TODO O MOTOR. `db._now_arg(now)`, sem
+   `datetime.now()` no codigo (ver item 8 acima).
+
+9. O ROTULO E "FAIXA DE TRABALHO". Nenhuma string do modulo (nem
+   docstring, nem `reason`) chama a faixa de "nivel CEFR comprovado"; o
+   termo usado e' "faixa de trabalho" / "faixa curricular". O
+   `placement_taken_at` continua significando "completou o teste" e
+   NUNCA e' reescrito pelo motor.
+
+===============================================================
+ESCOPO (nada fora dos 2 arquivos)
+===============================================================
+$ git diff --stat 1c66bcb~1 dafba7b -- app/level.py tests/test_level.py
+ app/level.py        | 1258 ++++++++++++++++++++++++++++++++++++++++++++
+ tests/test_level.py | 1435 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 2693 insertions(+)
+
+Cada commit do todo toca SÓ os 2 arquivos do escopo:
+  1c66bcb  app/level.py        | 1200 +++++
+  4827dfc  tests/test_level.py | 1239 +++++
+  1cf2e3e  app/level.py + tests/test_level.py
+  dafba7b  app/level.py + tests/test_level.py
+
+NAO TOUCADO: app/db.py, app/curriculum.py, app/scoring.py,
+app/curriculum.json, app/tutor.py, app/learning.py, app/static/*, docs/*,
+e NENHUM teste existente (tests/test_scoring.py, tests/test_curriculum.py,
+tests/test_migration_v10.py, tests/test_learning.py, tests/test_redesign*.py,
+tests/test_stt_api.py, tests/test_tutor.py, tests/test_redesign6.py).
+A suite completa verde (476 passed) PROVA que nada existente quebrou.
+
+NAO FEITO (por estar fora do escopo deste todo):
+  - a promocao disparada pelo `plan/finish` (todo 7, dono da rota);
+  - a oferta da sondagem no plano do dia (todo 4, dono do plano);
+  - o EFEITO do `support_level` no plano do dia seguinte (todo 20, que
+    e' o primeiro a reunir os produtores do motor de faixa e do motor de
+    plano). O `support_level` gravado aqui e' o campo que o todo 4 le.
