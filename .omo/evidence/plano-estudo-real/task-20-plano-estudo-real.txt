@@ -494,10 +494,39 @@ testes — 5 novos, 0 alterado, 0 removido.
     (`monkeypatch` de `DB_PATH` → `tmp_path`).
 
 ==============================================================================
-10) O `git diff --stat` FINAL
+10) O `git diff --stat` FINAL (base 4bd3f69 → HEAD)
 ==============================================================================
 
-  (no commit final deste arquivo — ver `git show --stat HEAD`)
+   .omo/evidence/plano-estudo-real/SUMMARY.md         |  116 ++
+   .../plano-estudo-real/task-1-plano-estudo-real.txt |  393 +++++
+   .../task-12-plano-estudo-real.txt                  |    2 +-
+   .../plano-estudo-real/task-15-plano-estudo-real.txt |  296 ++++
+   .../task-16-plano-estudo-real.txt                  |    2 +-
+   .../plano-estudo-real/task-19-plano-estudo-real.txt |  893 ++++++++++++
+   .../plano-estudo-real/task-2-plano-estudo-real.txt |  447 ++++++
+   .../plano-estudo-real/task-20-plano-estudo-real.txt |  504 +++++++
+   .../plano-estudo-real/task-3-plano-estudo-real.txt |  130 ++
+   .../plano-estudo-real/task-5-plano-estudo-real.txt |  359 +++++
+   .../plano-estudo-real/task-6-plano-estudo-real.txt |  346 +++++
+   .../plano-estudo-real/task-7-plano-estudo-real.txt |    4 +-
+   .omo/notepads/task20.md                            |  103 +++
+   .../plano-estudo-real => qa}/qa-todo11-srs.py      |    0
+   .../plano-estudo-real => qa}/qa_task10.py          |    0
+   .../plano-estudo-real => qa}/qa_task13.py          |    0
+   .../plano-estudo-real => qa}/qa_task14.py          |    0
+   .../plano-estudo-real => qa}/qa_task16.py          |    0
+   .../plano-estudo-real => qa}/qa_task17.py          |    0
+   .../plano-estudo-real => qa}/qa_task18.py          |    0
+   .../{evidence/plano-estudo-real => qa}/qa_task4.py |    0
+   .../{evidence/plano-estudo-real => qa}/qa_task9.py |    0
+   tests/test_regressao_e2e.py                        | 1512 ++++++++++++++++++++
+  23 files changed, 5103 insertions(+), 4 deletions(-)
+
+  As 4 linhas alteradas (`-4`) são as 4 substituições de saneamento
+  descritas na seção 5 — nenhuma linha probatória foi removida.
+
+  `.omo/briefs/` NÃO é versionado por este branch (o `git rm --cached`
+  o desversionou: o dono é o root).
 
 ==============================================================================
 FIM DA EVIDÊNCIA DO TODO 20
