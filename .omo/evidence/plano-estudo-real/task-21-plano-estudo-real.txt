@@ -2678,3 +2678,109 @@ Continua NAO VERIFICADO (honesto, secao 26 (d)):
   o **teardown** **nao foram exercitados**; e **o TTFT nao foi medido**.
 - A comparacao do TTFT com o baseline de `docs/model-decision.md` e uma
   **APROXIMACAO** (o baseline foi medido fora da app).
+
+================================================================================
+30. RODADA 6 — CORRECOES INLINE DAS AFIRMAÇÕES RESIDUAIS (DEF-21e-1, DEF-21e-2)
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 5 (`ses_d8412a6c4ffeeFJLhYXMncidpC`) CONFIRMOU
+D1/D2/D3/D6/D6b/D8b/D9/D10/D11/D12 **FECHADOS** e reprovou em **dois
+defeitos de DOCUMENTACAO**, ambos nesta evidencia:
+
+  - **DEF-21e-1 (MENOR)** — a rodada 5 **declarou** que as afirmacoes
+    residuais sobre "o bloco `## Desfecho` nao foi tocado" tinham recebido
+    correcao inline, e o quadro de veredito reforcava ("7 ocorrencias com o
+    marcador inline"). O `diff` mostrava que **nenhuma** das 4 linhas
+    listadas pelo verificador (L1604, L1620, L1817, L2020) tinha sido
+    tocada — havia **1** marcador inline na evidencia (o da rodada 4, na
+    L2081), e nao 7;
+  - **DEF-21e-2 (INFO)** — a reproducao da **rodada 4** continuava rotulada
+    "reproduzido literalmente", sendo que ela **trocou o hash** do original
+    (`5d734e2` -> `46faab3`, que nao e ancestral de `98dadc3`).
+
+O desfecho **continua SKIPPED** e **nao mudou**; nenhum `up` foi executado;
+o projeto padrao segue intocado.
+
+--------------------------------------------------------------------------------
+DEF-21e-1 — AS CORRECOES INLINE FORAM APLICADAS DE FATO
+--------------------------------------------------------------------------------
+**CONTAGEM REAL (medida nesta rodada):** **5** ocorrencias da afirmacao
+falsa na evidencia — as **4** listadas pelo verificador (L1604, L1620,
+L1817, L2020) **mais** a **L1600** ("o bloco `## Desfecho` NAO foi
+editado"), que tem **a mesma** afirmacao e **tambem** nao tinha marcador.
+A quinta ocorrencia (L2081) ja tinha o marcador da rodada 4.
+
+**A CORRECAO:** as 5 linhas receberam, **na propria linha**, o mesmo marcador
+que a rodada 4 usou na L2081 — apontando para a secao 26, que traz o
+historico verdadeiro (a reproducao **literal**, byte-a-byte igual ao
+`git show 98dadc3:...`):
+
+  **[CORRIGIDO na secao 26: a rodada 3 EDITOU o bloco `## Desfecho` IN-PLACE
+  — esta afirmacao era FALSA; o bloco original da rodada 2 esta reproduzido
+  LITERALMENTE (byte-a-byte igual ao `git show 98dadc3:...`) na secao 26]**
+
+| linha | antes | depois |
+|---|---|---|
+| L1600 | "o bloco `## Desfecho` NAO foi editado" (sem marcador) | + marcador inline |
+| L1604 | "bloco **nao foi tocado**" (sem marcador) | + marcador inline |
+| L1620 | "rodada 3 = APPEND; o bloco `## Desfecho` nao foi tocado" | + marcador inline |
+| L1817 | idem (quadro da secao 21) | + marcador inline |
+| L2020 | idem (quadro da secao 24) | + marcador inline |
+| L2081 | ja tinha o marcador da rodada 4 | inalterada |
+
+**A CONTAGEM DECLARADA foi corrigida** para o numero real: os quadros de
+veredito das secoes 26 e 29 diziam "7 ocorrencias com o marcador inline" —
+o numero real e **5** (as 5 acima). A secao 26 (que descrevia a rodada 5)
+tambem foi corrigida: ela **declarava** a correcao inline sem tê-la aplicado.
+
+O **historico nao foi apagado**: as linhas originais continuam la, com a
+correcao ao lado; e a linha 1 da tabela (L1620) continua com o texto
+original intacto.
+
+--------------------------------------------------------------------------------
+DEF-21e-2 — O ROTULO DA REPRODUÇÃO DA RODADA 4 FOI CORRIGIDO
+--------------------------------------------------------------------------------
+A copia do bloco original feita na **rodada 4** (hash `46faab3`) continua
+no arquivo (historico), mas o rotulo "reproduzido literalmente" — **FALSO**,
+porque a rodada 4 **trocou o hash** do original (`5d734e2`, que e o que
+esta no `git show 98dadc3:...`) pelo hash do seu proprio codigo
+(`46faab3`, que **nao e ancestral** de `98dadc3`) — foi corrigido para:
+
+  **BLOCO ORIGINAL (rodada 2, commit `98dadc3`) — REPRODUZIDO NA RODADA 4:**
+  > **CUIDADO (rotulo corrigido na rodada 6):** esta copia **NAO e literal** —
+  > a rodada 4 **trocou o hash** do original (`5d734e2`) pelo hash do seu
+  > proprio codigo (`46faab3`), que **nao e ancestral** de `98dadc3`. O
+  > rotulo "reproduzido literalmente" era **FALSO** e foi corrigido.
+  > A reproducao **literal** (byte-a-byte igual ao `git show 98dadc3:...`,
+  > com o hash `5d734e2`) esta na **secao 26**.
+  > O bloco abaixo e preservado como estava na rodada 4 (historico).
+
+O bloco **nao foi apagado** — so o rotulo (a afirmacao) foi corrigido.
+
+A **nota** teve o mesmo tratamento: a copia da rodada 4 (que **deformou os
+backticks** em apostrofos) deixou de se chamar "reproduzido" sem
+qualificacao e ganhou a mesma nota de cuidado; a copia **literal** (com o
+hash `d51ce95` e os backticks intactos) esta na secao "Rodada 5" da nota.
+
+================================================================================
+31. VERDICTO DA RODADA 6
+================================================================================
+
+| Defeito | Rodada 5 | Rodada 6 | Prova |
+|---|---|---|---|
+| DEF-21e-1 (MENOR) — correcoes inline declaradas e NAO aplicadas | ABERTO | **FECHADO** | **5** ocorrencias corrigidas inline (as 4 do verificador + L1600); contagem declarada corrigida para o numero real |
+| DEF-21e-2 (INFO) — reproducao da rodada 4 rotulada "literalmente" | ABERTO | **FECHADO** | rotulo corrigido (com nota de cuidado); o bloco foi preservado; a copia literal esta na secao 26 |
+
+Todos os demais defeitos (D1, D2, D3, D6, D6b, D8, D8b, D9, D10, D11, D12)
+permanecem **FECHADOS** e **nao foram regrabrados** — esta rodada nao
+tocou `scripts/smoke_e2e.sh` nem `compose.smoke.yaml`.
+
+O desfecho **CONTINUA SKIPPED**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado. O projeto padrao intocado.

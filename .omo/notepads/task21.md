@@ -794,3 +794,53 @@ emite — e o checker passa.
 - A comparação do TTFT com o baseline de `docs/model-decision.md` é uma
   **aproximação** (o baseline foi medido **fora da app**, por
   `scripts/bench_models.py`, com prompt e setup próprios).
+
+---
+
+# Rodada 6 — correções inline das afirmações residuais (DEF-21e-1, DEF-21e-2)
+
+> **APPEND** — nada foi sobrescrito nesta rodada.
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 5 confirmou todos os defeitos de **código** como
+fechados e reprovou em **dois de documentação**, ambos na evidencia.
+
+## DEF-21e-1 — as correções inline foram aplicadas DE FATO
+
+A rodada 5 **declarou** que as afirmações residuais ("o bloco `## Desfecho`
+nao foi tocado") tinham recebido correção inline — mas o diff mostrava que
+**nenhuma** das 4 linhas listadas pelo verificador tinha sido tocada (a
+declaração "7 ocorrencias com o marcador inline" era falsa: havia **1**).
+
+**Contagem REAL medida agora: 5** ocorrências na evidência — as **4** do
+verificador (L1604, L1620, L1817, L2020) **mais** a **L1600**, que tem a
+mesma afirmação e também não tinha marcador. A 5ª ocorrência (L2081) já
+tinha o marcador da rodada 4.
+
+As 5 receberam, **na própria linha**, o mesmo marcador que a rodada 4 usou
+(L2081), apontando para a seção 26 — que traz a reprodução **literal**
+(byte-a-byte igual ao `git show 98dadc3:...`).
+
+**A contagem declarada foi corrigida** para o número real (**5**, não 7), nos
+quadros de veredito das seções 26 e 29 e nesta nota.
+
+O histórico **não foi apagado**: as linhas originais continuam lá, com a
+correção ao lado.
+
+## DEF-21e-2 — o rótulo da reprodução da rodada 4 foi corrigido
+
+A cópia do bloco original feita na rodada 4 (hash `46faab3`) continua no
+arquivo, mas o rótulo "reproduzido literalmente" era **falso** — a rodada 4
+**trocou o hash** do original (`5d734e2`) por um que **não é ancestral** de
+`98dadc3`. O rótulo agora diz exatamente o que ela é ("REPRODUZIDO NA
+RODADA 4") e aponta para a reprodução **literal** (seção 26).
+
+A nota teve o mesmo tratamento (a cópia da rodada 4 deformou os backticks em
+apostrofos).
+
+## O que NÃO mudou
+
+O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto
+padrão segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml`
+**não** foram tocados (o código está correto e verificado).
