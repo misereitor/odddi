@@ -810,7 +810,9 @@ run_preflight() {
     local profiles
     profiles="$(compose config --profiles 2>&1)"
     echo "perfis ativos: $(echo "$profiles" | tr '\n' ' ')"
-    if ! echo "$profiles" | grep -qx "ollama"; then
+    # DETERMINISMO: a saida vai para uma variavel e o filtro e feito
+    # depois (nada de `| grep -q` num pipeline com `pipefail`).
+    if ! printf '%s\n' "$profiles" | grep -x "ollama" >/dev/null 2>&1; then
         skip "perfil 'ollama' ausente do config resolvido (o servico 'llm' sairia do smoke); COMPOSE_PROFILES=ollama e obrigatorio"
     fi
 
@@ -883,7 +885,14 @@ run_preflight() {
     case " $PROD_PORTS " in
         *" $SMOKE_PORT "*) skip "porta do smoke $SMOKE_PORT e uma porta PROIBIDA ($PROD_PORTS)" ;;
     esac
-    if ss -ltn 2>/dev/null | grep -qE "[:.]${SMOKE_PORT}[[:space:]]"; then
+    # DETERMINISMO (DEF-21d-3): nada de `... | grep -q` num pipeline com
+    # `pipefail` — o `grep -q` fecha o pipe e o produtor pode levar SIGPIPE
+    # (exit 141), tornando o pipeline != 0. A saida vai para uma variavel
+    # e o filtro e feito DEPOIS.
+    local portas
+    portas="$(ss -ltn 2>/dev/null || true)"
+    if printf '%s\n' "$portas" | grep -cE "[:.]${SMOKE_PORT}[[:space:]]" >/dev/null 2>&1 \
+       && printf '%s\n' "$portas" | grep -E "[:.]${SMOKE_PORT}[[:space:]]" >/dev/null 2>&1; then
         skip "porta do smoke $SMOKE_PORT ja esta ocupada no host"
     fi
     echo "OK porta $SMOKE_PORT livre e fora das portas proibidas ($PROD_PORTS)"
@@ -1003,17 +1012,35 @@ check_consistency() {
         # o commit de codigo que a rodada validou. O que o checker
         # proibe e um hash FALSO (inexistente) ou um commit que nao
         # contem os artefatos.
-        if ! git cat-file -e "$autoritativo^{commit}" 2>/dev/null; then
-            echo "[check] FALHA: $f cita $autoritativo, que NAO e um commit do repo"
+        # o commit autoritativo tem de CONTER os artefatos do smoke.
+        #
+        # DETERMINISMO (DEF-21d-3): nada de `git ls-tree | grep -q` aqui.
+        # O `grep -q` fecha o pipe assim que casa -> o `git` recebe SIGPIPE
+        # e morre com 141 -> sob `set -o pipefail` o pipeline vale 141 e o
+        # gate julga (erroneamente) que o commit NAO contem os artefatos
+        # (~20% das execucoes, sob carga). `git cat-file -e <commit>:<path>`
+        # nao usa pipe nenhum: e deterministico.
+        if ! git cat-file -e "$autoritativo:compose.smoke.yaml" 2>/dev/null; then
+            echo "[check] FALHA: $f cita $autoritativo, mas esse commit nao contem 'compose.smoke.yaml'"
             rc=1
-        elif ! git ls-tree -r --name-only "$autoritativo" 2>/dev/null \
-             | grep -qx "compose.smoke.yaml" \
-             || ! git ls-tree -r --name-only "$autoritativo" 2>/dev/null \
-             | grep -qx "scripts/smoke_e2e.sh"; then
-            echo "[check] FALHA: $f cita $autoritativo, mas esse commit nao contem os artefatos do smoke"
+        elif ! git cat-file -e "$autoritativo:scripts/smoke_e2e.sh" 2>/dev/null; then
+            echo "[check] FALHA: $f cita $autoritativo, mas esse commit nao contem 'scripts/smoke_e2e.sh'"
             rc=1
         else
             echo "[check] OK: $autoritativo e um commit do repo que contem os artefatos do smoke"
+        fi
+
+        # --- D1: o hash autoritativo tem de ser o do RUNTIME --------------
+        # O `code_sha` e o commit do CODIGO que o script emite em runtime
+        # (`git log -1 --format=%H -- compose.smoke.yaml scripts/smoke_e2e.sh`).
+        # A declaracao autoritativa de CADA arquivo tem de ser IGUAL a ele:
+        # e o que garante que o motivo do SKIPPED (na nota, na evidencia e
+        # na saida do script) aponta para o mesmo commit.
+        if [ "$autoritativo" != "$code_sha" ]; then
+            echo "[check] FALHA: $f declara o hash autoritativo $autoritativo, mas o RUNTIME emite $code_sha (commit do codigo do smoke) — divergencia"
+            rc=1
+        else
+            echo "[check] OK: $f declara o hash autoritativo $autoritativo (== o runtime)"
         fi
 
         # --- os motivos de SKIPPED, MESMO QUEBRADOS EM LINHAS -------------
@@ -1118,6 +1145,21 @@ PYEOF
                 rc=1
             fi
         done <<< "$decls"
+
+        # --- o REGISTRO DE HASHES SUPERSEDED (a tabela markdown) ----------
+        # DEF-21d-6: a tabela e apresentada na evidencia como um registro
+        # AUDITAVEL de hashes — logo TODO hash que ela cita tem de EXISTIR
+        # no historico do repo. Um hash inventado **apenas** na tabela
+        # (sem aparecer como motivo ou declaracao) tem de FALHAR.
+        local tabela_hash
+        while IFS= read -r tabela_hash; do
+            [ -n "$tabela_hash" ] || continue
+            if ! git cat-file -e "$tabela_hash^{commit}" 2>/dev/null; then
+                echo "[check] FALHA: o REGISTRO DE HASHES SUPERSEDED de $f cita $tabela_hash, que NAO e um commit do repo — hash falso"
+                rc=1
+            fi
+        done < <(grep -oE '^\|[^|]*`[0-9a-f]{40}`' "$f" 2>/dev/null \
+                 | grep -oE '[0-9a-f]{40}' | sort -u)
     done
 
     # o script tem de imprimir o hash que ele mesmo checa
