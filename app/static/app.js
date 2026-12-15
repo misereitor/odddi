@@ -4554,6 +4554,13 @@ var srsFila = [];
 var srsIndice = 0;
 var srsModo = MODO_AUTOTESTE;
 var srsTraducoes = {};
+/* O feedback da ULTIMA submissao (o texto que o aluno le). Vive no
+ * estado do modulo para sobreviver a re-renderizacao do card: sem
+ * isso, `renderSrsAtual()` limpava o feedback que a submissao tinha
+ * acabado de escrever e o aluno NUNCA via se acertou (nem o aviso de
+ * que o auto-relato nao vira evidencia verificada — a unica
+ * distincao visivel entre os dois canais). */
+var srsFeedback = "";
 
 function srsItemAtual() {
   return srsFila[srsIndice] || null;
@@ -4598,7 +4605,10 @@ function renderSrsAtual() {
   if (contador) contador.textContent = "Palavra " + (srsIndice + 1) + " de " + srsFila.length;
   var aviso = $("srs-aviso");
   var feedback = $("srs-feedback");
-  if (feedback) feedback.textContent = "";
+  /* O feedback so e' LIMPO quando nao ha nenhum feedback novo: a
+   * re-renderizacao do card (que acontece a cada submissao) tem que
+   * PRESERVAR o texto que a submissao acabou de escrever. */
+  if (feedback) feedback.textContent = srsFeedback || "";
   var linhaResposta = $("srs-resposta-linha");
   var painelNotas = $("srs-notas");
   var btnAutoteste = $("btn-modo-autoteste");
@@ -4697,6 +4707,9 @@ async function carregarSrs() {
       });
     });
     srsIndice = 0;
+    /* Uma NOVA carga da fila comeca um novo painel: o feedback da
+     * sessao anterior nao pode sobrar (aqui nao ha submissao nova). */
+    srsFeedback = "";
     if (srsFila.length === 0) {
       var painel = $("srs-painel");
       if (painel) painel.classList.add("oculto");
@@ -4736,12 +4749,13 @@ async function enviarAutoteste() {
       response: resposta,
       opportunity_id: item.opportunity_id,
     });
+    /* O feedback fica no estado do modulo (e no DOM): a proxima
+     * re-renderizacao do card NAO pode apaga-lo. */
+    srsFeedback = dados && dados.correct
+      ? "Acertou! A evidência verificada foi gravada."
+      : "Não é essa a tradução. A evidência verificada foi gravada como errada — ela conta no denominador.";
     var feedback = $("srs-feedback");
-    if (feedback) {
-      feedback.textContent = dados && dados.correct
-        ? "Acertou! A evidência verificada foi gravada."
-        : "Não é essa a tradução. A evidência verificada foi gravada como errada — ela conta no denominador.";
-    }
+    if (feedback) feedback.textContent = srsFeedback;
     srsIndice += 1;
     renderSrsAtual();
     await carregarProgresso();
@@ -4757,8 +4771,12 @@ async function avaliarSrs(botao) {
   var grade = Number(botao.getAttribute("data-grade"));
   try {
     await apiJson("/api/vocab/" + item.vocab_id + "/review", "POST", { grade: grade });
+    /* O aviso do auto-relato fica no estado do modulo (e no DOM): ele
+     * e' a unica distincao visivel entre os dois canais SRS (esta
+     * nota NAO vira evidencia verificada). */
+    srsFeedback = "Nota registrada (auto-relato: não vira evidência verificada).";
     var feedback = $("srs-feedback");
-    if (feedback) feedback.textContent = "Nota registrada (auto-relato: não vira evidência verificada).";
+    if (feedback) feedback.textContent = srsFeedback;
     srsIndice += 1;
     renderSrsAtual();
     await carregarProgresso();
