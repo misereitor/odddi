@@ -555,3 +555,55 @@ LIMPEZA / SEGURANCA
 * As mutacoes do controle negativo ficaram em `/tmp/opencode/t14/mutwork`
   (copia temporaria) e foram removidas; o branch NUNCA teve codigo mutado.
 * Plano, checkbox e `.omo/ulw-execute/` NAO foram tocados.
+
+--------------------------------------------------------------------------------
+MERGE REAL (verificacao extra, NAO e merge oficial — o root decide o merge)
+--------------------------------------------------------------------------------
+O root ja tinha mesclado a entrega PRE-FIX (`37aba4c`) na branch de integracao
+(`feature/w3-integration` @ `9e84599`, merge `efda16a`) e corrigiu la os 2
+testes do D2 (`46cac87`). O reparo deste documento (3be3c7d) **ainda nao esta'
+na branch de integracao** — o root tem de fazer o merge.
+
+(a) Merge com o WAVE3 puro (`16a7a03`, sem o todo 13):
+    $ git merge --no-commit --no-ff 3be3c7d
+    Auto-merging app/static/app.js
+    Auto-merging tests/test_frontend.py
+    CONFLICT (content): Merge conflict in tests/test_frontend.py
+    => 1 CONFLITO (como o briefing previa). Resolvido por CONCATENACAO
+       (blocos do 13 + blocos do 14); sintaxe conferida com `ast.parse`.
+       O `test_todo14_steps_escada_tem_os_4_passos_com_step_id_kind_e_estado`
+       fica VERMELHO nesse cenario (KeyError: 'kind'), porque ele e' a versao
+       ANTIGA do proprio todo 14 — e' o MESMO teste que o root ja corrigiu na
+       branch de integracao (`46cac87`). Nao foi editado aqui (o briefing
+       proibe mexer nos 2 testes do root).
+
+(b) Merge com a BRANCH DE INTEGRACAO do root (`feature/w3-integration` @ `9e84599`):
+    $ git merge --no-commit --no-ff 3be3c7d
+    Auto-merging app/static/app.js
+    Auto-merging tests/test_frontend.py
+    Automatic merge went well; stopped before committing as requested
+    => **0 CONFLITOS**
+
+    $ grep -c "combinarEscada" app/static/app.js
+    2
+
+    $ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+    36 passed, 59 deselected in 8.41s
+
+    $ python3 -m pytest -q
+    949 passed in 234.02s (3:54)      EXIT=0
+
+    => O reparo e' INTEGRAVEL e a suite fica VERDE no merge real.
+
+(c) O que o meu reparo muda no `tests/test_frontend.py` (AST-diff
+    `37aba4c -> 3be3c7d`):
+    FUNCS ONLY IN BASE (renomeadas, nao removidas de conteudo):
+      test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada
+      test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada
+      test_todo14_encerrar_tarefa_usa_a_rota_legada_e_nao_inventa_rota_nova
+    FUNCS ONLY IN HEAD: 7 testes novos + 1 helper
+    COMMON FUNCS: assert count delta (nenhuma) / assert content removed (nenhuma)
+    => NENHUMA funcao de teste removida, NENHUM assert removido. As 3
+       "removidas" sao as MESMAS funcoes renomeadas (para casar com o gate
+       `-k "trilha or steps or nivel"` do briefing) — o corpo delas so ganhou
+       o docstring do motivo.

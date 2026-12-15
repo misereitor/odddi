@@ -284,3 +284,14 @@ do `tests/test_frontend.py` (resolvido por concatenacao).
   M app/static/app.js
   M app/static/plano.html
   M tests/test_frontend.py
+
+## Merge com a branch de integracao do root (verificacao extra)
+- `git merge --no-commit --no-ff 3be3c7d` em `feature/w3-integration`
+  (`9e84599`): **0 CONFLITOS**.
+- No merge: `36 passed` no gate `-k` e **949 passed** na suite completa.
+- O root ja tinha mesclado a entrega PRE-FIX (`37aba4c`) e corrigiu la os 2
+  testes do D2 (`46cac87`); o reparo (3be3c7d) AINDA NAO esta' na branch de
+  integracao — o root tem de fazer o merge.
+- O meu reparo renomeia 3 testes (`test_todo14_encerrar_*` ->
+  `test_todo14_steps_encerrar_*`) e adiciona 7; nao toca em nenhum dos 2
+  testes que o root esta' corrigindo.
