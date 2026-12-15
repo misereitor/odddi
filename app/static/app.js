@@ -1273,15 +1273,45 @@ async function atualizarEstadoLadder() {
   }
 }
 
-/* O ORIGINAL do aluno so aparece no cartao quando ele NAO e a
- * TRANSCRICAO do turno: a transcricao ja esta na bolha do aluno (e no
- * painel de voz) — repetirla no cartao duplicaria o dado no DOM (e
- * vazaria transcricao dentro do cartao de correcao). No envio por
- * TEXTO o original e o que o aluno escreveu: ele E o conteudo
- * pedagogico do cartao (o "antes" que se compara com o "depois"). */
+/* Dois textos SAO o mesmo texto? (a comparacao ignora a caixa e os
+ * espacos das pontas) */
+function mesmoTexto(a, b) {
+  if (!a || !b) return false;
+  return String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+}
+
+/* O `original` da PRIMEIRA correcao do payload (o texto do aluno que
+ * o LLM quoting). Tolera `correction` como objeto OU lista. */
+function originalDoPayload(payload) {
+  if (!payload || typeof payload !== "object") return "";
+  var candidatas = [];
+  if (Array.isArray(payload.correction)) candidatas = payload.correction;
+  else if (payload.correction) candidatas = [payload.correction];
+  if (Array.isArray(payload.corrections)) candidatas = candidatas.concat(payload.corrections);
+  for (var i = 0; i < candidatas.length; i++) {
+    var correcao = candidatas[i];
+    if (!correcao || typeof correcao !== "object") continue;
+    if (typeof correcao.original === "string" && correcao.original.trim()) {
+      return correcao.original.trim();
+    }
+  }
+  return "";
+}
+
+/* O ORIGINAL do aluno entra no cartao?
+ * - NO TURNO POR VOZ: **NUNCA** — o `original` e a TRANSCRICAO, que ja
+ *   esta na bolha do aluno e no painel de voz: repetirla no cartao
+ *   duplicaria o dado no DOM (MUST NOT (g));
+ * - NO TURNO POR TEXTO e na ABERTURA: **SIM** (o "antes" do
+ *   antes/depois). O texto do aluno aparece entao **UMA vez** no DOM:
+ *   quando o cartao carrega esse texto, a bolha do aluno NAO o repete
+ *   (ver `renderizarTurno`);
+ * - no HISTORICO: so quando o texto do aluno NAO esta visivel na
+ *   mensagem anterior (senao o texto do aluno apareceria 2x no DOM —
+ *   MUST NOT (g) tambem no reload). */
 function deveMostrarOriginal(original, textoAluno, origem) {
-  if (!original) return false;
   if (origem === "voice") return false;
+  if (origem === "historico") return !mesmoTexto(original, textoAluno);
   return true;
 }
 
@@ -1424,9 +1454,21 @@ function balaoTutor(payload, correction) {
   return balao;
 }
 
-function renderizarRespostaTutora(payload, mostrarOriginal) {
+/* O limite de intervencoes e POR TURNO: quem INICIA um turno declara
+ * isso (`novoTurno`) — assim o cartao de um turno novo nunca herda o
+ * estado do turno anterior (e o `renderizarRespostaTutora` sozinho,
+ * fora de um turno, comeca um turno novo). */
+function renderizarRespostaTutora(payload, mostrarOriginal, novoTurno) {
   var lista = $("chat-messages");
   if (!lista) return null;
+  if (novoTurno !== false) intervencaoExibidaNoTurno = false;
+  /* O `mostrarOriginal` ausente (a ABERTURA, que nao tem turno do
+   * aluno) NAO pode perder o original do cartao (criterio (e)): sem
+   * ele, o original e o do payload. */
+  if (mostrarOriginal === undefined || mostrarOriginal === null) {
+    mostrarOriginal = deveMostrarOriginal(
+      originalDoPayload(payload), "", "abertura");
+  }
   /* UMA intervencao por turno: o segundo erro do mesmo turno NAO vira
    * uma segunda intervencao — e a conversa NAO fica bloqueada. */
   var intervencoes = intervencoesDoTurno(payload, mostrarOriginal);
@@ -1446,16 +1488,29 @@ function renderizarRespostaTutora(payload, mostrarOriginal) {
   return balao;
 }
 
+/* A ABERTURA da conversa: nao ha turno do aluno, entao nao ha bolha
+ * duplicando o `original` — o cartao e ensinavel por completo (criterio
+ * (e)) e a intervencao do turno recomeca. */
+function renderizarAberturaTutora(payload) {
+  intervencaoExibidaNoTurno = false;
+  return renderizarRespostaTutora(payload, undefined);
+}
+
 function renderizarTurno(textoAluno, payload, origem) {
   var lista = $("chat-messages");
   if (!lista) return null;
-  /* Cada turno do aluno reinicia a intervencao (uma por turno). */
-  intervencaoExibidaNoTurno = false;
   ultimoTextoDoAluno = (textoAluno || "").trim();
-  var mostrarOriginal = deveMostrarOriginal(
-    (payload && payload.correction && payload.correction.original) || "",
-    ultimoTextoDoAluno, origem);
-  lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
+  /* O `original` do payload (o texto do aluno que o LLM quoting) — o
+   * caminho de LISTA (`correction` como array) tambem e lido. */
+  var original = originalDoPayload(payload);
+  var mostrarOriginal = deveMostrarOriginal(original, ultimoTextoDoAluno, origem);
+  /* O texto do aluno aparece **UMA vez** no DOM: se o cartao vai
+   * carregar o `original` (o "antes" do antes/depois), a bolha do aluno
+   * NAO o repete (MUST NOT (g): nada duplicado no DOM). */
+  var originalNaBolha = mostrarOriginal && mesmoTexto(original, ultimoTextoDoAluno);
+  if (!originalNaBolha) {
+    lista.appendChild(elemento("div", "balao balao-aluno", textoAluno));
+  }
   return renderizarRespostaTutora(payload, mostrarOriginal);
 }
 
@@ -1463,8 +1518,14 @@ function renderizarHistorico(mensagens) {
   var lista = $("chat-messages");
   if (!lista) return;
   lista.textContent = "";
+  /* O texto do ALUNO do ultimo turno visto (o `text_en` da mensagem do
+   * aluno). O `original` da correcao e o MESMO texto: quando ele esta
+   * visivel na bolha, o cartao NAO o repete (MUST NOT (g) — no reload
+   * o texto do aluno apareceria 2x no DOM). */
+  var ultimoTextoDoAluno = "";
   (mensagens || []).forEach(function (msg) {
     if (msg.role === "user") {
+      ultimoTextoDoAluno = (msg.text_en || "").trim();
       lista.appendChild(elemento("div", "balao balao-aluno", msg.text_en || ""));
     } else {
       var correction = null;
@@ -1493,10 +1554,23 @@ function renderizarHistorico(mensagens) {
         main_lang: (correction && correction.main_lang) || metaHist.main_lang || null,
       };
       /* O historico usa o MESMO cartao tolerante do turno (uma correcao
-       * antiga sem `explanation_pt` continua legivel em pt-BR). */
-      var normalizada = normalizaCorrecao(correction, familiaAtivaDaSessao, true);
+       * antiga sem `explanation_pt` continua legivel em pt-BR). O
+       * `original` so entra quando ele NAO esta visivel na bolha do
+       * aluno acima (MUST NOT (g) — o texto do aluno nao duplica). */
+      var originalHist = "";
+      if (correction && typeof correction === "object"
+        && typeof correction.original === "string") {
+        originalHist = correction.original.trim();
+      }
+      var mostrarOriginalHist = deveMostrarOriginal(
+        originalHist, ultimoTextoDoAluno, "historico");
+      /* Cada mensagem da tutora e um TURNO proprio: o limite de uma
+       * intervencao por turno vale por mensagem. */
+      intervencaoExibidaNoTurno = false;
+      var normalizada = normalizaCorrecao(
+        correction, familiaAtivaDaSessao, mostrarOriginalHist);
       if (normalizada) {
-        var cartao = cartaoCorrecao(normalizada, "", true);
+        var cartao = cartaoCorrecao(normalizada, "", mostrarOriginalHist);
         if (cartao) lista.appendChild(cartao);
       }
       var fraseHist = cartaoFrase(payloadHist.phrase_en);
@@ -2441,7 +2515,7 @@ async function abrirTurnoVoz() {
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
-    renderizarRespostaTutora(dados);
+    renderizarAberturaTutora(dados);
     recolherPreChat();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
@@ -2830,7 +2904,7 @@ async function comecarConversa() {
     /* O degrau do SERVIDOR antes do cartao (o cartao mostra o degrau
      * vigente). */
     await atualizarEstadoLadder();
-    renderizarRespostaTutora(dados, false);
+    renderizarAberturaTutora(dados);
     recolherPreChat();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
@@ -4676,6 +4750,8 @@ if (typeof module !== "undefined" && module.exports) {
     intervencoesDoTurno: intervencoesDoTurno,
     explicacaoFallbackDaCorrecao: explicacaoFallbackDaCorrecao,
     deveMostrarOriginal: deveMostrarOriginal,
+    mesmoTexto: mesmoTexto,
+    originalDoPayload: originalDoPayload,
     ativaFamiliaDaSessao: ativaFamiliaDaSessao,
     resetarEstadoLadder: resetarEstadoLadder,
     renderizarLadder: renderizarLadder,
@@ -4683,6 +4759,10 @@ if (typeof module !== "undefined" && module.exports) {
     atualizarEstadoLadder: atualizarEstadoLadder,
     cartaoCorrecao: cartaoCorrecao,
     cartaoPalavrasNovas: cartaoPalavrasNovas,
+    renderizarAberturaTutora: renderizarAberturaTutora,
+    enviarParaChat: enviarParaChat,
+    enviarFalaAoChat: enviarFalaAoChat,
+    comecarConversa: comecarConversa,
     renderizarRespostaTutora: renderizarRespostaTutora,
     renderizarTurno: renderizarTurno,
     renderizarHistorico: renderizarHistorico,

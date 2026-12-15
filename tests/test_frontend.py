@@ -2281,31 +2281,371 @@ def test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm(cliente_ladder, mo
     assert corpo.get("rung") is None, "o chat nao devolve degrau proprio"
 
 
-def test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor():
-    """(b)/(f) O cartao mostra o degrau VIGENTE (o do servidor, lido no
-    `plan/current` antes do render) — e nao um degrau velho nem a
-    sugestao do LLM."""
+
+
+def test_ladder_a_ordem_do_degrau_e_travada_pelo_caminho_real():
+    """(3)/(D3) A ORDEM do degrau e travada pelo caminho REAL.
+
+    O `plan/current` e lido **ANTES** do render do cartao: se a ordem
+    for revertida (ler **depois**), o cartao do 2o turno mostraria o
+    degrau VELHO e este teste **FALHA**.
+
+    O teste passa por `enviarParaChat` (o caminho real do chat de
+    texto) com um `fetch` falso que muda o degrau do servidor entre os
+    turnos — nunca chama `renderizarTurno` direto (foi exatamente ai que
+    a cobertura anterior nao mordia).
+    """
     script = r"""
 const m = require(process.argv[1]);
 const assert = require("assert");
-slots["ladder-degraus"] = criaEl("ol");
-slots["ladder-estado"] = criaEl("p");
+
+/* O SERVIDOR: o degrau sobe de 0 para 1 entre o 1o e o 2o turno (e o
+ * LLM sugere SEMPRE 3 — a sugestao nunca define o degrau). */
+let rungServidor = 0;
+global.fetch = async function (caminho, opcoes) {
+  const metodo = (opcoes && opcoes.method) || "GET";
+  const url = String(caminho);
+  if (url.indexOf("/api/learning/plan/current") >= 0) {
+    return {
+      ok: true, status: 200,
+      json: async () => ({item_ativo: {rung: rungServidor, repair_state: "nenhum"}}),
+    };
+  }
+  if (url.indexOf("/api/chat") >= 0) {
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        session_id: 7,
+        reply_en: "I went yesterday.",
+        reply_pt: null,
+        correction: {
+          original: "I go yesterday.", corrected: "I went yesterday.",
+          explanation_pt: "passado", rung_achieved: 3,
+        },
+        repeat_en: null, new_vocab: [], conversation_mode: "aprender",
+        main_lang: "en", main_text: "I went yesterday.",
+      }),
+    };
+  }
+  /* As demais rotas (sessoes, perfil, TTS) respondem vazio. */
+  return {ok: true, status: 200, json: async () => ({})};
+};
+
+(async function () {
+  slots["ladder-degraus"] = criaEl("ol");
+  slots["ladder-estado"] = criaEl("p");
+  slots["chat-messages"] = criaEl("div");
+  slots["message-input"] = criaEl("textarea");
+  slots["lista-sessoes"] = criaEl("select");
+  slots["chat-erro"] = criaEl("p");
+
+  /* O 1o turno: o servidor esta no degrau 0. */
+  await m.enviarParaChat("I go yesterday.", "text");
+  const cartoes1 = slots["chat-messages"].querySelectorAll("cartao-correcao");
+  assert.strictEqual(cartoes1.length, 1, "o 1o turno mostra o cartao");
+  assert.strictEqual(cartoes1[0].getAttribute("data-ladder-rung"), "0",
+    "o 1o cartao carrega o degrau 0 do servidor");
+
+  /* O SERVIDOR avanca o degrau (o reparo falho do todo 8). */
+  rungServidor = 1;
+
+  /* O 2o turno: o cartao tem que carregar o degrau 1 (o VIGENTE). */
+  await m.enviarParaChat("I go yesterday too.", "text");
+  const cartoes2 = slots["chat-messages"].querySelectorAll("cartao-correcao");
+  assert.strictEqual(cartoes2.length, 2, "o 2o turno mostra o 2o cartao");
+  assert.strictEqual(cartoes2[1].getAttribute("data-ladder-rung"), "1",
+    "o 2o cartao carrega o degrau VIGENTE do servidor (1) — a ordem "
+    + "ler-antes-de-render e o que garante isto");
+  assert.ok(cartoes2[1].textContent.includes(m.ROTULOS_DEGRAU.clarification_request),
+    "o rotulo do degrau 1: " + cartoes2[1].textContent);
+  assert.ok(!cartoes2[1].textContent.includes(m.ROTULOS_DEGRAU.explicit),
+    "a sugestao do LLM (degrau 3) NAO aparece: " + cartoes2[1].textContent);
+
+  console.log("NODE_LADDER_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+    _roda_ladder(script)
+
+
+def test_ladder_o_texto_do_aluno_aparece_uma_vez_no_dom_em_cada_caminho():
+    """(g)/(D1) O texto do ALUNO (o `original` / a transcricao) aparece
+    **UMA vez** no DOM em CADA caminho: historico, texto e voz.
+
+    O MUST NOT (g) proibe a duplicacao de audio/transcricao no DOM — e
+    o texto do aluno **nao** pode aparecer 2x (a bolha E o cartao). No
+    historico, o `original` era renderizado SEMPRE (a duplicacao nascia
+    no reload); no turno por texto, o cartao carrega o original e a
+    bolha o repetia.
+    """
+    script = r"""
+const m = require(process.argv[1]);
+const assert = require("assert");
+
+const TEXTO = "I go yesterday to school";
+const payload = {
+  reply_en: "I went yesterday to school.",
+  correction: {original: TEXTO, corrected: "I went yesterday to school.",
+               explanation_pt: "passado"},
+};
+
+/* (1) O HISTORICO (o reload): o turno antigo ja esta renderizado. */
 slots["chat-messages"] = criaEl("div");
-/* O SERVIDOR avanca o degrau (o reparo falho do todo 8) e o LLM sugere
- * outro. */
-m.aplicarEstadoLadder({item_ativo: {rung: 2, repair_state: "pendente"}});
-m.renderizarTurno("I go yesterday.", {
-  reply_en: "I went yesterday.",
-  correction: {original: "I go yesterday.", corrected: "I went yesterday.",
-               explanation_pt: "passado", rung_achieved: 0},
-}, "text");
-const cartao = slots["chat-messages"].querySelectorAll("cartao-correcao")[0];
-assert.strictEqual(cartao.getAttribute("data-ladder-rung"), "2",
-  "o cartao carrega o degrau vigente do servidor");
-assert.ok(cartao.textContent.includes(m.ROTULOS_DEGRAU.metalinguistic_clue),
-  "o rotulo do degrau vigente: " + cartao.textContent);
-assert.ok(!cartao.textContent.includes(m.ROTULOS_DEGRAU.recast),
-  "a sugestao do LLM (degrau 0) NAO aparece: " + cartao.textContent);
+m.renderizarHistorico([
+  {role: "user", text_en: TEXTO, client_turn_id: "turn-voz-1"},
+  {role: "assistant", text_en: "I went yesterday to school.",
+   correction_json: {original: TEXTO, corrected: "I went yesterday to school.",
+                     explanation_pt: "passado"}},
+]);
+let texto = slots["chat-messages"].textContent;
+assert.strictEqual(texto.split(TEXTO).length - 1, 1,
+  "no historico o texto do aluno aparece 1x: " + texto);
+const cartoesHist = slots["chat-messages"].querySelectorAll("cartao-correcao");
+assert.strictEqual(cartoesHist.length, 1, "o historico mostra o cartao");
+assert.strictEqual(cartoesHist[0].querySelectorAll("correcao-original").length, 0,
+  "no historico o cartao NAO repete o texto do aluno (a bolha ja tem)");
+
+/* (2) O TURNO POR TEXTO: o cartao carrega o original (criterio (e)) e
+ * a bolha NAO o repete. */
+slots["chat-messages"] = criaEl("div");
+m.renderizarTurno(TEXTO, payload, "text");
+texto = slots["chat-messages"].textContent;
+assert.strictEqual(texto.split(TEXTO).length - 1, 1,
+  "no turno por texto o texto do aluno aparece 1x: " + texto);
+const cartoesTxt = slots["chat-messages"].querySelectorAll("cartao-correcao");
+assert.strictEqual(cartoesTxt[0].querySelectorAll("correcao-original").length, 1,
+  "no turno por texto o cartao mostra o original (criterio (e))");
+
+/* (3) O TURNO POR VOZ: a transcricao NAO entra no cartao. */
+slots["chat-messages"] = criaEl("div");
+m.renderizarTurno(TEXTO, payload, "voice");
+texto = slots["chat-messages"].textContent;
+assert.strictEqual(texto.split(TEXTO).length - 1, 1,
+  "no turno por voz a transcricao aparece 1x: " + texto);
+const cartoesVoz = slots["chat-messages"].querySelectorAll("cartao-correcao");
+assert.strictEqual(cartoesVoz[0].querySelectorAll("correcao-original").length, 0,
+  "no turno por voz o cartao NAO traz a transcricao (MUST NOT (g))");
+
 console.log("NODE_LADDER_OK");
+"""
+    _roda_ladder(script)
+
+
+def test_ladder_o_original_do_aluno_e_ensinavel_em_todos_os_caminhos():
+    """(e)/(D2) O cartao e ENSINAVEL (original + corrigido + razao + o
+    que fazer a seguir) em TODOS os caminhos em que o original NAO esta
+    duplicado: o `correction` como LISTA, a ABERTURA e o historico com
+    um `original` diferente do texto da bolha."""
+    script = r"""
+const m = require(process.argv[1]);
+const assert = require("assert");
+
+const TEXTO = "I go yesterday to school";
+function cartaoComOriginal(pagina) {
+  const cartoes = slots["chat-messages"].querySelectorAll("cartao-correcao");
+  assert.ok(cartoes.length >= 1, "ha um cartao de correcao");
+  return cartoes[pagina === undefined ? 0 : pagina];
+}
+
+/* (D2a) O `correction` como LISTA (o caminho que torna (c)/(d) testaveis):
+ * o cartao carrega o ORIGINAL da PRIMEIRA correcao. */
+slots["chat-messages"] = criaEl("div");
+m.renderizarTurno(TEXTO, {
+  reply_en: "I went yesterday to school.",
+  correction: [
+    {original: TEXTO, corrected: "I went yesterday to school.",
+     explanation_pt: "passado"},
+    {original: "furnitures", corrected: "furniture", explanation_pt: "plural"},
+  ],
+}, "text");
+let cartao = cartaoComOriginal();
+assert.strictEqual(cartao.querySelectorAll("correcao-original").length, 1,
+  "o caminho de LISTA mostra o original (criterio (e))");
+assert.ok(cartao.textContent.includes(TEXTO), "o original esta no cartao");
+
+/* (D2b) A ABERTURA (`renderizarRespostaTutora` sem o 2o argumento): o
+ * cartao e ensinavel por completo. */
+slots["chat-messages"] = criaEl("div");
+m.renderizarRespostaTutora({
+  reply_en: "I went yesterday to school.",
+  correction: {original: TEXTO, corrected: "I went yesterday to school.",
+               explanation_pt: "passado"},
+});
+cartao = cartaoComOriginal();
+assert.strictEqual(cartao.querySelectorAll("correcao-original").length, 1,
+  "a abertura mostra o original (criterio (e))");
+assert.ok(cartao.querySelectorAll("correcao-corrigido").length, "o corrigido");
+assert.ok(cartao.querySelectorAll("correcao-razao").length, "a razao");
+assert.ok(cartao.querySelectorAll("correcao-proximo").length, "o que fazer a seguir");
+
+/* (D2c) O HISTORICO com um `original` que NAO e o texto da bolha: ele
+ * entra (o criterio (e) continua vivo no historico). */
+slots["chat-messages"] = criaEl("div");
+m.renderizarHistorico([
+  {role: "user", text_en: "um texto diferente do aluno", client_turn_id: "turn-1"},
+  {role: "assistant", text_en: "ok",
+   correction_json: {original: TEXTO, corrected: "I went yesterday to school.",
+                     explanation_pt: "passado"}},
+]);
+cartao = cartaoComOriginal();
+assert.strictEqual(cartao.querySelectorAll("correcao-original").length, 1,
+  "no historico o original entra quando ele NAO esta na bolha");
+
+console.log("NODE_LADDER_OK");
+"""
+    _roda_ladder(script)
+
+
+def test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_voz():
+    """(3)/(D3) A ORDEM do degrau tambem e travada no caminho REAL da
+    VOZ (`enviarFalaAoChat`).
+
+    Com a ordem revertida (ler o `plan/current` **depois** do render),
+    o cartao do 2o turno mostraria o degrau VELHO e este teste
+    **FALHA**.
+    """
+    script = r"""
+const m = require(process.argv[1]);
+const assert = require("assert");
+
+let rungServidor = 0;
+global.fetch = async function (caminho, opcoes) {
+  const url = String(caminho);
+  if (url.indexOf("/api/learning/plan/current") >= 0) {
+    return {
+      ok: true, status: 200,
+      json: async () => ({item_ativo: {rung: rungServidor, repair_state: "nenhum"}}),
+    };
+  }
+  if (url.indexOf("/api/chat") >= 0) {
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        session_id: 7,
+        reply_en: "I went yesterday.",
+        reply_pt: null,
+        correction: {
+          original: "I go yesterday.", corrected: "I went yesterday.",
+          explanation_pt: "passado", rung_achieved: 3,
+        },
+        repeat_en: null, new_vocab: [], conversation_mode: "aprender",
+        main_lang: "en", main_text: "I went yesterday.",
+      }),
+    };
+  }
+  return {ok: true, status: 200, json: async () => ({})};
+};
+
+(async function () {
+  slots["ladder-degraus"] = criaEl("ol");
+  slots["ladder-estado"] = criaEl("p");
+  slots["chat-messages"] = criaEl("div");
+  slots["message-input"] = criaEl("textarea");
+  slots["lista-sessoes"] = criaEl("select");
+  slots["chat-erro"] = criaEl("p");
+  slots["voz-historico-compacto"] = criaEl("ol");
+
+  /* O 1o turno de voz: o servidor esta no degrau 0. */
+  await m.enviarFalaAoChat("I go yesterday.", "turno-1");
+  const cartoes1 = slots["chat-messages"].querySelectorAll("cartao-correcao");
+  assert.strictEqual(cartoes1.length, 1, "o 1o turno de voz mostra o cartao");
+  assert.strictEqual(cartoes1[0].getAttribute("data-ladder-rung"), "0",
+    "o 1o cartao carrega o degrau 0 do servidor");
+
+  /* O SERVIDOR avanca o degrau (o reparo falho do todo 8). */
+  rungServidor = 1;
+
+  /* O 2o turno de voz: o cartao tem que carregar o degrau 1 (o VIGENTE). */
+  await m.enviarFalaAoChat("I go yesterday too.", "turno-2");
+  const cartoes2 = slots["chat-messages"].querySelectorAll("cartao-correcao");
+  assert.strictEqual(cartoes2.length, 2, "o 2o turno de voz mostra o 2o cartao");
+  assert.strictEqual(cartoes2[1].getAttribute("data-ladder-rung"), "1",
+    "o 2o cartao de VOZ carrega o degrau VIGENTE do servidor (1) — a ordem "
+    + "ler-antes-de-render e o que garante isto");
+
+  console.log("NODE_LADDER_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
+"""
+    _roda_ladder(script)
+
+
+def test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_abertura():
+    """(3)/(D3) A ORDEM do degrau tambem e travada no caminho REAL da
+    ABERTURA (`comecarConversa`).
+
+    Com a ordem revertida (renderizar **antes** de ler o
+    `plan/current`), o cartao da abertura mostraria o degrau VELHO e
+    este teste **FALHA**.
+    """
+    script = r"""
+const m = require(process.argv[1]);
+const assert = require("assert");
+
+let rungServidor = 0;
+global.fetch = async function (caminho, opcoes) {
+  const url = String(caminho);
+  if (url.indexOf("/api/learning/plan/current") >= 0) {
+    return {
+      ok: true, status: 200,
+      json: async () => ({item_ativo: {rung: rungServidor, repair_state: "nenhum"}}),
+    };
+  }
+  if (url.indexOf("/api/chat") >= 0) {
+    return {
+      ok: true, status: 200,
+      json: async () => ({
+        session_id: 7,
+        reply_en: "I went yesterday.",
+        reply_pt: null,
+        correction: {
+          original: "I go yesterday.", corrected: "I went yesterday.",
+          explanation_pt: "passado", rung_achieved: 3,
+        },
+        repeat_en: null, new_vocab: [], conversation_mode: "aprender",
+        main_lang: "en", main_text: "I went yesterday.",
+      }),
+    };
+  }
+  return {ok: true, status: 200, json: async () => ({})};
+};
+
+(async function () {
+  slots["ladder-degraus"] = criaEl("ol");
+  slots["ladder-estado"] = criaEl("p");
+  slots["chat-messages"] = criaEl("div");
+  slots["message-input"] = criaEl("textarea");
+  slots["lista-sessoes"] = criaEl("select");
+  slots["chat-erro"] = criaEl("p");
+  slots["pre-chat-erro"] = criaEl("p");
+  slots["topico-personalizado"] = criaEl("input");
+  slots["topico-personalizado"].value = "Viagem";
+  /* O autoplay OFF: o QA nao quer audio (so o DOM). */
+  slots["autoplay-toggle"] = criaEl("input");
+  slots["autoplay-toggle"].checked = false;
+
+  /* O SERVIDOR ja esta no degrau 1 (o reparo falho do todo 8). */
+  rungServidor = 1;
+
+  await m.comecarConversa();
+  const cartoes = slots["chat-messages"].querySelectorAll("cartao-correcao");
+  assert.strictEqual(cartoes.length, 1, "a abertura mostra o cartao");
+  assert.strictEqual(cartoes[0].getAttribute("data-ladder-rung"), "1",
+    "o cartao da ABERTURA carrega o degrau VIGENTE do servidor (1) — a ordem "
+    + "ler-antes-de-render e o que garante isto");
+  assert.ok(cartoes[0].textContent.includes(m.ROTULOS_DEGRAU.clarification_request),
+    "o rotulo do degrau 1: " + cartoes[0].textContent);
+  assert.ok(!cartoes[0].textContent.includes(m.ROTULOS_DEGRAU.explicit),
+    "a sugestao do LLM (degrau 3) NAO aparece: " + cartoes[0].textContent);
+
+  console.log("NODE_LADDER_OK");
+})().catch(function (e) {
+  console.error(e && e.stack ? e.stack : String(e));
+  process.exit(1);
+});
 """
     _roda_ladder(script)
