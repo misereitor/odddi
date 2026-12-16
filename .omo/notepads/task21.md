@@ -996,3 +996,234 @@ seção 34 da evidência.
 O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto padrão
 segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml` **não** foram
 tocados.
+
+---
+
+# Rodada 9 — correção das linhas citadas e da contagem de controles
+
+> **APPEND** — nada foi sobrescrito nesta rodada. Correções **inline**, na
+> própria linha, com marcador `[CORRIGIDO na secao 36: ...]` (evidência) ao
+> lado da frase original, que continua lá.
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 8 (`ses_d83a05b50ffenlfC3r7VtSmnYp`, relatório
+`/tmp/verify-todo21h-relatorio.md`) deu veredito **CONFIRMED 7,0**: os **4**
+defeitos-alvo da rodada 8 (D1–D4) foram confirmados **FECHADOS** por medição
+própria do verificador, todas as regressões funcionais passaram e o desfecho
+**SKIPPED** foi confirmado honesto. Reprovaram **3 defeitos documentais
+residuais** (DEF-21h-1, DEF-21h-2, DEF-21h-3) — nenhum bloqueante, nenhum
+deles reabre um defeito de código ou falseia o desfecho. Rodada **estritamente
+documental**: `scripts/smoke_e2e.sh`, `compose.smoke.yaml`, `app/`, `tests/`,
+`docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt` e `.env`
+**intocados**.
+
+O desfecho **continua SKIPPED** e **não mudou**; nenhum `up` foi executado; o
+projeto padrão segue intocado.
+
+## As 3 correções
+
+### DEF-21h-1 — a citação "L2876-2878" não apontava para a frase citada
+
+A linha da evidência que citava a frase da seção 32 ("Corrigida junto com o
+item acima...") como estando em L2876-2878 estava **errada**. Medido em
+commits do histórico (não no arquivo de trabalho):
+
+| arquivo | linha real da frase | o que há em L2876-2878 |
+|---|---|---|
+| rodada 7 (`c3c4185`) | **L2866-2868** | as linhas do quadro de veredito da rodada 7 (`DEF-21f-1`/`DEF-21f-2`) + uma linha em branco |
+| rodada 8 (`b624976`) | **L2880-2882** | uma linha em branco + o separador + o título `DEF-21f-2` |
+
+Corrigido inline na própria linha, com o marcador ao lado. A frase original
+**não foi apagada**.
+
+### DEF-21h-2 — a citação "(§32, L2863)" não apontava para o texto citado
+
+Mesma classe, e uma **regressão**: o verificador da rodada 7 já tinha citado
+essa linha corretamente como L2853.
+
+| arquivo | linha real do texto | o que há em L2863 |
+|---|---|---|
+| rodada 7 (`c3c4185`) | **L2853** | o separador da seção `DEF-21f-2` |
+| rodada 8 (`b624976`) | **L2867** | o cabeçalho `\| afirmacao na secao 26 \| a verdade \|` |
+
+Corrigido inline na própria linha, com o marcador ao lado.
+
+### DEF-21h-3 — a contagem "5 nao mordem" era falsa (o medido são 6)
+
+A frase da seção 34 da evidência e a linha do quadro da seção 35 diziam
+"(8 controles negativos, 5 nao mordem)", atribuindo o número a uma **fonte
+nomeada** — o verificador da rodada 7. Esse verificador mediu, no item 7.3 do
+relatório, **8 mutações de texto das quais 6 NÃO mordem**: N1 (`5`→`4` na
+evidência), N2 (`5`→`4` na nota), N3 (remover marcador), N4 (`L2081`→`L2080`
+na evidência), N5 (`L2081`→`L2080` na nota) e N8 (`5`→`7`) — só N6 e N7 (hash
+falso) mordem. O **verificador da rodada 8 reproduziu** a medição na própria
+cópia: N1, N2, N3, N4, N5 e N8 com exit 0 → **6 não mordem**.
+
+Corrigido inline nas **duas** frases (seção 34 e quadro da seção 35): **5 → 6**,
+com as 6 mutações nomeadas e o registro da reprodução na rodada 8. Nenhuma das
+duas frases foi apagada.
+
+## A distinção que faltava (dois lotes, dois números)
+
+| lote (numeração) | total | mordem | não mordem | quais |
+|---|---|---|---|---|
+| verificador da **rodada 7** (N1-N8, mutações de texto) | 8 | 2 | **6** | N1, N2, N3, N4, N5, N8 |
+| lote completo da **rodada 8** (N1-N10 do autor + V1-V8 novos) | 18 | 13 | **5** | N1, N3, N4, V4, V8 |
+
+Os dois números **não se contradizem** — são lotes e denominadores diferentes.
+O que estava errado era o "5" atribuído ao verificador da rodada 7, que mediu
+**6**.
+
+## D5 (INFO) — permanece registrada, NÃO corrigida
+
+A lacuna de cobertura do `--check-consistency` (que só audita o **eixo de
+hashes**: contagens, marcadores e números de linha não têm gate automático)
+**permanece** — fechá-la exigiria tocar `scripts/smoke_e2e.sh`, **fora do
+escopo** desta rodada documental. Os 5 controles que não mordem no lote da
+rodada 8 (N1, N3, N4, V4, V8) são **exatamente** essa classe.
+
+## O que NÃO mudou
+
+O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto padrão
+segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml` **não** foram
+tocados. O roteiro `--run` da onda **não** foi executado; o **TTFT não foi
+medido**; a comparação com `docs/model-decision.md` continua sendo uma
+**aproximação**; **voz contínua em aparelho Android: não verificado**
+(requer aparelho real). Nenhuma afirmação de PASS sobre o que não rodou.
+
+---
+
+# Rodada 11 — correção da atribuição de commit na seção 38 (DEF-21j-1)
+
+> **APPEND** — nada foi sobrescrito nesta rodada. A correção é **inline**, na
+> própria frase, com marcador `[CORRIGIDO na secao 40: ...]` (evidência) ao
+> lado da frase original, que continua lá.
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 10 (`ses_d830d50bbffey9ehm7kVieHqIB`, relatório
+`/tmp/verify-todo21j-relatorio.md`) deu veredito **APPROVE**: os **2**
+defeitos-alvo da rodada 10 (DEF-21i-1, DEF-21i-2) foram confirmados **FECHADOS**
+por medição própria do verificador, todas as regressões funcionais passaram e o
+desfecho **SKIPPED** foi confirmado honesto — com **ZERO** defeito funcional
+restante. Sobrou **1 defeito DOCUMENTAL residual** (DEF-21j-1), **não**
+bloqueante.
+
+Rodada **estritamente documental**: `scripts/smoke_e2e.sh`, `compose.smoke.yaml`,
+`app/`, `tests/`, `docs/`, `compose.yaml`, `Dockerfile`, `requirements.txt` e
+`.env` **intocados**. O desfecho **continua SKIPPED** e **não mudou**; nenhum
+`up` foi executado; o projeto padrão segue intocado.
+
+## O que foi corrigido — DEF-21j-1
+
+A frase "Por que importa" da **seção 38** da evidência (L3367-3369) afirmava que
+o commit `cb4825b` "**não** corrigiu — ainda **adicionou** o qualifier
+*arquivo da rodada 8 / rodada 9*". Isso é **FALSO**.
+
+**A medição (comandos e saídas literais):**
+
+```
+$ git show dc7d8c3 -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -E "^\+.*O que a frase diz"
++**O que a frase diz (L2960 da evidencia, arquivo da rodada 8 / rodada 9):**
++**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
++**O que a frase diz (L3054-3055 da evidencia, secao 34; e a L3081, quadro da
+   -> 3 linhas "+"; a 2ª é a frase citada, com o qualifier JÁ ACOPLADO
+
+$ git show cb4825b -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -cE "^\+.*O que a frase diz"
+0
+   -> o cb4825b NÃO adicionou (e nem tocou) a frase citada
+
+$ git show cb4825b --unified=0 -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep '^@@'
+@@ -2965,4 +2965,4 @@ …
+@@ -3007,2 +3007,2 @@ …
+@@ -3131 +3131 @@ …
+@@ -3144,2 +3144,2 @@ …
+@@ -3174 +3174 @@ …
+   -> nenhum hunk do cb4825b toca a L3166 (a frase citada)
+
+$ git show dc7d8c3^:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3166p'
+**O que a frase diz (linha 3002 da evidencia):**
+   -> ANTES do dc7d8c3: sem qualifier
+
+$ git show cb4825b:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3166p'
+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
+   -> DEPOIS do cb4825b: IDÊNTICA à do dc7d8c3 (o cb4825b não a alterou)
+```
+
+**Antes / depois da frase:**
+
+- **ANTES:** "O commit `dc7d8c3` trocou `linha 3002` -> `L3003` e o commit
+  `cb4825b` **não** corrigiu — ainda **adicionou** o qualifier *arquivo da
+  rodada 8 / rodada 9*, criando a **falsa dualidade**."
+- **DEPOIS:** "O commit `dc7d8c3` trocou `linha 3002` -> `L3003` **e adicionou**
+  o qualifier *arquivo da rodada 8 / rodada 9*, criando a **falsa dualidade**; o
+  commit `cb4825b` **não** corrigiu e **não** adicionou o qualifier — **não tocou**
+  essa linha."
+
+O que cada commit fez (`git show --stat`):
+
+| commit | o que fez | arquivo |
+|---|---|---|
+| `dc7d8c3` | "corrige as linhas citadas dentro da secao 36" — 9 linhas trocadas, entre elas a frase citada (`L3002` -> `L3003` + o qualifier) | 1 arquivo, +9/-9 |
+| `cb4825b` | "ajusta a descricao do conteudo das linhas citadas" — ajustou a **descrição** do marcador da L3003, a descrição da L2960, duas tabelas e a cadeia de commits; **não tocou** a frase citada | 2 arquivos, +13/-13 |
+
+O erro era **HERDADO**, não novo: veio do relatório do verificador da rodada 9
+(`/tmp/verify-todo21i-relatorio.md`, L88/L238), que erra **no mesmo ponto**; a
+rodada 10 copiou essa atribuição sem remedir.
+
+**Impacto: ZERO funcional** — não toca código, desfecho, contagens nem
+conclusões. A medição que sustenta o DEF-21i-1 (`b624976` L2995 vs L3003 em
+branco, `cb4825b` L3003) está **CORRETA** e reproduzível.
+
+## D5 (INFO) — permanece registrada, NÃO fechada
+
+A lacuna de cobertura do `--check-consistency` (que só audita o **eixo de
+hashes**: contagens, marcadores, números de linha e atribuições textuais não
+têm gate automático) **permanece** — fechá-la exigiria tocar
+`scripts/smoke_e2e.sh`, **fora do escopo** desta rodada documental. O verificador
+da rodada 10 confirmou por medição própria: dos **14** controles negativos,
+**11 não mordem** — todos da **mesma classe** da D5, **nenhum** deles é um
+defeito novo da rodada 10.
+
+## Lacuna adicional (INFO) — registrada, NÃO fechada
+
+O `--check-consistency` valida que **cada** motivo de SKIPPED é **igual ao
+autoritativo OU está marcado SUPERSEDED**, mas **não exige** que o hash
+**autoritativo** apareça em **pelo menos um** motivo.
+
+**Medido** (em um **clone isolado** em `/tmp`, sem tocar esta árvore): trocando
+**todos** os **8** motivos de SKIPPED da evidência (e o **1** da nota) pelo hash
+**SUPERSEDED** `63a2b4e7039623a72e2d8047677deccc22d486d9`, o
+`--check-consistency` **ainda passa com exit 0** e **0 FALHA** — o hash
+autoritativo deixa de aparecer em **qualquer** motivo e o checker **não acusa**.
+
+É a **mesma família** da D5 (eixo não-hash / ausência de gate), **INFO**, e **não**
+afeta o desfecho atual: o motivo vigente **é** o autoritativo, conferido no HEAD
+e na saída do preflight.
+
+## Regressões desta rodada
+
+| regressão | resultado |
+|---|---|
+| `bash scripts/smoke_e2e.sh --preflight-only` | **exit 10** — o `SKIPPED` honesto; **nenhum** `up` |
+| `bash scripts/smoke_e2e.sh --all-variants` | **exit 0** — contagem `13/11/2/11/2/0` (total/contrariantes/positivas/recusadas/aceitas/positivas_quebradas) |
+| `bash scripts/smoke_e2e.sh --check-consistency` | **exit 0**; **100 execuções → 100× exit 0** (1 único exit code) |
+| `bash scripts/audit_prod.sh --read-only` | **exit 0** — **ZERO** operação de Compose; `prod-audit.json` restaurado |
+| `python3 -m pytest -q` | **991 passed** (rodado **isolado**) |
+
+## O que NÃO mudou
+
+O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto padrão
+segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml` **não** foram
+tocados. O roteiro `--run` da onda **não** foi executado; o **TTFT não foi
+medido**; a comparação com `docs/model-decision.md` continua sendo uma
+**aproximação**; **voz contínua em aparelho Android: não verificado**
+(requer aparelho real). Nenhuma afirmação de PASS sobre o que não rodou. Nenhum
+commit foi reescrito. A cadeia dos commits **documentais** (medida com `git log
+--oneline --first-parent 8ea5c08`, do mais antigo para o mais novo) segue:
+`98dadc3` -> `2a3d606` -> `82d006e` -> `93c1391` -> `9b1c3f8` -> `d53a5fe` ->
+`c3c4185` -> `b624976` -> `fd777e8` -> `b58ad2b` -> **`dc7d8c3` ->
+`cb4825b`** -> `8ea5c08` -> (esta rodada), todos **aditivos**. (A ordem
+`dc7d8c3` -> `cb4825b` é a **medida**: `git rev-parse cb4825b^` =
+`dc7d8c30054fd914cc0d6d5e4c1758051423119b`.)

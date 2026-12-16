@@ -2957,7 +2957,15 @@ de veredito.
 --------------------------------------------------------------------------------
 D1 — a atribuicao de "L2080" estava INVERTIDA (evidencia, DEF-21f-2)
 --------------------------------------------------------------------------------
-**ANTES** (L2876-2878, secao 32):
+**ANTES** (L2876-2878, secao 32):  **[CORRIGIDO na secao 36: a citacao de
+linhas estava ERRADA — a frase citada abaixo ("Corrigida junto com o item acima
+(e a mesma referencia)...") esta na **L2866-2868** do arquivo da RODADA 7
+(commit `c3c4185`) e na **L2880-2882** do arquivo da RODADA 8 (commit
+`b624976`); a faixa L2876-2878 NAO contem essa frase em nenhum dos dois
+arquivos (no da rodada 7 sao as linhas do quadro de veredito da rodada 7; no
+da rodada 8, uma linha em branco + o separador + o titulo `DEF-21f-2`). O
+verificador da rodada 7 ja tinha citado essa frase corretamente como
+L2867]**
 
   "Corrigida junto com o item acima (e a mesma referencia): a linha real e a
    **L2081**, e o numero \"L2080\" so valia para o arquivo da rodada 5. A
@@ -2992,7 +3000,14 @@ D2 — a 3a afirmacao falsa NUNCA esteve na secao 26 (nota)
 26 — de (c) — que **esta na secao 30** —, com o marcador
 `[CORRIGIDO na rodada 8: ...]` ao lado preservando a frase original.
 
-A **evidencia** (§32, L2863) ja acertava ao registrar
+A **evidencia** (§32, L2863) ja acertava ao registrar  **[CORRIGIDO na secao 36: a
+citacao de linha estava ERRADA — o texto citado ("(a secao 30citava) \"os
+quadros de veredito das **secoes 26 e 29**\"") esta na **L2853** do arquivo da
+RODADA 7 (commit `c3c4185`) e na **L2867** do arquivo da RODADA 8 (commit
+`b624976`); a L2863 NAO contem esse texto (no da rodada 7 e o separador da
+secao `DEF-21f-2`; no da rodada 8 e o cabecalho
+`| afirmacao na secao 26 | a verdade |`). O verificador da rodada 7 ja tinha
+citado essa linha corretamente como L2853 — a citacao regrediu]**
 `"(a secao 30citava) \"os quadros de veredito das **secoes 26 e 29**\""` —
 agora a nota diz o mesmo, e as duas nao divergem mais.
 
@@ -3037,7 +3052,13 @@ D5 (INFO, lacuna de cobertura) — o `--check-consistency` nao audita contagens
 `--check-consistency` so audita o **eixo de hashes**. Medido pelo verificador
 da rodada 7: trocar `5`->`4`, `5`->`7`, `L2081`->`L2080` ou remover um marcador
 `[CORRIGIDO na secao 26: ...]` **nao faz o checker falhar** (8 controles
-negativos, 5 nao mordem). Exatamente a classe de defeito que DEF-21e-1 e
+negativos, 5 nao mordem).  **[CORRIGIDO na secao 36: a CONTAGEM estava ERRADA —
+o verificador da rodada 7 mediu **8 mutacoes de texto das quais 6 NAO mordem**
+(N1, N2, N3, N4, N5 e N8; so N6 e N7 — hash falso — mordem), e nao 5. O
+verificador da rodada 8 REPRODUZIU a medicao na propria copia: N1, N2, N3, N4, N5
+e N8 com exit 0 → **6 nao mordem** (confirmado em
+`/tmp/verify-todo21h-relatorio.md`, item DEF-21h-3). O numero 5 era uma
+contagem falsa atribuida a uma fonte nomeada]** Exatamente a classe de defeito que DEF-21e-1 e
 DEF-21f-1 enderecaram **nao tem gate automatico** — depende de auditoria
 manual do verificador.
 
@@ -3057,11 +3078,578 @@ registrada** para a proxima onda de codigo.
 | D2 (MENOR, documental) — a 3a afirmacao falsa atribuida a secao 26 | ABERTO | **FECHADO** | `grep -c "^| DEF-21d-"` na secao 26 = 0; a nota agora diz que (c) estava na secao 30 |
 | D3 (MENOR, documental) — "suas 3 afirmacoes falsas" na secao 30 | ABERTO | **FECHADO** | a frase da secao 30 foi reescrita distinguindo 2 (secao 26) + 1 (secao 30) |
 | D4 (MENOR, documental) — L2081 contada dentro das 5 | ABERTO | **FECHADO** | 6 marcacoes reais medidas: 5 = L1600/L1604/L1620/L1817/L2020; a L2081 e a 6a, fora da contagem |
-| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | 5 controles negativos nao mordem; pendencia declarada na secao 34, nao fechada por escopo |
+| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | 5 controles negativos nao mordem; pendencia declarada na secao 34, nao fechada por escopo  **[CORRIGIDO na secao 36: a contagem "5 controles negativos nao mordem" estava ERRADA — o medido sao **6** nao mordem (N1, N2, N3, N4, N5 e N8 das 8 mutacoes de texto da rodada 7), reproduzido na rodada 8]**  **[CORRIGIDO na secao 38: o que estava ERRADO era a ATRIBUICAO, nao o numero — o numero **5** deste quadro e o numero CORRETO do lote da RODADA 8 (18 controles: N1-N10 do autor + V1-V8 do verificador -> 5 nao mordem: N1, N3, N4, V4, V8), como a calibracao da secao 36 declara (**L3254-3266** neste arquivo / **L3250-3262** no arquivo da rodada 9, commit `cb4825b`); o **6** e o numero da OUTRA fonte nomeada — o verificador da RODADA 7, que mediu 8 mutacoes de texto (N1-N8) das quais 6 nao mordem (N1-N5 e N8). Os dois numeros nao se contradizem: sao lotes e denominadores diferentes. A frase original ("5 controles negativos nao mordem") nao foi apagada]** |
 
 Todos os demais defeitos (D1, D2, D3, D6, D6b, D8, D8b, D9, D10, D11, D12)
 permanecem **FECHADOS** e **nao foram regrabrados** — esta rodada nao tocou
 `scripts/smoke_e2e.sh` nem `compose.smoke.yaml`.
+
+O desfecho **CONTINUA SKIPPED**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado. O projeto padrao intocado.
+
+================================================================================
+36. RODADA 9 — CORRECAO DAS LINHAS CITADAS E DA CONTAGEM DE CONTROLES
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 8 (`ses_d83a05b50ffenlfC3r7VtSmnYp`, relatorio
+`/tmp/verify-todo21h-relatorio.md`) deu veredito **CONFIRMED 7,0**: os **4**
+defeitos-alvo da rodada 8 (D1-D4) foram confirmados **FECHADOS** por medicao
+propria do verificador, todas as regressoes funcionais passaram e o desfecho
+**SKIPPED** foi confirmado honesto. Reprovaram **3 defeitos documentais
+residuais** (DEF-21h-1, DEF-21h-2, DEF-21h-3) — **nenhum bloqueante**, nenhum
+deles reabre um defeito de codigo ou falseia o desfecho. Esta rodada e
+**estritamente documental**: nenhuma linha de `scripts/smoke_e2e.sh`, de
+`compose.smoke.yaml`, de `app/`, de `tests/`, de `docs/`, de `compose.yaml`, do
+`Dockerfile`, do `requirements.txt` ou do `.env` foi tocada.
+
+O desfecho **continua SKIPPED** e **nao mudou**; nenhum `up` foi executado; o
+projeto padrao segue intocado.
+
+--------------------------------------------------------------------------------
+O MAPA RODADA -> COMMIT (base de todas as medicoes desta secao)
+--------------------------------------------------------------------------------
+Todas as linhas citadas abaixo foram medidas em **commits do historico** (nao
+no arquivo de trabalho, que muda a cada rodada). O metodo e o mesmo do
+verificador: `git show <commit>:<path>` e contagem das linhas pelo `grep -n`.
+
+| rodada | commit | o que este commit e |
+|---|---|---|
+| 4 | `93c1391` | rodadas anteriores (referencia da L2080) |
+| 5 | `9b1c3f8` | rodada 5 |
+| 6 | `d53a5fe` | rodada 6 |
+| 7 | `c3c4185` | rodada 7 — o "ANTES" de DEF-21h-1 e DEF-21h-2 |
+| 8 | `b624976` | rodada 8 — o arquivo que o verificador da rodada 8 mediu |
+
+Nenhum commit desta tabela foi reescrito: a cadeia segue
+`b624976` -> `c3c4185` -> `d53a5fe` -> `06c8d07` -> `9b1c3f8`.
+
+--------------------------------------------------------------------------------
+DEF-21h-1 — a citacao "L2876-2878" nao apontava para a frase citada
+--------------------------------------------------------------------------------
+**O que a frase diz (L2960 da evidencia, arquivo da rodada 8 / rodada 9):**
+
+  "**ANTES** (L2876-2878, secao 32):"
+
+**O que a MEDICAO mostra:**
+
+| arquivo | linha real da frase citada | o que ha em L2876-2878 |
+|---|---|---|
+| rodada 7 (`c3c4185`) | **L2866-2868** | as 2 linhas do quadro de veredito da rodada 7 (`DEF-21f-1` / `DEF-21f-2`) + uma linha em branco |
+| rodada 8 (`b624976`) | **L2880-2882** | uma linha em branco + o separador + o titulo `DEF-21f-2 — a referencia "L2080" foi corrigida` |
+
+A frase citada ("Corrigida junto com o item acima (e a mesma referencia): a
+linha real e a **L2081**, e o numero \"L2080\" so valia para o arquivo da
+rodada 5. A correcao inline da secao 26 registra isso explicitamente.") esta
+em **L2866-2868** na rodada 7 e em **L2880-2882** na rodada 8 — **em nenhum dos
+dois** arquivos a faixa L2876-2878 a contem.
+
+**Correcao aplicada:** a L2960 ganhou, **na propria linha**, o marcador
+`[CORRIGIDO na secao 36: ...]`, que diz **qual arquivo** e **quais linhas** o
+numero representa, de forma inequivoca. A frase original **nao foi apagada** —
+continua la, com o marcador ao lado.
+
+**Por que importa:** e a mesma classe do D1 que a rodada 8 existiu para
+fechar (citacao de linha errada) — e o verificador da rodada 7 **ja tinha
+citado essa frase corretamente como L2867**. O numero certo estava disponivel
+e foi trocado por um errado, com desvio de ~10 linhas.
+
+--------------------------------------------------------------------------------
+DEF-21h-2 — a citacao "(§32, L2863)" nao apontava para o texto citado
+--------------------------------------------------------------------------------
+**ANTES** (L3003 da evidencia, arquivo da rodada 8 / rodada 9):  **[CORRIGIDO na secao 38: a REFERENCIA DE LINHA estava ERRADA — a frase citada ("A **evidencia** (§32, L2863) ja acertava ao registrar") esta na **L2995** do arquivo da RODADA 8 (commit `b624976`) e na **L3003** do arquivo da RODADA 9 (commit `cb4825b`); a L3003 do arquivo da rodada 8 e uma LINHA EM BRANCO (`od -c` -> `\n`) e NAO contem a frase. O numero "L3003" so valia para o arquivo da rodada 9; o texto original ("L3003 da evidencia, arquivo da rodada 8 / rodada 9") atribuia L3003 aos DOIS arquivos — dualidade falsa]**
+
+**DEPOIS** (mesma frase, dois numeros, um por arquivo):
+
+**O que a frase diz (L2995 da evidencia, arquivo da rodada 8 / L3003, arquivo da rodada 9):**
+
+  "A **evidencia** (§32, L2863) ja acertava ao registrar ..."
+
+**O que a MEDICAO mostra:**
+
+| arquivo | linha real do texto citado | o que ha em L2863 |
+|---|---|---|
+| rodada 7 (`c3c4185`) | **L2853** | o separador da secao `DEF-21f-2` |
+| rodada 8 (`b624976`) | **L2867** | o cabecalho `\| afirmacao na secao 26 \| a verdade \|` |
+
+O texto citado e a linha da tabela
+`| (a secao 30citava) "os quadros de veredito das **secoes 26 e 29**" | a secao
+26 **nao tem** quadro de veredito; so o da secao 29 existe |`.
+
+**Correcao aplicada:** a L3003 ganhou o marcador
+`[CORRIGIDO na secao 36: ...]`, com os dois enquadramentos (rodada 7 e rodada
+8) e o registro de que o verificador da rodada 7 **ja tinha citado L2853** —
+isto e, a citacao **REGRESSOU** (estava certa, virou errada).
+
+--------------------------------------------------------------------------------
+DEF-21h-3 — a contagem "5 nao mordem" era falsa (o medido sao 6)
+--------------------------------------------------------------------------------
+**O que a frase diz (L3054-3055 da evidencia, secao 34; e a L3081, quadro da
+secao 35):**
+
+  "... **nao faz o checker falhar** (8 controles negativos, 5 nao mordem)."
+  "| D5 ... | 5 controles negativos nao mordem; ... |"
+
+**O que a MEDICAO mostra:** o verificador da rodada 7 mediu, no item 7.3 do
+relatorio (`/tmp/verify-todo21g-relatorio.md`), **8 mutacoes de texto das quais
+6 NAO mordem** — e nao 5:
+
+| # | mutacao (rodada 7) | exit | veredito |
+|---|---|---|---|
+| N1 | contagem `5` -> `4` na evidencia | 0 | **nao morde** (lacuna D5) |
+| N2 | contagem `5` -> `4` na nota | 0 | **nao morde** (lacuna D5) |
+| N3 | remover um marcador `[CORRIGIDO na secao 26: ...]` (L1600) | 0 | **nao morde** (lacuna D5) |
+| N4 | `L2081` -> `L2080` na evidencia | 0 | **nao morde** (lacuna D5) |
+| N5 | `L2081` -> `L2080` na nota | 0 | **nao morde** (lacuna D5) |
+| N6 | hash inventado marcado SUPERSEDED | 1 | morde |
+| N7 | hash inventado como `HASH UNICO DO DESFECHO` | 1 | morde |
+| N8 | contagem `5` -> `7` na evidencia | 0 | **nao morde** (lacuna D5) |
+
+→ **N1, N2, N3, N4, N5 e N8 = 6 nao mordem**; so N6 e N7 (hash falso) mordem.
+O proprio relatorio da rodada 7 lista `N1-N5/N8` = **6**.
+
+**Reproducao independente (verificador da rodada 8, na copia temporaria dele):**
+N1 exit 0, N2 exit 0, N3 exit 0, N4 exit 0, N5 exit 0, N8 exit 0 → **6 nao
+mordem** (confirmado em `/tmp/verify-todo21h-relatorio.md`, item DEF-21h-3).
+
+**Correcao aplicada:** as **duas** frases (a da secao 34 e a do quadro da secao
+35) ganharam, **na propria linha**, o marcador `[CORRIGIDO na secao 36: ...]`,
+que corrige **5 → 6**, nomeia as 6 mutacoes (N1, N2, N3, N4, N5, N8), registra
+que a medicao foi **reproduzida na rodada 8** e afirma explicitamente que o
+numero 5 era uma **contagem falsa atribuida a uma fonte nomeada**. Nenhuma das
+duas frases foi apagada.
+
+--------------------------------------------------------------------------------
+D5 (INFO, lacuna de cobertura) — PERMANECE REGISTRADA, NAO CORRIGIDA
+--------------------------------------------------------------------------------
+A lacuna **D5** (`--check-consistency` so audita o **eixo de hashes**:
+contagens, marcadores e numeros de linha **nao tem gate automatico**) **nao foi
+fechada** e **nao deve ser fechada nesta onda**: fecha-la exigiria tocar
+`scripts/smoke_e2e.sh`, **fora do escopo** desta rodada documental. Fica como
+**pendencia registrada** para a proxima onda de codigo.
+
+Calibracao do lote completo da **rodada 8** (para nao se repetir o numero
+errado). O verificador da rodada 8 rodou **18 controles** — **10 do autor**
+(N1-N10, com a numeracao do autor) + **8 novos dele** (V1-V8):
+
+| lote (numeracao da rodada 8) | total | mordem | nao mordem | quais nao mordem |
+|---|---|---|---|---|
+| controles do autor (N1-N10) | 10 | 7 | **3** | N1 (contagem `5`->`4` na evidencia), N3 (remover marcador), N4 (`L2081`->`L2080`) |
+| controles novos do verificador (V1-V8) | 8 | 6 | **2** | V4 (contagem `5`->`7`), V8 (listar 6 marcacoes) |
+| **total** | **18** | **13** | **5** | **todas da classe D5** (contagens/marcadores/numero de linha) |
+
+Os controles que **nao** mordem sao exatamente **N1/N3/N4** (autor) e **V4/V8**
+(verificador) — todos da **mesma** classe D5. Mordem: **N2** (hash inventado
+marcado SUPERSEDED), **N5-N10** (os 6 controles de **gate de Compose**:
+`internal`, `!override` de volume, `pull_policy`, `DB_PATH`, tag `:latest`,
+arvore suja) e **V1/V2/V3/V5/V6/V7** (hash falso, commit sem os artefatos,
+declaracao divergente, declaracao apagada, arquivo ausente, motivo divergente).
+
+**Atencao ao numero (a distincao que faltava):** existem **dois lotes com
+numeracoes diferentes**, e por isso **dois numeros** legitimos:
+
+- o **verificador da rodada 7** mediu **8 mutacoes de texto** (numeracao da
+  rodada 7: N1, N2, N3, N4, N5, N6, N7, N8), das quais **6 NAO mordem**
+  (N1, N2, N3, N4, N5 e N8) — esse e o **"6"** de DEF-21h-3;
+- o **lote completo da rodada 8** mediu **18 controles** (numeracao da rodada
+  8: N1-N10 do autor + V1-V8 novos), dos quais **5 NAO mordem** (N1, N3, N4, V4,
+  V8) — esse e o **"5"** do quadro da secao 35.
+
+Os dois **nao se contradizem**: sao lotes e denominadores diferentes. O que
+estava **errado** na evidencia era o **"5" atribuido ao verificador da rodada
+7**, que mediu **6**.
+
+--------------------------------------------------------------------------------
+O QUE ESTA RODADA NAO FEZ (honestidade)
+--------------------------------------------------------------------------------
+- Nao rodou o roteiro `--run` da onda; o desfecho **SKIPPED** permanece.
+- O **TTFT nao foi medido** nesta onda.
+- A comparacao com `docs/model-decision.md` continua sendo uma **APROXIMACAO**
+  (baseline medido fora da app).
+- **Voz continua em aparelho Android: nao verificado** (requer aparelho real).
+- Nenhuma afirmacao de **PASS** sobre o que nao rodou.
+- O roteiro `--run` da onda **nao** foi executado; nenhum `up`, `down`, `build`,
+  `pull` ou `system prune`; nenhum `down -v`; nenhuma imagem ou GGUF baixado;
+  nenhum Ollama real chamado; `scripts/bench_docker.sh` nunca executado; as
+  portas 3000/443/80/8000 nao foram tocadas; os containers de producao
+  (`waha-waha-1`, `mockbird_v2_prod_*`) seguem intocados.
+
+================================================================================
+37. VERDICTO DA RODADA 9
+================================================================================
+
+| Defeito | Rodada 8 | Rodada 9 | Prova |
+|---|---|---|---|
+| DEF-21h-1 (MENOR, documental) — citacao "L2876-2878" errada | ABERTO | **FECHADO** | medido: a frase esta na L2866-2868 em `c3c4185` e na L2880-2882 em `b624976`; L2876-2878 nao a contem em nenhum dos dois; corrigido inline na L2960 |
+| DEF-21h-2 (MENOR, documental) — citacao "(§32, L2863)" errada | ABERTO | **FECHADO** | medido: o texto esta na L2853 em `c3c4185` e na L2867 em `b624976`; a rodada 7 ja tinha citado L2853 (regressao); corrigido inline na L3003 |
+| DEF-21h-3 (INFO, documental) — "8 controles negativos, 5 nao mordem" | ABERTO | **FECHADO** | a rodada 7 mediu **6** nao mordem (N1-N5/N8) e a rodada 8 reproduziu (6, exit 0 em todas); corrigido inline nas L3054-3055 e na L3081 |
+| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | **permanece** — fechar exigiria tocar `scripts/smoke_e2e.sh`, fora do escopo |
+
+Todos os demais defeitos (D1, D2, D3, D4, D6, D6b, D8, D8b, D9, D10, D11, D12)
+permanecem **FECHADOS** e **nao foram regrabrados** — esta rodada nao tocou
+`scripts/smoke_e2e.sh` nem `compose.smoke.yaml`.
+
+O desfecho **CONTINUA SKIPPED**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+================================================================================
+38. RODADA 10 — CORRECAO DA REFERENCIA DE LINHA E DA ATRIBUICAO DA CONTAGEM
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 9 (`ses_d834536f8ffeic51OLSP7FR3YC`, relatorio
+`/tmp/verify-todo21i-relatorio.md`) deu veredito **REJECTED**: os **3**
+defeitos-alvo da rodada 9 (DEF-21h-1, DEF-21h-2, DEF-21h-3) foram confirmados
+**FECHADOS** por medicao propria do verificador, todas as regressoes
+funcionais passaram e o desfecho **SKIPPED** foi confirmado honesto — mas
+sobraram **2 defeitos documentais residuais** (DEF-21i-1, DEF-21i-2), **nenhum
+bloqueante**: nenhum toca codigo, o desfecho ou as conclusoes. Esta rodada e
+**estritamente documental**: nenhuma linha de `scripts/smoke_e2e.sh`, de
+`compose.smoke.yaml`, de `app/`, de `tests/`, de `docs/`, de `compose.yaml`, do
+`Dockerfile`, do `requirements.txt` ou do `.env` foi tocada.
+
+O desfecho **continua SKIPPED** e **nao mudou**; nenhum `up` foi executado; o
+projeto padrao segue intocado.
+
+--------------------------------------------------------------------------------
+O MAPA RODADA -> COMMIT (base de todas as medicoes desta secao)
+--------------------------------------------------------------------------------
+As linhas citadas abaixo foram medidas em **commits do historico** (nao no
+arquivo de trabalho, que muda a cada rodada). O metodo e o mesmo do
+verificador: `git show <commit>:<path>` e contagem das linhas pelo `grep -n`.
+
+| rodada | commit | o que este commit e |
+|---|---|---|
+| 8 | `b624976` | rodada 8 — o arquivo que o verificador da rodada 9 mediu |
+| 9 | `cb4825b` | rodada 9 — o arquivo que o verificador da rodada 9 mediu |
+
+Nenhum commit desta tabela foi reescrito: a cadeia segue
+`b624976` -> `cb4825b` -> (esta rodada).
+
+--------------------------------------------------------------------------------
+DEF-21i-1 — a linha citada na secao 36 estava ERRADA (rodada 8 e rodada 9)
+--------------------------------------------------------------------------------
+**ANTES** (L3166 da secao 36, DEF-21h-2):
+
+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
+
+**O que a MEDICAO mostra:**
+
+| arquivo | linha real da frase citada | o que ha na linha citada |
+|---|---|---|
+| rodada 8 (`b624976`) | **L2995** | a frase "A **evidencia** (§32, L2863) ja acertava ao registrar" |
+| rodada 9 (`cb4825b`) | **L3003** | a frase, ja com o marcador `[CORRIGIDO na secao 36: ...]` |
+
+Medido:
+
+```
+git show b624976:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '2995p'
+  -> A **evidencia** (§32, L2863) ja acertava ao registrar
+git show b624976:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3003p' | od -c
+  -> 0000000  \n            (LINHA EM BRANCO — nao contem a frase)
+git show cb4825b:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3003p'
+  -> A **evidencia** (§32, L2863) ja acertava ao registrar  **[CORRIGIDO n...
+```
+
+**Por que importa:** o enunciado antigo atribuia **L3003** aos **dois**
+arquivos ("arquivo da rodada 8 / rodada 9"), o que e **falso** para o arquivo da
+rodada 8 — la a frase esta na **L2995** e a L3003 e uma **linha em branco**. O
+numero certo estava disponivel (o proprio relatorio da rodada 8 citava
+`task-21-plano-estudo-real.txt:2995`). O commit `dc7d8c3` trocou
+`linha 3002` -> `L3003` e o commit `cb4825b` **nao** corrigiu — ainda **adicionou**
+o qualifier "arquivo da rodada 8 / rodada 9", criando a **falsa dualidade**.  **[CORRIGIDO na secao 40: a ATRIBUICAO estava ERRADA — quem adicionou o qualifier "arquivo da rodada 8 / rodada 9" foi o commit `dc7d8c3` (que trocou `linha 3002` -> `L3003`); o commit `cb4825b` **NAO tocou** essa linha (medido: `git show cb4825b -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -cE "^\+.*O que a frase diz"` = **0**) — ele ajustou a DESCRICAO do marcador da L3003, a descricao da L2960 e duas tabelas. A frase original nao foi apagada]**
+
+**DEPOIS** (mesma frase, marcador `[CORRIGIDO na secao 40: ...]` ao lado):
+
+**Por que importa:** o enunciado antigo atribuia **L3003** aos **dois**
+arquivos ("arquivo da rodada 8 / rodada 9"), o que e **falso** para o arquivo da
+rodada 8 — la a frase esta na **L2995** e a L3003 e uma **linha em branco**. O
+numero certo estava disponivel (o proprio relatorio da rodada 8 citava
+`task-21-plano-estudo-real.txt:2995`). O commit `dc7d8c3` trocou
+`linha 3002` -> `L3003` **e adicionou** o qualifier "arquivo da rodada 8 /
+rodada 9", criando a **falsa dualidade**; o commit `cb4825b` **nao** corrigiu e
+**nao** adicionou o qualifier — **nao tocou** essa linha.
+
+**Correcao aplicada:** a propria linha recebeu o padrao de correcao inline
+**`ANTES** (...)` + marcador `[CORRIGIDO na secao 38: ...]`**, com a frase
+original **preservada verbatim** dentro do marcador, e a **DEPOIS** com os
+**dois** numeros, **um por arquivo**: **L2995 (rodada 8) / L3003 (rodada 9)**.
+O qualifier ambiguo "rodada 8 / rodada 9" aplicado ao mesmo numero **saiu**.
+
+--------------------------------------------------------------------------------
+DEF-21i-2 — o marcador da L3081 corrigia o NUMERO; o erro era a ATRIBUICAO
+--------------------------------------------------------------------------------
+**O que o marcador dizia (L3081 da secao 35, quadro do D5):**
+
+  "... 5 controles negativos nao mordem; ...  **[CORRIGIDO na secao 36: a
+  contagem "5 controles negativos nao mordem" estava ERRADA — o medido sao **6**
+  nao mordem (N1, N2, N3, N4, N5 e N8 das 8 mutacoes de texto da rodada 7),
+  reproduzido na rodada 8]**"
+
+**O que a MEDICAO mostra:** a propria **secao 36** (a calibracao dos dois lotes,
+**L3254-3266** neste arquivo / **L3250-3262** no arquivo da rodada 9, commit
+`cb4825b`) ja declara que os **dois numeros** sao **legitimos**, porque ha
+**dois lotes** com denominadores diferentes:
+
+| lote (numeracao) | total | mordem | nao mordem | quais nao mordem |
+|---|---|---|---|---|
+| verificador da **rodada 7** (N1-N8, mutacoes de texto) | 8 | 2 | **6** | N1, N2, N3, N4, N5, N8 |
+| lote completo da **rodada 8** (N1-N10 do autor + V1-V8) | 18 | 13 | **5** | N1, N3, N4, V4, V8 |
+
+Logo: o numero **"5"** do quadro da secao 35 e o numero **CORRETO** do lote da
+**rodada 8** (18 controles -> 5 nao mordem). O numero **"6"** e o numero do
+**verificador da rodada 7** (8 mutacoes de texto -> 6 nao mordem). O que estava
+**errado** era **apenas a ATRIBUICAO** — o "5" (do quadro da secao 35) foi
+lido como se fosse o numero do verificador da rodada 7.
+
+**Por que importa:** lido isolado, o marcador da L3081 afirmava "5 -> 6", o que
+contradizia a calibracao da **propria secao 36** (que declarava o "5" do quadro
+da secao 35 como correto). Era uma **contradicao interna nao reconciliada** —
+exatamente a classe que a rodada 10 existe para eliminar.
+
+**Correcao aplicada:** a **mesma linha** (L3081) recebeu um **segundo** marcador
+`[CORRIGIDO na secao 38: ...]`, **ao lado** do marcador da secao 36 (que
+**permanece intacto**, com o historico da rodada 9 auditavel). O marcador novo
+declara que **o numero 5 deste quadro esta CORRETO** (lote da rodada 8: 18
+controles -> 5 nao mordem) e que o **6** pertence ao **verificador da rodada 7**
+(8 mutacoes de texto -> 6 nao mordem: N1-N5 e N8). Nenhum numero foi
+alterado e **nenhuma frase foi apagada** — o quadro da secao 35 continua
+dizendo "5 controles negativos nao mordem", que e o numero certo do lote que
+ele mede.
+
+--------------------------------------------------------------------------------
+D5 (INFO, lacuna de cobertura) — PERMANECE REGISTRADA, NAO CORRIGIDA
+--------------------------------------------------------------------------------
+A lacuna **D5** (`--check-consistency` so audita o **eixo de hashes**:
+contagens, marcadores e numeros de linha **nao tem gate automatico**) **nao foi
+fechada** e **nao deve ser fechada nesta onda**: fecha-la exigiria tocar
+`scripts/smoke_e2e.sh`, **fora do escopo** desta rodada documental. Fica como
+**pendencia registrada** para a proxima onda de codigo.
+
+Os **5** controles que nao mordem no lote da **rodada 8** (N1, N3, N4, V4, V8)
+sao **exatamente** essa classe — e o **6** do lote do **verificador da rodada 7**
+(N1, N2, N3, N4, N5, N8) tambem. A **calibracao dos dois lotes** esta na
+secao 36 (L3254-3266 neste arquivo / L3250-3262 na rodada 9) e agora tambem no
+marcador da L3081.
+
+--------------------------------------------------------------------------------
+O QUE ESTA RODADA NAO FEZ (honestidade)
+--------------------------------------------------------------------------------
+- Nao rodou o roteiro `--run` da onda; o desfecho **SKIPPED** permanece.
+- O **TTFT nao foi medido** nesta onda.
+- A comparacao com `docs/model-decision.md` continua sendo uma **APROXIMACAO**
+  (baseline medido fora da app).
+- **Voz continua em aparelho Android: nao verificado** (requer aparelho real).
+- Nenhuma afirmacao de **PASS** sobre o que nao rodou.
+- O roteiro `--run` da onda **nao** foi executado; nenhum `up`, `down`, `build`,
+  `pull` ou `system prune`; nenhum `down -v`; nenhuma imagem ou GGUF baixado;
+  nenhum Ollama real chamado; `scripts/bench_docker.sh` nunca executado; as
+  portas 3000/443/80/8000 nao foram tocadas; os containers de producao
+  (`waha-waha-1`, `mockbird_v2_prod_*`) seguem intocados.
+
+================================================================================
+39. VERDICTO DA RODADA 10
+================================================================================
+
+| Defeito | Rodada 9 | Rodada 10 | Prova |
+|---|---|---|---|
+| DEF-21i-1 (MENOR, documental) — "L3003 da evidencia, arquivo da rodada 8 / rodada 9" apontava para a linha errada no arquivo da rodada 8 | ABERTO | **FECHADO** | medido: a frase esta na **L2995** em `b624976` (a L3003 desse arquivo e uma **linha em branco**, `od -c` -> `\n`) e na **L3003** em `cb4825b`; corrigido inline na L3166 (padrao `ANTES`/`DEPOIS`, original preservado) |
+| DEF-21i-2 (MENOR, documental) — o marcador da L3081 declarava ERRADO o "5" que a propria secao 36 declara CORRETO | ABERTO | **FECHADO** | medido: o "5" do quadro da secao 35 e o numero do **lote da rodada 8** (18 controles -> 5 nao mordem: N1, N3, N4, V4, V8) e o "6" e do **verificador da rodada 7** (8 mutacoes -> 6 nao mordem: N1-N5/N8); corrigido inline na L3081 (2o marcador, ao lado do da secao 36) |
+| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | **permanece** — fechar exigiria tocar `scripts/smoke_e2e.sh`, fora do escopo |
+
+Todos os demais defeitos (D1, D2, D3, D4, D6, D6b, D8, D8b, D9, D10, D11, D12,
+DEF-21h-1, DEF-21h-2, DEF-21h-3) permanecem **FECHADOS** e **nao foram
+regrabrados** — esta rodada nao tocou `scripts/smoke_e2e.sh` nem
+`compose.smoke.yaml`.
+
+O desfecho **CONTINUA SKIPPED**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado. O projeto padrao intocado.
+
+================================================================================
+40. RODADA 11 — CORRECAO DA ATRIBUICAO DE COMMIT NA SECAO 38 (DEF-21j-1)
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 10 (`ses_d830d50bbffey9ehm7kVieHqIB`, relatorio
+`/tmp/verify-todo21j-relatorio.md`) deu veredito **APPROVE**: os **2**
+defeitos-alvo da rodada 10 (DEF-21i-1, DEF-21i-2) foram confirmados **FECHADOS**
+por medicao propria do verificador, todas as regressoes funcionais passaram e o
+desfecho **SKIPPED** foi confirmado honesto — com **ZERO** defeito funcional
+restante. Sobrou **1 defeito DOCUMENTAL residual** (DEF-21j-1), **nao**
+bloqueante: uma **ATRIBUICAO de commit falsa** na frase "Por que importa" da
+secao 38 (esta secao), que nao toca codigo, desfecho, contagens nem conclusoes —
+a **medicao** que sustenta o DEF-21i-1 (`b624976` L2995 vs L3003 em branco,
+`cb4825b` L3003) esta **CORRETA** e reproduzivel.
+
+Esta rodada e **estritamente documental** (1 frase corrigida + 1 secao nova):
+nenhuma linha de `scripts/smoke_e2e.sh`, de `compose.smoke.yaml`, de `app/`, de
+`tests/`, de `docs/`, de `compose.yaml`, do `Dockerfile`, do `requirements.txt`
+ou do `.env` foi tocada. O desfecho **continua SKIPPED** e **nao mudou**;
+nenhum `up` foi executado; o projeto padrao segue intocado.
+
+--------------------------------------------------------------------------------
+DEF-21j-1 — a secao 38 atribuia ao commit ERRADO a criacao da falsa dualidade
+--------------------------------------------------------------------------------
+**O que a frase dizia (L3367-3369 da secao 38, "Por que importa", DEF-21i-1):**
+
+O commit `dc7d8c3` trocou
+`linha 3002` -> `L3003` e o commit `cb4825b` **nao** corrigiu — ainda **adicionou**
+o qualifier "arquivo da rodada 8 / rodada 9", criando a **falsa dualidade**.
+
+**O que a MEDICAO mostra:**
+
+| commit | o que fez na frase citada | medicao |
+|---|---|---|
+| `dc7d8c3` | trocou `linha 3002` -> `L3003` **E ADICIONOU** o qualifier "arquivo da rodada 8 / rodada 9" | `git show dc7d8c3 -- .../task-21-plano-estudo-real.txt \| grep -E "^\+.*O que a frase diz"` -> **3** linhas `+`, entre elas `+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**` |
+| `cb4825b` | **NAO tocou** essa linha (ajustou a DESCRICAO do marcador da L3003, a descricao da L2960 e duas tabelas) | `git show cb4825b -- .../task-21-plano-estudo-real.txt \| grep -cE "^\+.*O que a frase diz"` -> **0** |
+
+Medido (comandos e saidas literais):
+
+```
+$ git show dc7d8c3 -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -E "^\+.*O que a frase diz"
++**O que a frase diz (L2960 da evidencia, arquivo da rodada 8 / rodada 9):**
++**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
++**O que a frase diz (L3054-3055 da evidencia, secao 34; e a L3081, quadro da
+   -> 3 linhas "+"; a 2a e a frase citada, com o qualifier JA ACOPLADO
+
+$ git show cb4825b -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -cE "^\+.*O que a frase diz"
+0
+   -> o cb4825b NAO adicionou (e nem tocou) a frase citada
+
+$ git show cb4825b --unified=0 -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep '^@@'
+@@ -2965,4 +2965,4 @@ linhas estava ERRADA — a frase citada abaixo ("Corrigida junto com o item acim
+@@ -3007,2 +3007,2 @@ RODADA 7 (commit `c3c4185`) e na **L2867** do arquivo da RODADA 8 (commit
+@@ -3131 +3131 @@ Nenhum commit desta tabela foi reescrito: a cadeia segue
+@@ -3144,2 +3144,2 @@ DEF-21h-1 — a citacao "L2876-2878" nao apontava para a frase citada
+@@ -3174 +3174 @@ DEF-21h-2 — a citacao "(§32, L2863)" nao apontava para o texto citado
+   -> nenhum hunk do cb4825b toca a L3166 (a frase citada)
+
+$ git show dc7d8c3^:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3166p'
+**O que a frase diz (linha 3002 da evidencia):**
+   -> ANTES do dc7d8c3: sem qualifier
+
+$ git show cb4825b:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3166p'
+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
+   -> DEPOIS do cb4825b: IDENTICA a do dc7d8c3 (o cb4825b nao a alterou)
+```
+
+**O que cada commit fez (`git show --stat`):**
+
+```
+$ git show --stat dc7d8c3
+ .../plano-estudo-real/task-21-plano-estudo-real.txt    | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+   -> round 9: "corrige as linhas citadas dentro da secao 36" — 9 linhas trocadas,
+      entre elas a frase citada (L3002 -> L3003 + o qualifier)
+
+$ git show --stat cb4825b
+ .../plano-estudo-real/task-21-plano-estudo-real.txt  | 20 ++++++++++----------
+ .omo/notepads/task21.md                              |  6 +++---
+ 2 files changed, 13 insertions(+), 13 deletions(-)
+   -> round 9: "ajusta a descricao do conteudo das linhas citadas" — ajustou a
+      DESCRICAO do marcador da L3003, a descricao da L2960, duas tabelas e a
+      cadeia de commits; NAO tocou a frase citada
+```
+
+**Por que importa:** a frase afirmava um fato **verificavel e falso** sobre o
+historico ("o commit `cb4825b` ... ainda **adicionou** o qualifier"), sem
+marcador de correcao. E a **mesma classe** (atribuicao errada) que o DEF-21i-1
+e o DEF-21i-2 existiram para eliminar. O erro era **HERDADO**, nao novo: veio
+do relatorio do verificador da rodada 9 (`/tmp/verify-todo21i-relatorio.md`,
+L88/L238), que erra **no mesmo ponto**; a rodada 10 copiou essa atribuicao sem
+remedir. O **impacto e ZERO** funcional: nao toca codigo, desfecho, contagens
+nem conclusoes.
+
+**Correcao aplicada:** a propria frase recebeu o padrao de correcao inline do
+arquivo — **a frase ORIGINAL permanece na linha**, com o marcador
+`[CORRIGIDO na secao 40: ...]`, e a **DEPOIS** vem logo abaixo com a atribuicao
+verdadeira: quem adicionou o qualifier foi o commit **`dc7d8c3`**; o commit
+`cb4825b` **nao** corrigiu e **nao** adicionou o qualifier — **nao tocou** essa
+linha. **Nada foi apagado** e **nenhuma contagem** foi tocada: a secao 26, o
+bloco `## Desfecho`, o quadro da secao 35 e todas as contagens permanecem
+**byte-identicos**.
+
+--------------------------------------------------------------------------------
+D5 (INFO, lacuna de cobertura) — PERMANECE REGISTRADA, NAO FECHADA
+--------------------------------------------------------------------------------
+A lacuna **D5** (`--check-consistency` so audita o **eixo de hashes**:
+contagens, marcadores, numeros de linha e atribuicoes textuais **nao tem gate
+automatico**) **nao foi fechada** e **nao deve ser fechada nesta onda**: fecha-la
+exigiria tocar `scripts/smoke_e2e.sh`, **fora do escopo** desta rodada
+documental. Fica como **pendencia registrada** para a proxima onda de codigo.
+
+O verificador da rodada 10 confirmou isso por medicao propria: dos **14**
+controles negativos, **11 nao mordem** — todos da **mesma classe** da D5
+(contagens / marcadores / numeros de linha / atribuicoes textuais), **nenhum**
+deles e um defeito novo da rodada 10.
+
+**LACUNA DE COBERTURA ADICIONAL (INFO, mesma familia da D5)** — registrada nesta
+rodada, tambem **NAO** fechada:
+
+1. O `--check-consistency` valida que **cada** motivo de SKIPPED e **igual ao
+   autoritativo OU esta marcado SUPERSEDED**, mas **nao exige** que o hash
+   **autoritativo** apareca em **pelo menos um** motivo.
+2. **Medido** (em um **clone isolado** em `/tmp`, sem tocar esta arvore): trocando
+   **todos** os **8** motivos de SKIPPED da evidencia (e o **1** da nota) pelo
+   hash **SUPERSEDED** `63a2b4e7039623a72e2d8047677deccc22d486d9`, o
+   `--check-consistency` **ainda passa com exit 0** e **0 FALHA** — o hash
+   autoritativo deixa de aparecer em **qualquer** motivo e o checker **nao
+   acusa**.
+
+O desfecho atual **nao** e afetado por essa lacuna: o motivo vigente **e** o
+autoritativo, conferido no HEAD e na saida do preflight desta rodada.
+
+--------------------------------------------------------------------------------
+O QUE ESTA RODADA NAO FEZ (honestidade)
+--------------------------------------------------------------------------------
+- Nao rodou o roteiro `--run` da onda; o desfecho **SKIPPED** permanece.
+- O **TTFT nao foi medido** nesta onda.
+- A comparacao com `docs/model-decision.md` continua sendo uma **APROXIMACAO**
+  (baseline medido fora da app).
+- **Voz continua em aparelho Android: nao verificado** (requer aparelho real).
+- Nenhuma afirmacao de **PASS** sobre o que nao rodou.
+- Nenhum `up`, `down`, `stop`, `build` ou `pull`; nenhum `down -v`; nenhum
+  `system prune`; nenhuma imagem ou GGUF baixado; nenhum Ollama real chamado;
+  `scripts/bench_docker.sh` nunca executado; as portas 3000/443/80/8000 nao
+  foram tocadas; os containers de producao (`waha-waha-1`,
+  `mockbird_v2_prod_*`) seguem intocados.
+- Nenhum commit foi reescrito. A cadeia dos commits **documentais** desta
+  cadeia (medida com `git log --oneline --first-parent 8ea5c08`, do mais antigo
+  para o mais novo) segue: `98dadc3` -> `2a3d606` -> `82d006e` -> `93c1391` ->
+  `9b1c3f8` -> `d53a5fe` -> `c3c4185` -> `b624976` -> `fd777e8` -> `b58ad2b` ->
+  **`dc7d8c3` -> `cb4825b`** -> `8ea5c08` -> (esta rodada), todos **aditivos**.
+  (A ordem `dc7d8c3` -> `cb4825b` e a **medida**: `git rev-parse cb4825b^` =
+  `dc7d8c30054fd914cc0d6d5e4c1758051423119b`.)
+
+================================================================================
+41. VERDICTO DA RODADA 11
+================================================================================
+
+| Defeito | Rodada 10 | Rodada 11 | Prova |
+|---|---|---|---|
+| DEF-21j-1 (MENOR, documental) — a secao 38 atribuia ao `cb4825b` a criacao do qualifier, mas quem o adicionou foi o `dc7d8c3` | ABERTO | **FECHADO** | medido: `git show dc7d8c3 -- ... \| grep -E "^\+.*O que a frase diz"` -> **3** linhas `+` (com o qualifier); `git show cb4825b -- ... \| grep -cE "^\+.*O que a frase diz"` -> **0**; corrigido inline na L3369 (frase original preservada + marcador `[CORRIGIDO na secao 40: ...]`) |
+| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | **permanece** — fechar exigiria tocar `scripts/smoke_e2e.sh`, fora do escopo |
+| Lacuna adicional (INFO) — trocar *todos* os motivos de SKIPPED por um hash SUPERSEDED passa: o checker nao exige que o autoritativo apareca em >= 1 motivo | **REGISTRADO** | **REGISTRADO** | **permanece** — medido em clone isolado: exit 0, 0 FALHA |
+
+Todos os demais defeitos (D1, D2, D3, D4, D6, D6b, D8, D8b, D9, D10, D11, D12,
+DEF-21h-1, DEF-21h-2, DEF-21h-3, DEF-21i-1, DEF-21i-2) permanecem **FECHADOS** e
+**nao foram regrabrados** — esta rodada nao tocou `scripts/smoke_e2e.sh` nem
+`compose.smoke.yaml`.
 
 O desfecho **CONTINUA SKIPPED**:
 
