@@ -1046,3 +1046,38 @@ historico do verificador permanece intacto; esta secao 9 e um APPEND.
 ================================================================================
 FIM DO APPEND — OBS-1 REGISTRADA (2026-12-16)
 ================================================================================
+
+================================================================================
+10. SUITE COMPLETA POS-REGISTRO (gate do reparo da OBS-1)
+================================================================================
+
+A mudanca e de documentacao (`docs/verificacao-v2.md` + este append), mas o
+gate exige suite verde. Execucao real no worktree /opt/odddi-wt/fv-F1:
+
+    $ cd /opt/odddi-wt/fv-F1 && python3 -m pytest -q
+    ........................................................................ [ 71%]
+    ........................................................................ [ 78%]
+    ........................................................................ [ 85%]
+    ........................................................................ [ 93%]
+    ......................................................................   [100%]
+    1006 passed in 241.74s (0:04:01)
+    EXIT=0
+
+**1006 passed, 0 failed** — o mesmo total do F1 (1006 passed), nenhuma
+regressao.
+
+Nota de honestidade sobre a 1a execucao: a primeira rodada da suite (logo
+apos o commit do registro) deu `1 failed, 1005 passed` em
+`tests/test_stt.py::test_no_temp_leftovers`. Esse teste compara o conjunto
+de `/tmp/stt-*` antes e depois da chamada — como os worktrees irmãos do F1
+(F2/F3/F4) compartilham o mesmo `/tmp` do host, um teste rodando **em
+simultaneo** em outro worktree cria/apaga `stt-*` no meio da janela do
+teste e o teste ve um arquivo que nao e dele. O teste **passa isolado**
+(`python3 -m pytest -q tests/test_stt.py::test_no_temp_leftovers` ->
+`1 passed in 0.48s`) e a suite completa, reexecutada sem concorrencia,
+passou com **1006 passed**. Nao ha relacao com a mudanca (que so toca
+`docs/`): e interferencia de `/tmp` entre execucoes paralelas.
+
+================================================================================
+FIM DO APPEND — OBS-1 REGISTRADA + SUITE VERDE (2026-12-16)
+================================================================================
