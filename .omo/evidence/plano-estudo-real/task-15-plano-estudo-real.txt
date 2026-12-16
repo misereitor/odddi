@@ -486,3 +486,129 @@ $ git log --oneline be55363..HEAD
 43f86a2 fix(ui): runner do passo sem vazar gabarito e entrega por texto sem colisao de submission
 691091f fix(ui): runner do passo sem vazar gabarito e entrega por texto sem colisao de submission
 9d9c5fc (higiene do .gitignore + a remocao dos .pyc — parte do 19967f9)
+
+================================================================================
+16) RODADA 3.5 — O F2 (revisao de qualidade) APROVE, mas a O2 (codigo morto
+    novo) foi julgada VIOLACAO REAL do eixo (j): os wrappers
+    `runnerNovoTurnoId()` e `runnerGuardarProva()` estavam SEM CALLER
+================================================================================
+
+ACHADO — dois wrappers NOVOS da onda estavam orfaos (definidos, nunca
+chamados):
+
+  $ grep -rn "runnerNovoTurnoId\|runnerGuardarProva" app/ tests/ scripts/ docs/ .omo/
+  app/static/app.js:3813:function runnerNovoTurnoId() {
+  app/static/app.js:4274:function runnerGuardarProva(provaId) {
+
+  -> 2 ocorrencias = SO AS DEFINICOES. ZERO chamadas (nem em `app/`, nem
+  em `tests/`, nem em `scripts/`, nem em `docs/`, nem em `.omo/evidence/`,
+  nem em `.omo/notepads/`, nem em `.omo/qa/`).
+
+A PROVA DE QUE SAO NOVAS (o `git show` do root sobre `7903a42` = 0):
+  $ git show 7903a42:app/static/app.js | grep -c "runnerNovoTurnoId\|runnerGuardarProva"
+  0
+  -> NAO existiam na base `7903a42`; foram introduzidas por esta onda.
+
+A HISTORIA (a contagem por commit — o `grep -c` das duas):
+  9e84599 (base da branch)            -> 0   (nao existiam)
+  b4fe87f (feat, 1o desenho)          -> 6   (definicoes + 4 CHAMADAS)
+  5d9c7f4 (feat)                      -> 2   (defs + 1 chamada)
+  3d484fc / ed62c2b / be55363 (feat)   -> 6
+  691091f (rodada de reparo D2)        -> 2   (as CHAMADAS sumiram; sobraram as DEFS)
+  43f86a2 .. 601f907 (tip atual)       -> 2   (as 2 DEFS orfas)
+  -> o reparo `691091f` trocou as CHAMADAS por `runnerNovoEnvioId()` /
+  `runnerIdentidadeDoEnvio()` e ESQUECEU de apagar as duas DEFS.
+
+O QUE FICOU (o codigo VIVO equivalente — nada foi perdido):
+  - a identidade de envio: `runnerIdentidadeDoEnvio(response, action)`
+    (`app/static/app.js`, chamada em `runnerEnviarResposta` e no click do
+    `#btn-enviar-passo`) -> `runnerNovoEnvioId()` -> `novoClientTurnId()`;
+  - o `stt_proof_id`: atribuido DIRETO no estado
+    (`runnerProvaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;`)
+    e consumido em `runnerPayloadDeItem` (`if (provaId) corpo.stt_proof_id = String(provaId);`).
+
+NENHUM `module.exports` as expoe (o bloco `module.exports` do `app.js`
+nao tem NENHUMA entrada `runner*` — conferido com `grep -n "runner"`
+dentro do bloco). NENHUMA carga dinamica: o nome nao aparece em
+string, `getElementById`, `onclick`, `eval`, `new Function`, template
+string nem `window.*` (conferido no `app.js` e em TODOS os `app/static/*.html`
+e `app/static/sw.js`).
+
+--------------------------------------------------------------------------------
+16.1) O QUE FOI REMOVIDO (as linhas EXATAS)
+--------------------------------------------------------------------------------
+
+(A) `app/static/app.js` linhas 3810-3816 (em `601f907`) — o wrapper da
+    identidade do turno de FALA:
+
+    3810  /* A identidade do turno de FALA (o `client_turn_id` do STT) — ela
+    3811   * viaja como `submission_id` quando a fala e a resposta do passo.
+    3812   * (A identidade do ENVIO e a `runnerNovoEnvioId`.) */
+    3813  function runnerNovoTurnoId() {
+    3814    return novoClientTurnId();
+    3815  }
+    3816  (a linha em branco seguinte)
+
+(B) `app/static/app.js` linhas 4272-4278 (em `601f907`) — o wrapper do
+    `stt_proof_id`:
+
+    4272  /* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
+    4273   * `/api/stt` devolveu e que vai na submissao). */
+    4274  function runnerGuardarProva(provaId) {
+    4275    runnerProvaId = provaId ? String(provaId) : null;
+    4276    return runnerProvaId;
+    4277  }
+    4278  (a linha em branco seguinte)
+
+NAO foram tocados: `runnerProvaId` (a VARIAVEL de estado), `runnerIdentidadeDoEnvio`,
+`runnerNovoEnvioId`, `novoClientTurnId` e o bloco `module.exports`.
+
+--------------------------------------------------------------------------------
+16.2) OS COMENTARIOS FORAM REESCRITOS SOBRE O CODIGO VIVO (nao apagados)
+--------------------------------------------------------------------------------
+
+A informacao util dos dois comentarios nao foi perdida — ela foi MOVIDA
+para o codigo que continua vivo:
+
+  - "a identidade do turno de FALA viaja como `submission_id`" ->
+    no comment de `runnerNovoEnvioId()` (`app/static/app.js`, ~linha 3625)
+    e no comment de `aoPararGravacao()` (aonde o `novoClientTurnId()` e
+    chamado, ~linha 1598): o texto agora diz que a identidade do TURNO DE
+    FALA e a `novoClientTurnId()` (ela viaja como `submission_id` quando a
+    fala vira a resposta do passo) e que a identidade do ENVIO e a
+    `runnerNovoEnvioId()`/ `runnerIdentidadeDoEnvio` — que e OUTRA (o
+    envio por TEXTO nunca compartilha a identidade com o turno falado).
+
+  - "o `stt_proof_id` da fala transcrita (a prova que o `/api/stt`
+    devolveu e que vai na submissao)" -> no comment de
+    `runnerProvaId = dados && dados.stt_proof_id ? ...` (a atribuicao
+    direta, ~linha 1607) e no comment de `if (provaId) corpo.stt_proof_id
+    = String(provaId);` (o consumo no payload, ~linha 4143).
+
+Nenhum comentario passou a apontar para uma funcao que nao existe mais.
+
+================================================================================
+17) AS VERIFICACOES DA RODADA 3.5
+================================================================================
+
+$ grep -rn "runnerNovoTurnoId\|runnerGuardarProva" app/ tests/ scripts/ docs/ .omo/
+(sem saida)  -> 0 ocorrencias (EXIT=1 do grep = nenhuma)
+
+$ node --check app/static/app.js
+EXIT=0
+
+$ python3 -m pytest -q tests/test_frontend.py -k "conversa or sessao"
+11 passed, 85 deselected        (o gate do todo 15)
+
+$ python3 -m pytest -q
+950 passed, 0 falhas
+
+$ git diff --name-only 601f907 HEAD
+app/static/app.js
+.omo/evidence/plano-estudo-real/task-15-plano-estudo-real.txt
+.omo/notepads/task15.md
+
+AST-DIFF do `tests/test_frontend.py` contra `601f907` (o tip do todo 15):
+  base asserts: 384  ->  atual asserts: 384   (0 assert removido)
+  base funcs: 110    ->  atual funcs: 110     (0 funcao deletada)
+  funcoes removidas: []
