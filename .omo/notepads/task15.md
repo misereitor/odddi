@@ -339,3 +339,79 @@ falta"), D5 (o runner se anunciando sem sessao).
 - `pytest -q` (suite completa) → **950 passed**, 0 falhas
 - `python3 .omo/qa/qa_task15.py` → **45/45 ok** (exit 0)
 - `python3 .omo/qa/controles_negativos_task15_reparo.py` → **7/7 ok** (exit 0)
+
+## Rodada 3.5 — o F2 (revisao de qualidade) APROVE, mas a O2 (codigo morto
+### novo) era VIOLACAO REAL do eixo (j): os wrappers `runnerNovoTurnoId()`
+### e `runnerGuardarProva()` estavam SEM CALLER
+
+**Achado**: duas funcoes NOVAS da onda estavam orfas — a DEFINICAO existia,
+a CHAMADA nao.
+
+**A prova de que sao novas** (o `git show` do root sobre `7903a42`):
+`git show 7903a42:app/static/app.js | grep -c "runnerNovoTurnoId\|runnerGuardarProva"`
+= **0** — nao existiam na base.
+
+**A prova de que sao mortas** (a medicao):
+```
+$ grep -rn "runnerNovoTurnoId\|runnerGuardarProva" app/ tests/ scripts/ docs/ .omo/
+app/static/app.js:3813:function runnerNovoTurnoId() {
+app/static/app.js:4274:function runnerGuardarProva(provaId) {
+```
+-> **2 ocorrencias = SO AS DEFINICOES**; zero chamadas em `app/`, `tests/`,
+`scripts/`, `docs/`, `.omo/evidence/`, `.omo/notepads/` e `.omo/qa/`.
+NENHUM `module.exports` as expoe (o bloco `module.exports` do `app.js` nao
+tem NENHUMA entrada `runner*`) e nao ha carga dinamica (o nome nao aparece
+em string, `getElementById`, `onclick`, `eval`, `new Function`, template
+string nem `window.*` — conferido no `app.js`, em todos os `app/static/*.html`
+e no `app/static/sw.js`).
+
+**De onde veio o orfao**: o `grep -c` por commit mostra que o reparo
+`691091f` trocou as CHAMADAS por `runnerNovoEnvioId()`/`runnerIdentidadeDoEnvio()`
+e esqueceu de apagar as duas DEFINICOES (6 -> 2 ocorrencias).
+
+**O que ficou (o codigo VIVO equivalente — nada foi perdido)**:
+- a identidade de envio: `runnerIdentidadeDoEnvio(response, action)`
+  (`runnerNovoEnvioId()` -> `novoClientTurnId()`);
+- o `stt_proof_id`: atribuido DIRETO no estado
+  (`runnerProvaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;`)
+  e consumido no payload (`if (provaId) corpo.stt_proof_id = String(provaId);`).
+
+**O que foi removido** (as linhas exatas de `601f907`):
+- `app/static/app.js` **3810-3816** — o wrapper `runnerNovoTurnoId()`
+  (com o comment que o descrevia);
+- `app/static/app.js` **4272-4278** — o wrapper `runnerGuardarProva()`
+  (com o comment que o descrevia).
+
+**Os comments nao foram perdidos — foram MOVIDOS para o codigo vivo**:
+- "a identidade do turno de FALA viaja como `submission_id`" -> comment do
+  `runnerNovoEnvioId()` (a identidade do ENVIO e a `runnerNovoEnvioId()`; a do
+  TURNO DE FALA e a `novoClientTurnId()`) e comment do `aoPararGravacao()`
+  (onde o `novoClientTurnId()` e chamado);
+- "o `stt_proof_id` da fala transcrita (a prova que o `/api/stt` devolveu e que
+  vai na submissao)" -> comment da atribuicao direta do `runnerProvaId` e
+  comment do consumo no payload (`runnerPayloadDeItem`).
+Nenhum comment passou a apontar para uma funcao que nao existe mais.
+
+**Nao foram tocados**: `runnerProvaId` (a VARIAVEL de estado),
+`runnerIdentidadeDoEnvio`, `runnerNovoEnvioId`, `novoClientTurnId` e o bloco
+`module.exports`.
+
+**Verificacao (rodada 3.5)**
+- `grep -rn "runnerNovoTurnoId\|runnerGuardarProva" app/ tests/ scripts/ docs/ .omo/` -> **0**
+- `node --check app/static/app.js` -> exit 0
+- `pytest -q tests/test_frontend.py -k "conversa or sessao"` -> **11 passed**, 85 deselected
+- `pytest -q` (suite completa) -> **950 passed**, 0 falhas
+- AST-diff do `tests/test_frontend.py` contra `601f907`: **384 -> 384 asserts**
+  (0 removido), **110 -> 110 funcoes** (0 deletada)
+- `git diff --name-only 601f907 HEAD` -> `app/static/app.js` + a evidencia + esta nota
+
+**Uma nota sobre a 1a medicao da suite**: a 1a execucao acusou
+`tests/test_stt.py::test_no_temp_leftovers` (1 failed, 949 passed). A causa
+foi um `pytest` de OUTRO agente rodando AO MESMO TEMPO: o teste faz o glob
+de `/tmp/stt-*` (o `/tmp` e global) e a corrida deixou os temporarios do
+outro processo no meio. Reproduzido: o teste passa isolado, e a suite
+completa rodada SEM concorrencia = **950 passed**. O tip `601f907` foi
+medido no mesmo ambiente e deu **950 passed** (o mesmo numero) — a falha
+nao era do reparo.
+
+**Commit**: `fix(ui): remove wrappers de runner sem uso`

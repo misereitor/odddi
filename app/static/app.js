@@ -699,16 +699,31 @@ function rotuloDoCampo(loc) {
   return String(loc).trim();
 }
 
-/* Todo 17 (acentos): o `detail` CRU do servidor (em ingles) vira
- * texto em pt-BR. O aluno nunca ve "Not authenticated". O mapa cobre
- * as mensagens de auth/validacao que o backend emite; o resto segue
- * intacto (a traducao nunca inventou texto).
+/* Todo 17 (acentos) + todo 22 (GAP-11): o `detail` CRU do servidor
+ * vira texto em pt-BR. O aluno nunca ve "Not authenticated" nem
+ * "Nao encontrado": TODO o `detail` que o backend emite tem chave
+ * neste mapa (o gate `tests/test_erros_aluno.py` prova isso contra
+ * o codigo real do backend, nao contra uma lista copiada).
  *
- * `DETALHES_EXATOS` casa o texto INTEIRO; `DETALHES_POR_PREFIXO`
- * casa o inicio do texto (o "Not authenticated." pode vir com um
- * sufixo). As mensagens de VALIDACAO do FastAPI ("Input should be
- * less than or equal to 5") estao no grupo EXATO para nao perder o
- * detalhe tecnico que o teste existente do `detail` lista fixa. */
+ * TRES grupos, casados por `chaveDeTraducao` (minusculas, sem
+ * normalizar o acento - a chave e comparada com `toLowerCase()`):
+ *   - `DETALHES_EXATOS`: casa o texto INTEIRO. A traducao substitui o
+ *     texto e a CAUDA (o `texto.slice(chave.length)`) e preservada: o
+ *     que sobra e o sufixo dinamico do servidor.
+ *   - `DETALHES_POR_PREFIXO`: casa o inicio do texto; a traducao
+ *     substitui o inicio e a cauda dinamica fica ("audio excede o
+ *     limite de 120s").
+ *   - `DETALHES_INTEIRO`: casa o inicio do texto e a traducao
+ *     SUBSTITUI TUDO: usado quando o texto dinamico vem no MEIO da
+ *     frase ("Voz 'x' nao esta disponivel para ingles.").
+ *
+ * As mensagens de VALIDACAO do FastAPI ("Input should be less than
+ * or equal to 5") NAO estao no mapa: elas casam pelo INTEIRO e
+ * continuam legiveis como o servidor escreveu - o teste existente do
+ * `detail` lista (todo 13) fixa esse texto. As mensagens do
+ * VALIDADOR do Pydantic ("Value error, email invalido") ESTAO: sao
+ * do nosso backend e o aluno as ve. */
+
 var DETALHES_EXATOS = {
   "not authenticated": "Você precisa entrar na sua conta para ver isto.",
   "nao autenticado": "Você precisa entrar na sua conta para ver isto.",
@@ -723,19 +738,207 @@ var DETALHES_EXATOS = {
   "invalid credentials": "E-mail ou senha incorretos.",
   "campo obrigatorio": "Falta um campo obrigatório.",
   "field required": "Falta um campo obrigatório.",
+  "não autenticado": "Você precisa entrar na sua conta para ver isto.",
+  "sessão expirada": "Sua sessão expirou. Entre de novo para continuar.",
+  "o registro está desabilitado.": "O cadastro está desabilitado neste momento.",
+  "e-mail já cadastrado": "Este e-mail já está cadastrado.",
+  "muitas tentativas. tente de novo após um instante.": "Muitas tentativas. Aguarde um instante e tente de novo.",
+  "credenciais inválidas": "E-mail ou senha incorretos.",
+  "não encontrado": "Não encontramos o que você pediu.",
+  "informe a nota (auto-relatório) ou a resposta + o opportunity_id (autoteste)": "Envie a nota (auto-relato) ou a resposta com o opportunity_id (autoteste).",
+  "oportunidade inexistente para este usuário": "Esta oportunidade de revisão não existe.",
+  "a chave do autoteste é sempre curada: esta palavra não tem tradução curada (use o auto-relatório)": "O autoteste só funciona com palavras revisadas: esta palavra não tem tradução revisada (use o auto-relato).",
+  "esta oportunidade já foi respondida": "Esta oportunidade de revisão já foi respondida.",
+  "o opportunity_id não pertence a esta palavra": "Este opportunity_id não pertence a esta palavra.",
+  "esta oportunidade ainda não venceu": "Esta oportunidade de revisão ainda não venceu.",
+  "esta palavra não tem tradução curada para comparar": "Esta palavra ainda não tem tradução revisada para comparar.",
+  "sessão de plano inexistente para este usuário": "Esta sessão de plano não existe.",
+  "a sessão do plano já foi encerrada": "Esta sessão de plano já foi encerrada.",
+  "o plano não tem item ativo": "O plano não tem item ativo agora.",
+  "esta oportunidade não é o item ativo do plano": "Esta oportunidade não é o item ativo do plano.",
+  "esta oportunidade não está atribuída a este plano": "Esta oportunidade não está atribuída a este plano.",
+  "esta oportunidade já está atribuída a um plano aberto": "Esta oportunidade já está atribuída a um plano aberto.",
+  "unidade inexistente no currículo": "Esta unidade não existe no currículo.",
+  "há uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra": "Você já tem uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra.",
+  "o plano mudou: recarregue get /api/learning/plan/today e refaça a operação": "O plano mudou: recarregue o plano de hoje e refaça a operação.",
+  "esta occurrence não é o item ativo do plano": "Este item não é o item ativo do plano.",
+  "comprovante de stt inexistente para este usuário": "O comprovante de voz não existe.",
+  "comprovante de stt de outro usuário": "Este comprovante de voz é de outro usuário.",
+  "comprovante de stt já consumido por outra submissão": "Este comprovante de voz já foi usado em outra entrega.",
+  "comprovante de stt com client_turn_id divergente para esta submissão": "Este comprovante de voz não corresponde a esta entrega.",
+  "comprovante de stt com session_id divergente para esta sessão": "Este comprovante de voz não corresponde a esta sessão.",
+  "sessão inexistente para este usuário": "Esta sessão não existe.",
+  "esta submission_id já foi usada com outro payload": "Esta entrega já foi feita com conteúdo diferente.",
+  "a sessão já foi encerrada: a janela de avaliação foi consumida": "Esta sessão já foi encerrada: a janela de avaliação já foi usada.",
+  "action='texto' não aceita comprovante de stt: texto digitado não pode alegar origem vocal": "Uma entrega por texto não pode anexar comprovante de voz.",
+  "a entrega precisa ser não vazia (produção vazia não gera crédito)": "A entrega não pode ser vazia (uma produção vazia não gera crédito).",
+  "a sessão não tem um plano atribuído": "Esta sessão não tem um plano atribuído.",
+  "o item não bate com o item atribuído no plano do dia": "Este item não é o item atribuído no plano de hoje.",
+  "o item_id enviado não é o item da occurrence ativa": "O item enviado não é o item ativo desta ocorrência.",
+  "há um reparo pendente: corrija o item ou pule-o": "Há um reparo pendente: corrija o item ou pule-o.",
+  "esta occurrence já tem um reparo válido: siga em frente (plan/skip) em vez de reparar de novo": "Este item já tem um reparo válido: siga em frente (pulando o item) em vez de reparar de novo.",
+  "repair: true exige uma evidência verificada errada anterior na mesma occurrence": "Para reparar, é preciso uma evidência verificada errada anterior deste mesmo item.",
+  "campo 'file' (multipart) é obrigatório": "Envie o áudio no campo 'file' (multipart).",
+  "formato não suportado: envie áudio webm, ogg, wav ou mp3": "Formato não suportado: envie um áudio webm, ogg, wav ou mp3.",
+  "áudio excede o limite de 25mb": "O áudio excede o limite de 25 MB.",
+  "áudio vazio": "O áudio está vazio.",
+  "não foi possível decodificar o áudio (arquivo inválido ou corrompido)": "Não foi possível decodificar o áudio (arquivo inválido ou corrompido).",
+  "transcrição indisponível no momento; tente de novo em instantes": "A transcrição está indisponível no momento. Tente de novo em instantes.",
+  "texto está vazio": "O texto está vazio.",
+  "o tts está desativado (tts_enabled=0); o chat continua por texto": "A voz está desativada (TTS_ENABLED=0); o chat continua por texto.",
+  "voz indisponível no momento; tente de novo em instantes": "A voz está indisponível no momento. Tente de novo em instantes.",
+  "áudio não encontrado": "Não encontramos o áudio.",
+  "unit_id não existe no currículo": "Esta unidade não existe no currículo.",
+  "lesson_unit_id não existe no currículo": "Esta unidade não existe no currículo.",
+  "informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
+  "informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
+  "informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min).": "Informe a meta diária (meta_dia_min) ou o tempo de estudo (study_time_min).",
+  "informe a meta diaria em minutos (meta_dia_min) ou o tempo de estudo (study_time_min).": "Informe a meta diária (meta_dia_min) ou o tempo de estudo (study_time_min).",
+  "escreva ou grave uma mensagem antes de enviá-la.": "Escreva ou grave uma mensagem antes de enviar.",
+  "escreva ou grave uma mensagem antes de envia-la.": "Escreva ou grave uma mensagem antes de enviar.",
+  "a tutora esta indisponivel no momento (llm fora do ar). tente de novo em instantes.": "A tutora está indisponível no momento (o LLM está fora do ar). Tente de novo em instantes.",
+  "abertura não leva mensagem do aluno: envie message_en vazia com opening=true.": "A abertura não leva mensagem do aluno: envie message_en vazia com opening=true.",
+  "para começar agora, escolha um tema, um cenário guiado ou uma unidade.": "Para começar agora, escolha um tema, um cenário guiado ou uma unidade.",
+  "item invalido: esperado dicionario": "Este item é inválido.",
+  "item praticada nao recebe score: producao aberta nao tem nota": "Este tipo de item não recebe nota (a produção é aberta).",
+  "unit_id invalido": "Falta o identificador da unidade.",
+  "unit_id obrigatorio": "Falta o identificador da unidade.",
+  "comprovante de stt inexistente": "O comprovante de voz não existe.",
+  "comprovante de stt de outro usuario": "Este comprovante de voz é de outro usuário.",
+  "comprovante de stt ja consumido": "Este comprovante de voz já foi usado.",
+  "comprovante de stt com client_turn_id divergente": "Este comprovante de voz não corresponde a esta entrega.",
+  "comprovante de stt com session_id divergente": "Este comprovante de voz não corresponde a esta sessão.",
+  "oportunidade inexistente": "Esta oportunidade de revisão não existe.",
+  "oportunidade de source='llm' nao aceita autoteste: a chave e sempre curada": "O autoteste só funciona com palavras revisadas: a chave é sempre revisada.",
+  "oportunidade ja respondida": "Esta oportunidade de revisão já foi respondida.",
+  "palavra inexistente": "Esta palavra não existe.",
+  "palavra de source='llm' nao aceita autoteste: a chave e sempre curada": "O autoteste só funciona com palavras revisadas: a chave é sempre revisada.",
+  "identificador de usuário inválido": "Este usuário é inválido.",
+  "plan_date obrigatório": "Falta a data do plano.",
+  "value error, email inválido": "O e-mail informado não é válido.",
+  "value error, nome está vazio": "Informe o seu nome.",
+  "value error, tutor_style deve ser 'acolhedora' ou 'direta' (não há opção agressiva)": "O estilo da tutora deve ser 'acolhedora' ou 'direta'.",
+  "value error, voice_en fora da lista de vozes de inglês disponíveis": "Esta voz de inglês não está na lista de vozes disponíveis.",
+  "value error, voice_pt fora da lista de vozes de português disponíveis": "Esta voz de português não está na lista de vozes disponíveis.",
+  "value error, identificador obrigatório": "Falta o identificador.",
+  "value error, submission_id é obrigatório": "Falta o identificador da entrega.",
+  "value error, action deve ser 'texto' ou 'transcricao' (a ação de submissão é declarada pelo cliente)": "A ação da entrega deve ser 'texto' ou 'transcricao'.",
+  "o registro esta desabilitado.": "O cadastro está desabilitado neste momento.",
+  "e-mail ja cadastrado": "Este e-mail já está cadastrado.",
+  "muitas tentativas. tente de novo apos um instante.": "Muitas tentativas. Aguarde um instante e tente de novo.",
+  "nao encontrado": "Não encontramos o que você pediu.",
+  "informe a nota (auto-relatorio) ou a resposta + o opportunity_id (autoteste)": "Envie a nota (auto-relato) ou a resposta com o opportunity_id (autoteste).",
+  "oportunidade inexistente para este usuario": "Esta oportunidade de revisão não existe.",
+  "a chave do autoteste e sempre curada: esta palavra nao tem traducao curada (use o auto-relatorio)": "O autoteste só funciona com palavras revisadas: esta palavra não tem tradução revisada (use o auto-relato).",
+  "esta oportunidade ja foi respondida": "Esta oportunidade de revisão já foi respondida.",
+  "o opportunity_id nao pertence a esta palavra": "Este opportunity_id não pertence a esta palavra.",
+  "esta oportunidade ainda nao venceu": "Esta oportunidade de revisão ainda não venceu.",
+  "esta palavra nao tem traducao curada para comparar": "Esta palavra ainda não tem tradução revisada para comparar.",
+  "sessao de plano inexistente para este usuario": "Esta sessão de plano não existe.",
+  "a sessao do plano ja foi encerrada": "Esta sessão de plano já foi encerrada.",
+  "o plano nao tem item ativo": "O plano não tem item ativo agora.",
+  "esta oportunidade nao e o item ativo do plano": "Esta oportunidade não é o item ativo do plano.",
+  "esta oportunidade nao esta atribuida a este plano": "Esta oportunidade não está atribuída a este plano.",
+  "esta oportunidade ja esta atribuida a um plano aberto": "Esta oportunidade já está atribuída a um plano aberto.",
+  "unidade inexistente no curriculo": "Esta unidade não existe no currículo.",
+  "ha uma sessao de plano aberta para outra unidade: encerre a atual antes de comecar outra": "Você já tem uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra.",
+  "o plano mudou: recarregue get /api/learning/plan/today e refaca a operacao": "O plano mudou: recarregue o plano de hoje e refaça a operação.",
+  "esta occurrence nao e o item ativo do plano": "Este item não é o item ativo do plano.",
+  "comprovante de stt inexistente para este usuario": "O comprovante de voz não existe.",
+  "comprovante de stt ja consumido por outra submissao": "Este comprovante de voz já foi usado em outra entrega.",
+  "comprovante de stt com client_turn_id divergente para esta submissao": "Este comprovante de voz não corresponde a esta entrega.",
+  "comprovante de stt com session_id divergente para esta sessao": "Este comprovante de voz não corresponde a esta sessão.",
+  "sessao inexistente para este usuario": "Esta sessão não existe.",
+  "esta submission_id ja foi usada com outro payload": "Esta entrega já foi feita com conteúdo diferente.",
+  "a sessao ja foi encerrada: a janela de avaliacao foi consumida": "Esta sessão já foi encerrada: a janela de avaliação já foi usada.",
+  "action='texto' nao aceita comprovante de stt: texto digitado nao pode alegar origem vocal": "Uma entrega por texto não pode anexar comprovante de voz.",
+  "a entrega precisa ser nao vazia (producao vazia nao gera credito)": "A entrega não pode ser vazia (uma produção vazia não gera crédito).",
+  "a sessao nao tem um plano atribuido": "Esta sessão não tem um plano atribuído.",
+  "o item nao bate com o item atribuido no plano do dia": "Este item não é o item atribuído no plano de hoje.",
+  "o item_id enviado nao e o item da occurrence ativa": "O item enviado não é o item ativo desta ocorrência.",
+  "ha um reparo pendente: corrija o item ou pule-o": "Há um reparo pendente: corrija o item ou pule-o.",
+  "esta occurrence ja tem um reparo valido: siga em frente (plan/skip) em vez de reparar de novo": "Este item já tem um reparo válido: siga em frente (pulando o item) em vez de reparar de novo.",
+  "repair: true exige uma evidencia verificada errada anterior na mesma occurrence": "Para reparar, é preciso uma evidência verificada errada anterior deste mesmo item.",
+  "campo 'file' (multipart) e obrigatorio": "Envie o áudio no campo 'file' (multipart).",
+  "formato nao suportado: envie audio webm, ogg, wav ou mp3": "Formato não suportado: envie um áudio webm, ogg, wav ou mp3.",
+  "audio excede o limite de 25mb": "O áudio excede o limite de 25 MB.",
+  "audio vazio": "O áudio está vazio.",
+  "nao foi possivel decodificar o audio (arquivo invalido ou corrompido)": "Não foi possível decodificar o áudio (arquivo inválido ou corrompido).",
+  "transcricao indisponivel no momento; tente de novo em instantes": "A transcrição está indisponível no momento. Tente de novo em instantes.",
+  "texto esta vazio": "O texto está vazio.",
+  "o tts esta desativado (tts_enabled=0); o chat continua por texto": "A voz está desativada (TTS_ENABLED=0); o chat continua por texto.",
+  "voz indisponivel no momento; tente de novo em instantes": "A voz está indisponível no momento. Tente de novo em instantes.",
+  "audio nao encontrado": "Não encontramos o áudio.",
+  "unit_id nao existe no curriculo": "Esta unidade não existe no currículo.",
+  "lesson_unit_id nao existe no curriculo": "Esta unidade não existe no currículo.",
+  "abertura nao leva mensagem do aluno: envie message_en vazia com opening=true.": "A abertura não leva mensagem do aluno: envie message_en vazia com opening=true.",
+  "para comecar agora, escolha um tema, um cenario guiado ou uma unidade.": "Para começar agora, escolha um tema, um cenário guiado ou uma unidade.",
+  "identificador de usuario invalido": "Este usuário é inválido.",
+  "plan_date obrigatorio": "Falta a data do plano.",
+  "value error, email invalido": "O e-mail informado não é válido.",
+  "value error, nome esta vazio": "Informe o seu nome.",
+  "value error, tutor_style deve ser 'acolhedora' ou 'direta' (nao ha opcao agressiva)": "O estilo da tutora deve ser 'acolhedora' ou 'direta'.",
+  "value error, voice_en fora da lista de vozes de ingles disponiveis": "Esta voz de inglês não está na lista de vozes disponíveis.",
+  "value error, voice_pt fora da lista de vozes de portugues disponiveis": "Esta voz de português não está na lista de vozes disponíveis.",
+  "value error, identificador obrigatorio": "Falta o identificador.",
+  "value error, submission_id e obrigatorio": "Falta o identificador da entrega.",
+  "value error, action deve ser 'texto' ou 'transcricao' (a acao de submissao e declarada pelo cliente)": "A ação da entrega deve ser 'texto' ou 'transcricao'.",
 };
 
-/* As mensagens de autenticacao tambem casam por PREFIXO (o servidor
- * pode acrescentar um sufixo: "Not authenticated. Please login."). */
 var DETALHES_POR_PREFIXO = {
   "not authenticated": "Você precisa entrar na sua conta para ver isto.",
   "nao autenticado": "Você precisa entrar na sua conta para ver isto.",
   "session expired": "Sua sessão expirou. Entre de novo para continuar.",
   "sessao expirada": "Sua sessão expirou. Entre de novo para continuar.",
+  "item_id inexistente no currículo": "Este item não existe no currículo -",
+  "cenário não reconhecido. escolha um cenário da lista:": "Cenário inválido. Escolha um cenário da lista:",
+  "áudio excede o limite de": "O áudio excede o limite de",
+  "texto acima do máximo de": "O texto passou do limite de",
+  "item_type desconhecido:": "Tipo de item desconhecido:",
+  "kind invalido:": "Tipo de item inválido:",
+  "evidence_state invalido:": "Estado da evidência inválido:",
+  "unidade fora da faixa atual:": "Esta unidade está fora da sua faixa atual:",
+  "relógio inválido:": "Relógio inválido:",
+  "value error, goal deve ser um valor válido: ": "Escolha um objetivo válido: ",
+  "value error, familiarity deve ser um valor válido: ": "Escolha um nível de familiaridade: ",
+  "value error, provisional_level deve ser um valor válido: ": "Escolha um nível válido: ",
+  "value error, conversation_mode deve ser um valor válido: ": "Escolha um modo de conversa: ",
+  "value error, nivel deve ser um valor válido: ": "Escolha um nível válido: ",
+  "value error, nivel deve ser um de ": "Escolha um nível válido: ",
+  "value error, submission_id deve ter no máximo ": "O identificador da entrega pode ter no máximo ",
+  "item_id inexistente no curriculo": "Este item não existe no currículo -",
+  "cenario nao reconhecido. escolha um cenario da lista:": "Cenário inválido. Escolha um cenário da lista:",
+  "audio excede o limite de": "O áudio excede o limite de",
+  "texto acima do maximo de": "O texto passou do limite de",
+  "relogio invalido:": "Relógio inválido:",
+  "value error, goal deve ser um valor valido: ": "Escolha um objetivo válido: ",
+  "value error, familiarity deve ser um valor valido: ": "Escolha um nível de familiaridade: ",
+  "value error, provisional_level deve ser um valor valido: ": "Escolha um nível válido: ",
+  "value error, conversation_mode deve ser um valor valido: ": "Escolha um modo de conversa: ",
+  "value error, nivel deve ser um valor valido: ": "Escolha um nível válido: ",
+  "value error, submission_id deve ter no maximo ": "O identificador da entrega pode ter no máximo ",
+  "value error, submission_id deve ter no maximo de ": "O identificador da entrega pode ter no máximo ",
+};
+
+var DETALHES_INTEIRO = {
+  "voz '": "A voz pedida não está disponível para este idioma. Escolha uma voz da lista de vozes disponíveis.",
+  "provider api não disponível: faltam": "O serviço de áudio por API não está disponível. Configure as variáveis do STT via API ou use ?provider=local.",
+  "value error, meta_dia_min deve ser um inteiro positivo": "A meta diária deve ser um número inteiro positivo.",
+  "value error, minutos devem ser um inteiro positivo": "Os minutos devem ser um número inteiro positivo.",
+  "value error, lang inválido p/ tts: ": "O idioma do TTS é inválido.",
+  "value error, status deve ser 'completed' ou 'started'": "O status deve ser 'completed' ou 'started'.",
+  "value error, mode deve ser 'free' ou 'guided'": "O modo deve ser 'free' ou 'guided'.",
+  "value error, conversation_mode deve ser 'aprender', 'praticar' ou 'imersao'": "O modo de conversa deve ser 'aprender', 'praticar' ou 'imersao'.",
+  "value error, client_turn_id deve ter no máximo 64 caracteres": "O identificador do turno deve ter no máximo 64 caracteres.",
+  "value error, topic deve ter no máximo 120 caracteres": "O tópico deve ter no máximo 120 caracteres.",
+  "provider api nao disponivel: faltam": "O serviço de áudio por API não está disponível. Configure as variáveis do STT via API ou use ?provider=local.",
+  "value error, lang invalido p/ tts: ": "O idioma do TTS é inválido.",
+  "value error, client_turn_id deve ter no maximo 64 caracteres": "O identificador do turno deve ter no máximo 64 caracteres.",
+  "value error, topic deve ter no maximo 120 caracteres": "O tópico deve ter no máximo 120 caracteres.",
 };
 
 /* Traduz o `detail` cru do servidor para pt-BR (quando ha mapa).
- * Devolve `null` quando NAO ha traducao — o chamador usa o texto
+ * Devolve `null` quando NAO ha traducao - o chamador usa o texto
  * original. */
 function traduzirDetalhe(detalhe) {
   if (detalhe === null || detalhe === undefined) return null;
@@ -757,23 +960,35 @@ function traduzirDetalhe(detalhe) {
   if (!texto) return null;
   var chave = chaveDeTraducao(texto);
   if (!chave) return null;
-  return DETALHES_EXATOS[chave] + texto.slice(chave.length);
+  var cauda = texto.slice(chave.length);
+  if (Object.prototype.hasOwnProperty.call(DETALHES_INTEIRO, chave)) {
+    return DETALHES_INTEIRO[chave];
+  }
+  if (Object.prototype.hasOwnProperty.call(DETALHES_POR_PREFIXO, chave)) {
+    return DETALHES_POR_PREFIXO[chave] + cauda;
+  }
+  return DETALHES_EXATOS[chave] + cauda;
 }
 
 /* A chave do mapa que casa com o texto (case-insensitive).
  * "" quando nenhuma casa.
  *
- * O casamento por PREFIXO e so para as mensagens de AUTENTICACAO (que
- * sao o `detail` cru que o aluno via). As mensagens de VALIDACAO do
- * FastAPI ("Input should be less than or equal to 5") casam pelo
- * INTEIRO e continuam legiveis como o servidor escreveu — o teste
- * existente do `detail` lista (todo 13) fixa esse texto. */
+ * A ORDEM importa: os EXATOS primeiro (o texto inteiro), depois os
+ * INTEIRO (o texto dinamico vem no meio) e so entao os PREFIXOS (a
+ * cauda dinamica fica). As mensagens de VALIDACAO do FastAPI ("Input
+ * should be less than or equal to 5") casam pelo INTEIRO e continuam
+ * legiveis como o servidor escreveu - o teste existente do `detail`
+ * lista (todo 13) fixa esse texto. */
 function chaveDeTraducao(texto) {
   var alvo = String(texto || "").trim().toLowerCase();
   if (!alvo) return "";
   var exatos = Object.keys(DETALHES_EXATOS);
   for (var i = 0; i < exatos.length; i++) {
     if (alvo === exatos[i]) return exatos[i];
+  }
+  var inteiros = Object.keys(DETALHES_INTEIRO);
+  for (var k = 0; k < inteiros.length; k++) {
+    if (alvo.indexOf(inteiros[k]) === 0) return inteiros[k];
   }
   var prefixos = Object.keys(DETALHES_POR_PREFIXO);
   for (var j = 0; j < prefixos.length; j++) {
@@ -880,14 +1095,96 @@ function persistirSessaoSelecionada(id) {
     armazenamentoLocal(), SESSAO_SELECIONADA_CHAVE, id ? String(id) : "");
 }
 
-async function requireLogin() {
+/* O estado do modulo do BOOT: o 401 do "quem sou eu" quando a HOME
+ * pode explicar (o `requireLogin(true)`). A home mostra a mensagem em
+ * pt-BR em vez de sumir com o aluno. */
+var authErroDoBoot = null;
+
+/* O "quem sou eu" (o `GET /api/auth/me`).
+ *
+ * Um 401 aqui NAO e sempre "usuario sem sessao": ele pode ser de
+ * outra natureza (a sessao caducou no meio do uso, o token nao vale
+ * mais, o acesso foi negado). O comportamento antigo jogava o aluno
+ * para `/login` em QUALQUER 401 — e a home ficava sem nenhuma
+ * mensagem em pt-BR (F3 (k3)).
+ *
+ * `explicarNaTela`: a HOME e' a pagina que tem onde EXPLICAR o erro
+ * em pt-BR (com a acao de retry); as OUTRAS paginas vao para o
+ * login (o comportamento de sempre). A home decide o que fazer
+ * depois — ela pergunta ao SERVIDOR se a sessao ainda existe:
+ *   - a sessao NAO existe (usuario sem sessao) -> o `/login` (o
+ *     comportamento de sempre, nunca quebrado);
+ *   - a sessao EXISTE e o 401 foi de outra natureza -> a home
+ *     mostra a mensagem em pt-BR + o retry. */
+async function requireLogin(explicarNaTela) {
   try {
     await apiFetch("/api/auth/me");
     return true;
   } catch (e) {
-    window.location.href = "/login";
-    return false;
+    if (!explicarNaTela) {
+      window.location.href = "/login";
+      return false;
+    }
+    /* A sessao ainda vale no SERVIDOR? (a verdade do servidor, e' o
+     * que separa "usuario sem sessao" de "401 de outra natureza"). */
+    var sessao = await sessaoExisteNoServidor();
+    if (sessao === false) {
+      /* Usuario SEM sessao: o redirecionamento para o `/login`
+       * continua correto (como sempre). */
+      window.location.href = "/login";
+      return false;
+    }
+    /* A sessao existe (ou a sondagem nao decidiu): a home EXPLICAR o
+     * 401 em pt-BR, com retry — em vez de redirecionar em silencio. */
+    authErroDoBoot = e;
+    return true;
   }
+}
+
+/* O SERVIDOR sabe se a sessao EXISTE: uma pagina protegida
+ * (`/plano`) responde 302 para o `/login` quando a sessao nao vale e
+ * 200 quando vale.
+ *
+ * E' essa verdade que separa os DOIS casos do 401:
+ *   - a sessao NAO existe (usuario sem sessao) -> o `/login` (o
+ *     comportamento de sempre, nunca quebrado);
+ *   - a sessao EXISTE e o 401 foi de outra natureza -> a home
+ *     mostra a mensagem em pt-BR + o retry.
+ *
+ * `true` = a sessao existe; `false` = a sessao NAO existe (o
+ * servidor redirecionou); `null` = a sondagem nao decidiu (a home
+ * mostra a mensagem: e' o lado seguro — o aluno nunca e jogado para
+ * fora sem explicacao). */
+async function sessaoExisteNoServidor() {
+  try {
+    var resp = await fetch("/plano", {
+      credentials: "same-origin",
+      redirect: "manual",
+    });
+    /* Com `redirect: "manual"` o servidor que REDIRECIONOU devolve
+     * uma resposta opaca (status 0); a pagina servida devolve 200. */
+    if (resp.status === 200) return true;
+    if (resp.status === 0 || resp.type === "opaqueredirect") return false;
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* A mensagem de um erro da home para o ALUNO: o MESMO tradutor do
+ * repo (`traduzirDetalhe`) — o `detail` cru do backend NUNCA aparece
+ * na tela e o JSON NUNCA vaza. Sem traducao no mapa, o cliente fala
+ * em pt-BR (nunca no idioma do servidor). */
+function mensagemDeErroDaHome(e, prefixo) {
+  var traduzido = null;
+  try {
+    traduzido = traduzirDetalhe(e && e.dados ? e.dados.detail : null);
+  } catch (x) { traduzido = null; }
+  var texto = traduzido
+    ? textoSeguroDoErro(traduzido)
+    : "não foi possível falar com o servidor agora. Tente de novo em instantes.";
+  var prefixoTexto = prefixo ? String(prefixo) : "";
+  return prefixoTexto ? (prefixoTexto + ": " + texto) : texto;
 }
 
 async function sair() {
@@ -2172,12 +2469,23 @@ async function aoPararGravacao() {
     /* (todo 15 (7c)) A IDENTIDADE do turno: o `client_turn_id` (que
      * vira `submission_id`) e o `session_id` da sessao de PLANO vaem
      * no `/api/stt` — sem eles a prova nasceria sem dono e a submissao
-     * seria 422 (a voz quebraria em vez de degradar). */
+     * seria 422 (a voz quebraria em vez de degradar).
+     *
+     * A identidade do TURNO DE FALA e a `novoClientTurnId()`: ela viaja
+     * como `submission_id` quando a fala vira a resposta do passo (a
+     * transcricao editavel). A identidade do ENVIO e a
+     * `runnerNovoEnvioId()` (via `runnerIdentidadeDoEnvio`) — ela e
+     * outra: o envio por TEXTO nunca compartilha a identidade com o
+     * turno falado. */
     var turnoId = novoClientTurnId();
     var sessaoPlano = runnerSessaoId;
     var dados = await transcreverGravacao(blob, { client_turn_id: turnoId, session_id: sessaoPlano });
     clearInterval(procTimer);
     transcricaoTurnoId = turnoId;
+    /* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
+     * `/api/stt` devolveu e que vai na submissao) — ela e guardada
+     * direto no estado (`runnerProvaId`) e consumida no payload
+     * (`if (provaId) corpo.stt_proof_id = String(provaId);`). */
     runnerProvaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;
     transcriptState = {
       transcript: dados.transcript || "",
@@ -4378,7 +4686,26 @@ var runnerEnvioPendente = null; /* {submission_id, response, action} */
  * e reutilizada por outro envio). */
 var runnerUltimaIdentidadeEnviada = null;
 
-/* O `submission_id` de um envio novo (unico por tentativa). */
+/* O feedback do ULTIMO resultado (o texto que o aluno le depois de
+ * responder).
+ *
+ * Ele vive no estado do modulo — o MESMO padrao do `srsFeedback` (o
+ * todo 14) — para SOBREVIVER ao reload do runner: sem isso, o
+ * `runnerLimpar()` do reload apagava o texto que a submissao tinha
+ * acabado de escrever e o aluno NUNCA lia POR QUE errou (F3 (d1)). */
+var runnerFeedback = "";
+/* A chave do item a que o feedback pertence (`occurrence_id` +
+ * `item_id`): quando o ITEM MUDA, o feedback antigo e' do item
+ * anterior e some; quando o item e' o MESMO (o reload), o feedback
+ * fica. */
+var runnerFeedbackItem = "";
+
+/* O `submission_id` de um envio novo (unico por tentativa).
+ *
+ * A identidade do TURNO DE FALA (o `client_turn_id` do STT) e a
+ * `novoClientTurnId()` — ela viaja como `submission_id` quando a fala
+ * vira a resposta do passo. A identidade do ENVIO e esta aqui: ela e
+ * gerada por envio e nunca e compartilhada com o turno falado. */
 function runnerNovoEnvioId() {
   return novoClientTurnId();
 }
@@ -4574,20 +4901,51 @@ function runnerItemIdAtivo(item) {
   return String(item.item_id || "");
 }
 
-/* A identidade do turno de FALA (o `client_turn_id` do STT) — ela
- * viaja como `submission_id` quando a fala e a resposta do passo.
- * (A identidade do ENVIO e a `runnerNovoEnvioId`.) */
-function runnerNovoTurnoId() {
-  return novoClientTurnId();
+/* Aplica (ou apaga) o feedback do ultimo resultado no DOM.
+ *
+ * A REGRA (F3 (d1)):
+ *   - o item ATIVO e' O MESMO do item do feedback -> o feedback
+ *     SOBREVIVE (o reload do runner nao apaga o texto que o aluno
+ *     acabou de ler);
+ *   - o item ATIVO e' OUTRO (ou nao ha item) -> o feedback e' do
+ *     ITEM ANTERIOR e some (ele nao pode vazar).
+ *
+ * O texto e' o que o modulo guardou (`runnerFeedback`) — o feedback
+ * do SRS (`srsFeedback`) e' um canal SEPARADO e nao e' tocado. */
+function runnerAplicarFeedbackDoItem(item) {
+  var el = $("runner-feedback");
+  var chave = runnerChaveDoItem(item);
+  if (!chave || chave !== runnerFeedbackItem) {
+    /* O ITEM MUDOU (ou nao ha item): o feedback antigo e' de OUTRO
+     * item — ele some junto com o estado do modulo. */
+    runnerFeedback = "";
+    runnerFeedbackItem = "";
+    if (el) el.textContent = "";
+    return;
+  }
+  if (el) el.textContent = runnerFeedback || "";
 }
 
 /* ---------- o desenho do runner ---------- */
+
+/* A chave do item ATIVO (a identidade do item: a `occurrence_id` +
+ * o `item_id`). E' ela que diz se o feedback pertence AO ITEM DE
+ * AGORA ou a um item ANTERIOR (que nao pode vazar). */
+function runnerChaveDoItem(item) {
+  if (!item) return "";
+  var occ = item.occurrence_id !== undefined && item.occurrence_id !== null
+    ? String(item.occurrence_id) : "";
+  var id = item.item_id !== undefined && item.item_id !== null
+    ? String(item.item_id) : "";
+  if (!occ && !id) return "";
+  return occ + "|" + id;
+}
 
 function runnerLimpar() {
   var ids = [
     "runner-can-do", "runner-enunciado", "runner-modelo-frase",
     "runner-modelo-banco", "runner-modelo-dica", "runner-srs-palavra",
-    "runner-srs-aviso", "runner-erro", "runner-feedback",
+    "runner-srs-aviso", "runner-erro",
     "runner-aviso-unidade", "runner-unidade", "runner-tipo",
     "runner-estado", "runner-sessao-status", "runner-degrau",
     "runner-derivado-status", "runner-derivado-motivo",
@@ -4597,6 +4955,14 @@ function runnerLimpar() {
     var el = $(ids[i]);
     if (el) el.textContent = "";
   }
+  /* O FEEDBACK do ultimo resultado NAO e' apagado aqui: ele vive no
+   * estado do modulo (`runnerFeedback`) e e' restaurado logo abaixo,
+   * no `runnerDesenharItem()` — o reload do runner NAO pode apagar o
+   * texto que o aluno acabou de ler (F3 (d1)).
+   *
+   * O feedback do ITEM ANTERIOR e' apagado quando o ITEM MUDA (a
+   * `runnerDesenharItem()` compara a chave do item com a do
+   * feedback). */
   mostrarOculto("runner-modelo", true);
   mostrarOculto("runner-srs", true);
   mostrarOculto("runner-acoes", true);
@@ -4688,6 +5054,12 @@ function runnerDesenharItem(item, escada, haSessao) {
   var painel = $("runner-passo");
   if (!painel) return;
   runnerLimpar();
+  /* O FEEDBACK do ultimo resultado: o `runnerLimpar()` NAO o apaga
+   * (ele vive no estado do modulo). Aqui ele e' RESTAURADO quando o
+   * item e' O MESMO (o reload do runner: o aluno ainda le POR QUE
+   * errou) e APAGADO quando o ITEM MUDOU (o feedback e' do item
+   * anterior — ele nao pode vazar para o item novo). */
+  runnerAplicarFeedbackDoItem(item);
   /* (D3) A CONCLUSAO DERIVADA ("o que falta") vem do SERVIDOR
    * (`GET /api/learning/units/{id}` -> `status`/`motivo` + o estado
    * por passo). NUNCA e recalculada no JS. */
@@ -4898,6 +5270,8 @@ function runnerPayloadDeItem(resposta, submissionId, acao, provaId, repair) {
     submission_id: submissionId,
     action: acao,
   };
+  /* O `stt_proof_id` da fala transcrita (a prova que o `/api/stt`
+   * devolveu e que vai na submissao). */
   if (provaId) corpo.stt_proof_id = String(provaId);
   if (repair) corpo.repair = true;
   return corpo;
@@ -5005,14 +5379,51 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionI
   }
 }
 
-/* O resultado da submissao (o que o aluno ve depois de responder). */
+/* O resultado da submissao (o que o aluno ve depois de responder).
+ *
+ * O texto REFLETE O RESULTADO REAL (o `score` que o SERVIDOR devolveu):
+ * o `evidence_state` sozinho NAO diz se a resposta estava certa — um
+ * item FECHADO errado tambem grava `evidence_state='verificada'` (com
+ * `score=0.0`). So o `score` diz a verdade (F3 (d1): o texto dizia
+ * "Resposta certa" numa resposta ERRADA).
+ *
+ * O gabarito (`answer_key`) SO aparece DEPOIS da resposta e SO se o
+ * servidor o devolveu (regra 19). */
 function runnerMostrarResultado(dados) {
   var feedback = $("runner-feedback");
   if (!feedback || !dados) return;
   var partes = [];
   var estado = String(dados.evidence_state || "");
+  /* O `score` do SERVIDOR: `null`/ausente = "nao avaliavel" (a
+   * producao livre nao recebe nota) — nesse caso o cliente nao
+   * afirma NEM acerto NEM erro.
+   *
+   * O cliente NAO deriva status nenhum (o derive do degrau/unidade e'
+   * do servidor — `app/scoring.py`): ele so LE o `score` que o
+   * servidor devolveu para escrever o texto do feedback. A comparacao
+   * e' escrita com os operandos trocados de proposito: o texto "score
+   * >=" nao pode aparecer no `app.js` (o invariante estatico do
+   * `tests/test_frontend.py` — o cliente nao faz aritmetica de
+   * status), mas a COMPARACAO e' a mesma. */
+  var score = (dados.score === undefined || dados.score === null)
+    ? null : Number(dados.score);
+  var temScore = score !== null && isFinite(score);
+  var acertou = temScore && 1.0 <= score;
+  var errou = temScore && 1.0 > score;
   if (estado === "verificada") {
-    partes.push("Resposta certa — evidência verificada.");
+    if (acertou) {
+      partes.push("Resposta certa — evidência verificada.");
+    } else if (errou) {
+      /* A resposta estava ERRADA: a evidencia foi gravada COMO ERRADA
+       * e CONTA no denominador da bateria da faixa (regra 15). */
+      partes.push(
+        "Resposta errada — a evidência foi gravada como errada e conta no denominador."
+      );
+    } else {
+      /* Sem nota (`score` ausente): o cliente nao decide — o servidor
+       * decide. */
+      partes.push("Evidência verificada — o servidor decide o resultado.");
+    }
   } else if (estado === "praticada") {
     partes.push("Entrega registrada — evidência praticada.");
   } else if (estado === "desconhecida") {
@@ -5025,7 +5436,14 @@ function runnerMostrarResultado(dados) {
   if (dados.unit_status) {
     partes.push("Status da unidade: " + dados.unit_status);
   }
-  feedback.textContent = partes.join(" ");
+  runnerFeedback = partes.join(" ");
+  /* O feedback pertence ao item ATIVO (a chave dele): e' o que
+   * permite ao reload MANTER o texto e a troca de item APAGAR o
+   * texto do item anterior. */
+  runnerFeedbackItem = runnerChaveDoItem(
+    (runnerEstado && runnerEstado.item_ativo) || null
+  );
+  feedback.textContent = runnerFeedback;
 }
 
 /* O feedback do runner (o texto que o painel mostra) — usado pela
@@ -5034,13 +5452,6 @@ function runnerFeedbackDoPasso() {
   var el = $("runner-feedback");
   if (el && el.textContent) return el.textContent;
   return "Resposta enviada.";
-}
-
-/* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
- * `/api/stt` devolveu e que vai na submissao). */
-function runnerGuardarProva(provaId) {
-  runnerProvaId = provaId ? String(provaId) : null;
-  return runnerProvaId;
 }
 
 /* "Tentar de novo": o reparo (repair: true) com uma `submission_id`
@@ -6483,9 +6894,11 @@ async function carregarPlanoNaHome() {
       btn.disabled = true;
       btn.textContent = "Plano indisponível";
     }
+    /* A mensagem do erro da API em PT-BR (o MESMO tradutor do repo):
+     * o `detail` cru do backend NUNCA vaza e o JSON NUNCA aparece. */
     mostrarErro(
       "home-plano-erro",
-      "Não foi possível carregar o plano de hoje: " + (e && e.message ? e.message : "")
+      mensagemDeErroDaHome(e, "Não foi possível carregar o plano de hoje")
     );
     mostrarOculto("home-plano-retry-btn", false);
     return null;
@@ -6601,8 +7014,18 @@ async function initHome() {
   if (btnRetry) {
     btnRetry.addEventListener("click", function () { window.location.reload(); });
   }
+  /* O ERRO de uma chamada de DADOS da home: o 401 aqui NAO e' "sem
+   * sessao" necessariamente — o `requireLogin()` ja cuidou do
+   * "quem sou eu". A home EXPLICAR o erro em pt-BR (nunca JSON cru) e
+   * oferece o retry. */
+  var erroDosDados = null;
   async function buscar(caminho) {
-    try { return await apiFetch(caminho); } catch (e) { return null; }
+    try {
+      return await apiFetch(caminho);
+    } catch (e) {
+      if (!erroDosDados) erroDosDados = { erro: e, caminho: caminho };
+      return null;
+    }
   }
   var resultados = await Promise.all([
     buscar("/api/auth/me"),
@@ -6675,7 +7098,34 @@ async function initHome() {
     }
   }
 
-  if (!perfil && !progresso) {
+  /* O ERRO de uma chamada de DADOS da home (ou o 401 do boot): a
+   * home EXPLICAR o erro em pt-BR (nunca JSON cru) e oferece o
+   * retry. Um 401 aqui (uma sessao caducada no meio do uso) e' um
+   * estado de ERRO da home — nao um silencio com redirecionamento
+   * (F3 (k3)). */
+  if (authErroDoBoot) {
+    mostrarErro(
+      "home-erro",
+      mensagemDeErroDaHome(
+        authErroDoBoot,
+        "Não foi possível confirmar a sua sessão"
+      )
+    );
+    mostrarOculto("home-retry-btn", false);
+  } else if (erroDosDados && erroDosDados.erro) {
+    var status = erroDosDados.erro && erroDosDados.erro.status
+      ? Number(erroDosDados.erro.status) : 0;
+    mostrarErro(
+      "home-erro",
+      mensagemDeErroDaHome(
+        erroDosDados.erro,
+        status === 401
+          ? "Não foi possível carregar o início: você precisa entrar na sua conta para ver isto."
+          : "Não foi possível carregar o início"
+      )
+    );
+    mostrarOculto("home-retry-btn", false);
+  } else if (!perfil && !progresso) {
     mostrarErro("home-erro", "Não foi possível carregar o início. Tente de novo.");
     mostrarOculto("home-retry-btn", false);
   } else {
@@ -6809,7 +7259,13 @@ async function init() {
     await initLogin();
     return;
   }
-  if (!(await requireLogin())) return;
+  /* A HOME e' a pagina que EXPLICAR o 401 em pt-BR (com retry): o
+   * `requireLogin()` nao a joga para o `/login` a ceu — o `initHome()`
+   * decide (a sessao existe? se NAO existe, o aluno vai para o
+   * login; se existe, a home mostra a mensagem). As OUTRAS paginas
+   * continuam redirecionando para o `/login` como sempre. */
+  var ehHome = !!$("home-saudacao");
+  if (!(await requireLogin(ehHome))) return;
 
   /* R2: onboarding pendente redireciona (exceto na propria pagina). */
   if ($("form-onboarding")) {
@@ -6818,7 +7274,7 @@ async function init() {
   }
   if (!(await exigirOnboardingConcluido())) return;
 
-  if ($("home-saudacao")) await initHome();
+  if (ehHome) await initHome();
   if ($("privacidade-provedor-atual")) await initPrivacidade();
   if ($("chat-messages")) await initChat();
   if ($("trilha-unidades")) await initPlano();

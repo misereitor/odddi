@@ -134,7 +134,7 @@ class OnboardingRequest(BaseModel):
         texto = str(v).strip()
         if texto not in CONVERSATION_MODES:
             raise ValueError(
-                f"conversation_mode deve ser um de {CONVERSATION_MODES}"
+                f"conversation_mode deve ser um valor válido: {CONVERSATION_MODES}"
             )
         return texto
 
@@ -153,7 +153,7 @@ class OnboardingRequest(BaseModel):
         if v is None or (isinstance(v, str) and not v.strip()):
             return None
         if v not in GOALS:
-            raise ValueError(f"goal deve ser um de {GOALS}")
+            raise ValueError(f"goal deve ser um valor válido: {GOALS}")
         return v
 
     @field_validator("familiarity", mode="before")
@@ -162,7 +162,7 @@ class OnboardingRequest(BaseModel):
         if v is None or (isinstance(v, str) and not v.strip()):
             return None
         if v not in FAMILIARITIES:
-            raise ValueError(f"familiarity deve ser um de {FAMILIARITIES}")
+            raise ValueError(f"familiarity deve ser um valor válido: {FAMILIARITIES}")
         return v
 
     @field_validator("provisional_level", mode="before")
@@ -171,7 +171,7 @@ class OnboardingRequest(BaseModel):
         if v is None or (isinstance(v, str) and not v.strip()):
             return None
         if v not in LEVELS:
-            raise ValueError(f"provisional_level deve ser um de {LEVELS}")
+            raise ValueError(f"provisional_level deve ser um valor válido: {LEVELS}")
         return v
 
 
@@ -238,7 +238,7 @@ def _message_dict(row) -> dict:
 
 
 def _not_found():
-    raise HTTPException(status_code=404, detail="Nao encontrado")
+    raise HTTPException(status_code=404, detail="Não encontrado")
 
 
 # Recusas de dominio que sao CONFLITO (409), nao payload invalido
@@ -312,7 +312,7 @@ def vocab_review(
         raise HTTPException(
             status_code=422,
             detail=(
-                "informe a nota (auto-relato) ou a resposta + o "
+                "informe a nota (auto-relatório) ou a resposta + o "
                 "opportunity_id (autoteste)"
             ),
         )
@@ -349,14 +349,14 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
     if oportunidade is None:
         raise HTTPException(
             status_code=422,
-            detail="oportunidade inexistente para este usuario",
+            detail="oportunidade inexistente para este usuário",
         )
     if str(oportunidade["source"]) != "curated":
         raise HTTPException(
             status_code=422,
             detail=(
-                "a chave do autoteste e sempre curada: esta palavra nao "
-                "tem traducao curada (use o auto-relato)"
+                "a chave do autoteste é sempre curada: esta palavra não "
+                "tem tradução curada (use o auto-relatório)"
             ),
         )
     if str(oportunidade["status"]) != "pendente":
@@ -364,13 +364,13 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
             status_code=409,
             detail={
                 "reason": "oportunidade_ja_respondida",
-                "message": "esta oportunidade ja foi respondida",
+                "message": "esta oportunidade já foi respondida",
             },
         )
     if int(oportunidade["vocab_id"]) != int(vocab_id):
         raise HTTPException(
             status_code=422,
-            detail="o opportunity_id nao pertence a esta palavra",
+            detail="o opportunity_id não pertence a esta palavra",
         )
     # A oportunidade precisa estar VENCIDA (`review_due_at <= now`): o
     # envio antecipado e recusado e NADA e gravado (nenhuma
@@ -380,7 +380,7 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
     if db._parse_iso(oportunidade["review_due_at"]) > agora:
         raise HTTPException(
             status_code=422,
-            detail="esta oportunidade ainda nao venceu",
+            detail="esta oportunidade ainda não venceu",
         )
     if payload.session_id is not None:
         _guardar_canal_do_plano(user_id, int(payload.session_id), int(payload.opportunity_id))
@@ -395,7 +395,7 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
     if palavra is None or not str(palavra["pt"] or "").strip():
         raise HTTPException(
             status_code=422,
-            detail="esta palavra nao tem traducao curada para comparar",
+            detail="esta palavra não tem tradução curada para comparar",
         )
     item = {
         "item_type": "translation",
@@ -443,7 +443,7 @@ def _revisao_autoteste(user_id: int, vocab_id: int, payload: ReviewRequest):
             status_code=409,
             detail={
                 "reason": "oportunidade_ja_respondida",
-                "message": "esta oportunidade ja foi respondida",
+                "message": "esta oportunidade já foi respondida",
             },
         )
     return {
@@ -487,14 +487,14 @@ def _autoteste_do_plano(
         if sessao is None:
             raise HTTPException(
                 status_code=404,
-                detail="sessao de plano inexistente para este usuario",
+                detail="sessão de plano inexistente para este usuário",
             )
         if str(sessao["status"] or "") != "em_andamento":
             raise HTTPException(
                 status_code=409,
                 detail={
                     "reason": "sessao_encerrada",
-                    "message": "a sessao do plano ja foi encerrada",
+                    "message": "a sessão do plano já foi encerrada",
                 },
             )
         assignment = db.assignment_do_plano(sessao)
@@ -504,7 +504,7 @@ def _autoteste_do_plano(
                 status_code=409,
                 detail={
                     "reason": "item_nao_ativo",
-                    "message": "o plano nao tem item ativo",
+                    "message": "o plano não tem item ativo",
                 },
             )
         ativo_opportunity = ativo.get("opportunity_id")
@@ -517,7 +517,7 @@ def _autoteste_do_plano(
                 status_code=409,
                 detail={
                     "reason": "item_nao_ativo",
-                    "message": "esta oportunidade nao e o item ativo do plano",
+                    "message": "esta oportunidade não é o item ativo do plano",
                 },
             )
         resultado = scoring.record_autotest_result(
@@ -552,14 +552,14 @@ def _guardar_canal_do_plano(user_id: int, session_id: int, opportunity_id: int):
     if sessao is None:
         raise HTTPException(
             status_code=404,
-            detail="sessao de plano inexistente para este usuario",
+            detail="sessão de plano inexistente para este usuário",
         )
     if str(sessao["status"]) != "em_andamento":
         raise HTTPException(
             status_code=409,
             detail={
                 "reason": "sessao_encerrada",
-                "message": "a sessao do plano ja foi encerrada",
+                "message": "a sessão do plano já foi encerrada",
             },
         )
     assignment = db.assignment_do_plano(sessao)
@@ -569,7 +569,7 @@ def _guardar_canal_do_plano(user_id: int, session_id: int, opportunity_id: int):
             status_code=409,
             detail={
                 "reason": "item_nao_ativo",
-                "message": "esta oportunidade nao esta atribuida a este plano",
+                "message": "esta oportunidade não está atribuída a este plano",
             },
         )
     # O cursor: SO o item ATIVO avanca. Uma oportunidade atribuida mas
@@ -580,7 +580,7 @@ def _guardar_canal_do_plano(user_id: int, session_id: int, opportunity_id: int):
             status_code=409,
             detail={
                 "reason": "item_nao_ativo",
-                "message": "esta oportunidade nao e o item ativo do plano",
+                "message": "esta oportunidade não é o item ativo do plano",
             },
         )
     ativo_id = ativo.get("opportunity_id")
@@ -593,7 +593,7 @@ def _guardar_canal_do_plano(user_id: int, session_id: int, opportunity_id: int):
             status_code=409,
             detail={
                 "reason": "item_nao_ativo",
-                "message": "esta oportunidade nao e o item ativo do plano",
+                "message": "esta oportunidade não é o item ativo do plano",
             },
         )
 
@@ -614,7 +614,7 @@ def _guardar_canal_extra(user_id: int, opportunity_id: int):
             status_code=409,
             detail={
                 "reason": "oportunidade_reservada",
-                "message": "esta oportunidade ja esta atribuida a um plano aberto",
+                "message": "esta oportunidade já está atribuída a um plano aberto",
             },
         )
 
@@ -1214,7 +1214,7 @@ def _conflito(reason: str, mensagem: str):
     )
 
 
-def _nao_encontrado(mensagem: str = "Nao encontrado"):
+def _nao_encontrado(mensagem: str = "Não encontrado"):
     raise HTTPException(status_code=404, detail=mensagem)
 
 
@@ -1320,7 +1320,7 @@ def learning_unit_steps(
     try:
         passos = curriculum.unit_steps(unit_id)
     except (curriculum.UnknownUnitError, KeyError, ValueError):
-        _nao_encontrado("unidade inexistente no curriculo")
+        _nao_encontrado("unidade inexistente no currículo")
     return {
         "unit_id": unit_id,
         "steps": curriculum.public_steps(passos),
@@ -1567,8 +1567,8 @@ def learning_plan_start(
             # comecar outra"). A sessao existente NAO e trocada.
             _conflito(
                 RAZAO_UNIDADE_CONFLITANTE,
-                "ha uma sessao de plano aberta para outra unidade: "
-                "encerre a atual antes de comecar outra",
+                "há uma sessão de plano aberta para outra unidade: "
+                "encerre a atual antes de começar outra",
             )
         if str(sessao["plan_id"] or "") == str(payload.plan_id or ""):
             # IDEMPOTENTE: o MESMO `plan_id` (e a MESMA `unit_id`) →
@@ -1590,7 +1590,7 @@ def learning_plan_start(
     if str(payload.plan_id or "") != plan_id_do_dia:
         _conflito(
             RAZAO_PLANO_DESATUALIZADO,
-            "o plano mudou: recarregue GET /api/learning/plan/today",
+            "o plano mudou: recarregue GET /api/learning/plan/today e refaça a operação",
         )
 
     # (5) Grava a sessao com a `occurrence_id` de cada item + o seeding
@@ -1883,7 +1883,7 @@ def finish_session(
             (int(session_id), int(user_id)),
         ).fetchone()
         if sessao is None:
-            _nao_encontrado("sessao de plano inexistente para este usuario")
+            _nao_encontrado("sessão de plano inexistente para este usuário")
         status_atual = str(sessao["status"] or "")
         if status_atual in ("encerrada", "abandonada"):
             # Idempotente: a 2a chamada e no-op (a janela foi consumida).
@@ -2000,24 +2000,24 @@ def learning_plan_skip(
             (int(payload.session_id), int(user_id)),
         ).fetchone()
         if sessao is None:
-            _nao_encontrado("sessao de plano inexistente para este usuario")
+            _nao_encontrado("sessão de plano inexistente para este usuário")
         if str(sessao["status"] or "") != "em_andamento":
             _conflito(
                 RAZAO_SESSAO_ENCERRADA,
-                "a sessao do plano ja foi encerrada",
+                "a sessão do plano já foi encerrada",
             )
         assignment = db.assignment_do_plano(sessao)
         itens = assignment.get("itens")
         if not isinstance(itens, list) or not itens:
-            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano não tem item ativo")
         indice = _indice_do_ativo(assignment)
         if indice < 0 or indice >= len(itens):
-            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano não tem item ativo")
         ativo = itens[indice]
         if str(ativo.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
             _conflito(
                 RAZAO_ITEM_NAO_ATIVO,
-                "esta occurrence nao e o item ativo do plano",
+                "esta occurrence não é o item ativo do plano",
             )
         marcador = _marcador_do_skip(user_id, int(sessao["id"]), ativo)
         novo = dict(ativo)
@@ -2167,7 +2167,7 @@ class AttemptV2Request(BaseModel):
         if str(v) not in ACOES_SUBMISSAO:
             raise ValueError(
                 "action deve ser 'texto' ou 'transcricao' "
-                "(a acao de submissao e declarada pelo cliente)"
+                "(a ação de submissão é declarada pelo cliente)"
             )
         return str(v)
 
@@ -2176,10 +2176,10 @@ class AttemptV2Request(BaseModel):
     def _check_submission_id(cls, v):
         texto = str(v or "").strip()
         if not texto:
-            raise ValueError("submission_id e obrigatorio")
+            raise ValueError("submission_id é obrigatório")
         if len(texto) > SUBMISSION_ID_MAX:
             raise ValueError(
-                f"submission_id deve ter no maximo {SUBMISSION_ID_MAX} caracteres"
+                f"submission_id deve ter no máximo {SUBMISSION_ID_MAX} caracteres"
             )
         return texto
 
@@ -2188,7 +2188,7 @@ class AttemptV2Request(BaseModel):
     def _check_identificadores(cls, v):
         texto = str(v or "").strip()
         if not texto:
-            raise ValueError("identificador obrigatorio")
+            raise ValueError("identificador obrigatório")
         return texto
 
 
@@ -2303,7 +2303,7 @@ def _derivacao_do_item(occurrence: dict) -> tuple[dict, str, str, str]:
     if item is None:
         _recusa_422(
             "item_invalido",
-            f"item_id inexistente no curriculo: {item_id!r}",
+            f"item_id inexistente no currículo: {item_id!r}",
         )
     unit_id = str(item.get("unit_id") or unit_id)
     step_id = str(item.get("step_id") or step_id)
@@ -2526,13 +2526,13 @@ def _validar_prova_v2(conn, *, user_id: int, stt_proof_id, submission_id, sessio
         return None
     prova = db.get_stt_proof(stt_proof_id, conn=conn)
     if prova is None:
-        _recusa_422(RAZAO_PROVA_INVALIDA, "comprovante de STT inexistente")
+        _recusa_422(RAZAO_PROVA_INVALIDA, "comprovante de STT inexistente para este usuário")
     if int(prova["user_id"]) != int(user_id):
-        _recusa_422(RAZAO_PROVA_INVALIDA, "comprovante de STT de outro usuario")
+        _recusa_422(RAZAO_PROVA_INVALIDA, "comprovante de STT de outro usuário")
     if prova["consumed_at"]:
         _recusa_422(
             RAZAO_PROVA_INVALIDA,
-            "comprovante de STT ja consumido por outra submissao",
+            "comprovante de STT já consumido por outra submissão",
         )
     if (
         prova["client_turn_id"]
@@ -2541,7 +2541,7 @@ def _validar_prova_v2(conn, *, user_id: int, stt_proof_id, submission_id, sessio
     ):
         _recusa_422(
             RAZAO_PROVA_INVALIDA,
-            "comprovante de STT com client_turn_id divergente",
+            "comprovante de STT com client_turn_id divergente para esta submissão",
         )
     if (
         prova["session_id"] is not None
@@ -2550,7 +2550,7 @@ def _validar_prova_v2(conn, *, user_id: int, stt_proof_id, submission_id, sessio
     ):
         _recusa_422(
             RAZAO_PROVA_INVALIDA,
-            "comprovante de STT com session_id divergente",
+            "comprovante de STT com session_id divergente para esta sessão",
         )
     return prova
 
@@ -2743,7 +2743,7 @@ def learning_attempt_v2(
     # (1) A sessao pertence ao usuario (404 quando alheia).
     sessao = db.get_session_full(user_id, int(payload.session_id))
     if sessao is None:
-        _nao_encontrado("sessao inexistente para este usuario")
+        _nao_encontrado("sessão inexistente para este usuário")
 
     # (2) O REPLAY (P0) e o CONFLITO DE IDENTIDADE.
     existente = _tentativa_existente(user_id, payload.submission_id)
@@ -2761,7 +2761,7 @@ def learning_attempt_v2(
         if digest_gravado and digest_gravado != digest_novo:
             _conflito(
                 RAZAO_SUBMISSION_CONFLITANTE,
-                "esta submission_id ja foi usada com outro payload",
+                "esta submission_id já foi usada com outro payload",
             )
         # O REPLAY CURA o degrau faltante (todo 8 (D2)): se a evidencia
         # gravada e um REPARO e o degrau do ladder nao existe (uma
@@ -2778,7 +2778,7 @@ def learning_attempt_v2(
     if status_sessao in ("encerrada", "abandonada"):
         _conflito(
             RAZAO_SESSAO_ENCERRADA,
-            "a sessao ja foi encerrada: a janela de avaliacao foi consumida",
+            "a sessão já foi encerrada: a janela de avaliação foi consumida",
         )
 
     # (4) O `action` e a PROVA (P2). A validacao da PROVA vem ANTES da
@@ -2788,8 +2788,8 @@ def learning_attempt_v2(
     if payload.action == ACAO_TEXTO and payload.stt_proof_id:
         _recusa_422(
             RAZAO_PROOF_NOT_ALLOWED,
-            "action='texto' nao aceita comprovante de STT: "
-            "texto digitado nao pode alegar origem vocal",
+            "action='texto' não aceita comprovante de STT: "
+            "texto digitado não pode alegar origem vocal",
         )
 
     # (ii) O `item_id` do cliente tem que EXISTIR no curriculo -> 422
@@ -2798,7 +2798,7 @@ def learning_attempt_v2(
     if curriculum.get_item(payload.item_id) is None:
         _recusa_422(
             "item_invalido",
-            f"item_id inexistente no curriculo: {payload.item_id!r}",
+            f"item_id inexistente no currículo: {payload.item_id!r}",
         )
 
     # A PROVA e validada AQUI (a leitura nao muda nada — o
@@ -2826,8 +2826,8 @@ def learning_attempt_v2(
     if not str(resposta or "").strip():
         _recusa_422(
             "resposta_vazia",
-            "a entrega precisa ser nao vazia (producao vazia nao gera "
-            "credito)",
+            "a entrega precisa ser não vazia (produção vazia não gera "
+            "crédito)",
         )
 
     # (6)/(7) A GRAVACAO + o avanco do cursor + o degrau do ladder na
@@ -2849,14 +2849,14 @@ def learning_attempt_v2(
             (int(payload.session_id), user_id),
         ).fetchone()
         if sessao_atual is None:
-            _nao_encontrado("sessao inexistente para este usuario")
+            _nao_encontrado("sessão inexistente para este usuário")
         assignment = db.assignment_do_plano(sessao_atual)
         itens_atuais = assignment.get("itens")
         if not isinstance(itens_atuais, list) or not itens_atuais:
-            _conflito(RAZAO_ITEM_NAO_ATIVO, "a sessao nao tem um plano atribuido")
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "a sessão não tem um plano atribuído")
         indice_atual = _indice_do_ativo(assignment)
         if indice_atual < 0 or indice_atual >= len(itens_atuais):
-            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano nao tem item ativo")
+            _conflito(RAZAO_ITEM_NAO_ATIVO, "o plano não tem item ativo")
         ativo_atual = itens_atuais[indice_atual]
         # (iii) O `unit_id`/`step_id` DERIVADO do item do cliente tem de
         # BATER com o item ATRIBUIDO no plano do dia (todo 8 (D6)) — a
@@ -2867,7 +2867,7 @@ def learning_attempt_v2(
         if not _item_atribuido_ao_plano(itens_atuais, payload.item_id):
             _recusa_422(
                 "item_nao_atribuido",
-                "o item nao bate com o item atribuido no plano do dia",
+                "o item não bate com o item atribuído no plano do dia",
             )
         # (iii-bis) A `occurrence_id` do request tem de ser a do item
         # ATIVO e o `item_id` do cliente tem de ser o dela -> **409**
@@ -2876,12 +2876,12 @@ def learning_attempt_v2(
         if str(ativo_atual.get("occurrence_id") or "") != str(payload.occurrence_id or ""):
             _conflito(
                 RAZAO_ITEM_NAO_ATIVO,
-                "esta occurrence nao e o item ativo do plano",
+                "esta occurrence não é o item ativo do plano",
             )
         if str(ativo_atual.get("item_id") or "") != str(payload.item_id or ""):
             _conflito(
                 RAZAO_ITEM_NAO_ATIVO,
-                "o item_id enviado nao e o item da occurrence ativa",
+                "o item_id enviado não é o item da occurrence ativa",
             )
         # A DERIVACAO e recalculada sobre a OCORRENCIA ATUAL (a chave
         # curada e a dela — a variacao `curta` do plateau).
@@ -2893,7 +2893,7 @@ def learning_attempt_v2(
         ):
             _recusa_422(
                 "item_nao_atribuido",
-                "o item nao bate com o item atribuido no plano do dia",
+                "o item não bate com o item atribuído no plano do dia",
             )
         # As evidencias da ocorrencia, lidas DENTRO do lock (o reparo
         # pendente e o reparo ja resolvido).
@@ -2905,18 +2905,18 @@ def learning_attempt_v2(
         if not payload.repair and errada is not None:
             _conflito(
                 RAZAO_REPARO_PENDENTE,
-                "ha um reparo pendente: corrija o item ou pule-o",
+                "há um reparo pendente: corrija o item ou pule-o",
             )
         if payload.repair and reparo_resolvido:
             _conflito(
                 RAZAO_REPARO_PENDENTE,
-                "esta occurrence ja tem um reparo valido: siga em frente "
+                "esta occurrence já tem um reparo válido: siga em frente "
                 "(plan/skip) em vez de reparar de novo",
             )
         if payload.repair and errada is None:
             _recusa_422(
                 RAZAO_REPARO_SEM_EVIDENCIA,
-                "repair: true exige uma evidencia verificada errada anterior "
+                "repair: true exige uma evidência verificada errada anterior "
                 "na mesma occurrence",
             )
         # A prova e validada DENTRO do lock (o `consumed_at` muda aqui).
@@ -3126,7 +3126,7 @@ def learning_unit_detail(
     try:
         passos = curriculum.unit_steps(unit_id)
     except (curriculum.UnknownUnitError, KeyError, ValueError):
-        _nao_encontrado("unidade inexistente no curriculo")
+        _nao_encontrado("unidade inexistente no currículo")
     tentativas = _tentativas_do_aluno(user_id)
     derive = scoring.unit_mastery(unit_id, tentativas)
     por_step = _evidencias_por_step(unit_id, tentativas)

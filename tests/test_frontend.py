@@ -6091,6 +6091,54 @@ def test_progresso_metricas_plano_ainda_usa_o_campo_legado():
     assert "frases_revisadas: p.frases_revisadas" in js
 
 
+def test_progresso_metricas_plano_rotulos_honestos_no_html():
+    """(F4/IS-9) O `/plano` tem rotulos HONESTOS: o numero de
+    `frases_revisadas` conta itens com evidencia `verificada` (nao
+    frases) e o de `unidades` conta so unidades `dominada` (nao o
+    botao do aluno) — o rotulo legado nao pode voltar.
+
+    O `data-campo` NAO muda (e o contrato do todo 17: o `pickProgress`
+    mapeia os DOIS nomes e o RENDER escreve as DUAS chaves), entao o
+    assert e pelo PAR `<dt>` + `<dd data-campo=...>` vizinhos — trocar
+    so o texto do `<dt>` faz FALHAR."""
+    plano = (STATIC_DIR / "plano.html").read_text(encoding="utf-8")
+    js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
+
+    # (1) NENHUM rotulo legado no `/plano` (nem em caixa baixa).
+    assert "Frases revisadas" not in plano
+    assert "frases revisadas" not in plano.lower()
+    assert "Unidades concluídas" not in plano
+    assert "unidades concluídas" not in plano.lower()
+
+    # (2) Os rotulos honestos, casados com o `<dd>` pelo TEXTO EXATO
+    # (o `<dt>` e o `<dd>` tem que ser vizinhos).
+    rotulos_esperados = {
+        "Itens verificados": "frases_revisadas",
+        "Unidades dominadas": "unidades",
+    }
+    for rotulo, campo in rotulos_esperados.items():
+        achado = re.search(
+            r"<dt>\s*" + re.escape(rotulo) + r"\s*</dt>\s*"
+            r"<dd data-campo=\"" + re.escape(campo) + r"\">",
+            plano,
+        )
+        assert achado, (
+            f"o rotulo {rotulo!r} nao esta casado com o campo {campo!r} "
+            "no `#progresso-lista` do `/plano`"
+        )
+
+    # (3) O `data-campo` LEGADO continua (o `/plano` mantem os dois
+    # nomes de proposito — mexer aqui quebraria o render do numero).
+    assert 'data-campo="frases_revisadas"' in plano
+    assert 'data-campo="unidades"' in plano
+    # E o JS do todo 17 continua mapeando os DOIS nomes e escrevendo
+    # as DUAS chaves no RENDER (o numero continua renderizando).
+    assert 'campo(["itens_verificados", "frases_revisadas"], 0)' in js
+    assert 'campo(["unidades_concluidas", "unidades"], 0)' in js
+    assert "itens_verificados: p.itens_verificados" in js
+    assert "frases_revisadas: p.frases_revisadas" in js
+
+
 def test_progresso_metricas_acerto_sem_evidencia_mostra_raya():
     """(2) Com evidencia insuficiente o acerto mostra "—" e NUNCA "0%"."""
     script = """
