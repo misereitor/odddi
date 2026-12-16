@@ -627,7 +627,7 @@ def stt_endpoint(
 ):
     upload = file if file is not None else audio
     if upload is None:
-        raise HTTPException(status_code=422, detail="campo 'file' (multipart) e obrigatorio")
+        raise HTTPException(status_code=422, detail="campo 'file' (multipart) é obrigatório")
     # Todo 7: selecao do provider. ?provider= explicito vence o env.
     # ?provider=api sem TODAS as flags -> 503 explicativo ANTES de ler/
     # converter o arquivo: ZERO chamadas de rede (e zero engine local).
@@ -637,7 +637,7 @@ def stt_endpoint(
         raise HTTPException(
             status_code=503,
             detail=(
-                "provider API nao disponivel: faltam "
+                "provider API não disponível: faltam "
                 + ", ".join(cfg["missing"])
                 + "; configure as envs do STT via API ou use ?provider=local"
             ),
@@ -647,14 +647,14 @@ def stt_endpoint(
     if suffix not in ALLOWED_EXTENSIONS:
         raise HTTPException(
             status_code=400,
-            detail="formato nao suportado: envie audio webm, ogg, wav ou mp3",
+            detail="formato não suportado: envie áudio webm, ogg, wav ou mp3",
         )
 
     data = upload.file.read(MAX_AUDIO_BYTES + 1)
     if len(data) > MAX_AUDIO_BYTES:
-        raise HTTPException(status_code=413, detail="audio excede o limite de 25MB")
+        raise HTTPException(status_code=413, detail="áudio excede o limite de 25MB")
     if not data:
-        raise HTTPException(status_code=400, detail="audio vazio")
+        raise HTTPException(status_code=400, detail="áudio vazio")
 
     fd, src_path = tempfile.mkstemp(prefix="stt-in-", suffix=suffix)
     wav_path = None
@@ -666,18 +666,18 @@ def stt_endpoint(
         except AudioConversionError:
             raise HTTPException(
                 status_code=400,
-                detail="nao foi possivel decodificar o audio (arquivo invalido ou corrompido)",
+                detail="não foi possível decodificar o áudio (arquivo inválido ou corrompido)",
             )
         except STTEngineError:
             raise HTTPException(
                 status_code=503,
-                detail="transcricao indisponivel no momento; tente de novo em instantes",
+                detail="transcrição indisponível no momento; tente de novo em instantes",
             )
         duration = wav_duration_seconds(wav_path)
         if duration is not None and duration > MAX_AUDIO_SECONDS:
             raise HTTPException(
                 status_code=400,
-                detail=f"audio excede o limite de {MAX_AUDIO_SECONDS}s",
+                detail=f"áudio excede o limite de {MAX_AUDIO_SECONDS}s",
             )
         engine_lang = _lang_param_to_engine(lang)
         if use_api:
@@ -698,7 +698,7 @@ def stt_endpoint(
                     )
                     raise HTTPException(
                         status_code=503,
-                        detail="transcricao indisponivel no momento; tente de novo em instantes",
+                        detail="transcrição indisponível no momento; tente de novo em instantes",
                     )
             except Exception as exc:  # inesperado: mesmo fallback 1x, nunca 500 cru
                 _record_api_usage_safely(duration, "fallback", None)
@@ -711,7 +711,7 @@ def stt_endpoint(
                 except STTEngineError:
                     raise HTTPException(
                         status_code=503,
-                        detail="transcricao indisponivel no momento; tente de novo em instantes",
+                        detail="transcrição indisponível no momento; tente de novo em instantes",
                     )
             else:
                 _record_api_usage_safely(duration, "ok", 200)
@@ -722,7 +722,7 @@ def stt_endpoint(
             logger.exception("STT: engine indisponivel para user=%s", current_user.get("id"))
             raise HTTPException(
                 status_code=503,
-                detail="transcricao indisponivel no momento; tente de novo em instantes",
+                detail="transcrição indisponível no momento; tente de novo em instantes",
             )
         return _resposta_com_prova(raw, current_user, client_turn_id, session_id)
     finally:

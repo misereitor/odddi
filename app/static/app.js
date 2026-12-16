@@ -699,16 +699,31 @@ function rotuloDoCampo(loc) {
   return String(loc).trim();
 }
 
-/* Todo 17 (acentos): o `detail` CRU do servidor (em ingles) vira
- * texto em pt-BR. O aluno nunca ve "Not authenticated". O mapa cobre
- * as mensagens de auth/validacao que o backend emite; o resto segue
- * intacto (a traducao nunca inventou texto).
+/* Todo 17 (acentos) + todo 22 (GAP-11): o `detail` CRU do servidor
+ * vira texto em pt-BR. O aluno nunca ve "Not authenticated" nem
+ * "Nao encontrado": TODO o `detail` que o backend emite tem chave
+ * neste mapa (o gate `tests/test_erros_aluno.py` prova isso contra
+ * o codigo real do backend, nao contra uma lista copiada).
  *
- * `DETALHES_EXATOS` casa o texto INTEIRO; `DETALHES_POR_PREFIXO`
- * casa o inicio do texto (o "Not authenticated." pode vir com um
- * sufixo). As mensagens de VALIDACAO do FastAPI ("Input should be
- * less than or equal to 5") estao no grupo EXATO para nao perder o
- * detalhe tecnico que o teste existente do `detail` lista fixa. */
+ * TRES grupos, casados por `chaveDeTraducao` (minusculas, sem
+ * normalizar o acento - a chave e comparada com `toLowerCase()`):
+ *   - `DETALHES_EXATOS`: casa o texto INTEIRO. A traducao substitui o
+ *     texto e a CAUDA (o `texto.slice(chave.length)`) e preservada: o
+ *     que sobra e o sufixo dinamico do servidor.
+ *   - `DETALHES_POR_PREFIXO`: casa o inicio do texto; a traducao
+ *     substitui o inicio e a cauda dinamica fica ("audio excede o
+ *     limite de 120s").
+ *   - `DETALHES_INTEIRO`: casa o inicio do texto e a traducao
+ *     SUBSTITUI TUDO: usado quando o texto dinamico vem no MEIO da
+ *     frase ("Voz 'x' nao esta disponivel para ingles.").
+ *
+ * As mensagens de VALIDACAO do FastAPI ("Input should be less than
+ * or equal to 5") NAO estao no mapa: elas casam pelo INTEIRO e
+ * continuam legiveis como o servidor escreveu - o teste existente do
+ * `detail` lista (todo 13) fixa esse texto. As mensagens do
+ * VALIDADOR do Pydantic ("Value error, email invalido") ESTAO: sao
+ * do nosso backend e o aluno as ve. */
+
 var DETALHES_EXATOS = {
   "not authenticated": "Você precisa entrar na sua conta para ver isto.",
   "nao autenticado": "Você precisa entrar na sua conta para ver isto.",
@@ -723,19 +738,207 @@ var DETALHES_EXATOS = {
   "invalid credentials": "E-mail ou senha incorretos.",
   "campo obrigatorio": "Falta um campo obrigatório.",
   "field required": "Falta um campo obrigatório.",
+  "não autenticado": "Você precisa entrar na sua conta para ver isto.",
+  "sessão expirada": "Sua sessão expirou. Entre de novo para continuar.",
+  "o registro está desabilitado.": "O cadastro está desabilitado neste momento.",
+  "e-mail já cadastrado": "Este e-mail já está cadastrado.",
+  "muitas tentativas. tente de novo após um instante.": "Muitas tentativas. Aguarde um instante e tente de novo.",
+  "credenciais inválidas": "E-mail ou senha incorretos.",
+  "não encontrado": "Não encontramos o que você pediu.",
+  "informe a nota (auto-relatório) ou a resposta + o opportunity_id (autoteste)": "Envie a nota (auto-relato) ou a resposta com o opportunity_id (autoteste).",
+  "oportunidade inexistente para este usuário": "Esta oportunidade de revisão não existe.",
+  "a chave do autoteste é sempre curada: esta palavra não tem tradução curada (use o auto-relatório)": "O autoteste só funciona com palavras revisadas: esta palavra não tem tradução revisada (use o auto-relato).",
+  "esta oportunidade já foi respondida": "Esta oportunidade de revisão já foi respondida.",
+  "o opportunity_id não pertence a esta palavra": "Este opportunity_id não pertence a esta palavra.",
+  "esta oportunidade ainda não venceu": "Esta oportunidade de revisão ainda não venceu.",
+  "esta palavra não tem tradução curada para comparar": "Esta palavra ainda não tem tradução revisada para comparar.",
+  "sessão de plano inexistente para este usuário": "Esta sessão de plano não existe.",
+  "a sessão do plano já foi encerrada": "Esta sessão de plano já foi encerrada.",
+  "o plano não tem item ativo": "O plano não tem item ativo agora.",
+  "esta oportunidade não é o item ativo do plano": "Esta oportunidade não é o item ativo do plano.",
+  "esta oportunidade não está atribuída a este plano": "Esta oportunidade não está atribuída a este plano.",
+  "esta oportunidade já está atribuída a um plano aberto": "Esta oportunidade já está atribuída a um plano aberto.",
+  "unidade inexistente no currículo": "Esta unidade não existe no currículo.",
+  "há uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra": "Você já tem uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra.",
+  "o plano mudou: recarregue get /api/learning/plan/today e refaça a operação": "O plano mudou: recarregue o plano de hoje e refaça a operação.",
+  "esta occurrence não é o item ativo do plano": "Este item não é o item ativo do plano.",
+  "comprovante de stt inexistente para este usuário": "O comprovante de voz não existe.",
+  "comprovante de stt de outro usuário": "Este comprovante de voz é de outro usuário.",
+  "comprovante de stt já consumido por outra submissão": "Este comprovante de voz já foi usado em outra entrega.",
+  "comprovante de stt com client_turn_id divergente para esta submissão": "Este comprovante de voz não corresponde a esta entrega.",
+  "comprovante de stt com session_id divergente para esta sessão": "Este comprovante de voz não corresponde a esta sessão.",
+  "sessão inexistente para este usuário": "Esta sessão não existe.",
+  "esta submission_id já foi usada com outro payload": "Esta entrega já foi feita com conteúdo diferente.",
+  "a sessão já foi encerrada: a janela de avaliação foi consumida": "Esta sessão já foi encerrada: a janela de avaliação já foi usada.",
+  "action='texto' não aceita comprovante de stt: texto digitado não pode alegar origem vocal": "Uma entrega por texto não pode anexar comprovante de voz.",
+  "a entrega precisa ser não vazia (produção vazia não gera crédito)": "A entrega não pode ser vazia (uma produção vazia não gera crédito).",
+  "a sessão não tem um plano atribuído": "Esta sessão não tem um plano atribuído.",
+  "o item não bate com o item atribuído no plano do dia": "Este item não é o item atribuído no plano de hoje.",
+  "o item_id enviado não é o item da occurrence ativa": "O item enviado não é o item ativo desta ocorrência.",
+  "há um reparo pendente: corrija o item ou pule-o": "Há um reparo pendente: corrija o item ou pule-o.",
+  "esta occurrence já tem um reparo válido: siga em frente (plan/skip) em vez de reparar de novo": "Este item já tem um reparo válido: siga em frente (pulando o item) em vez de reparar de novo.",
+  "repair: true exige uma evidência verificada errada anterior na mesma occurrence": "Para reparar, é preciso uma evidência verificada errada anterior deste mesmo item.",
+  "campo 'file' (multipart) é obrigatório": "Envie o áudio no campo 'file' (multipart).",
+  "formato não suportado: envie áudio webm, ogg, wav ou mp3": "Formato não suportado: envie um áudio webm, ogg, wav ou mp3.",
+  "áudio excede o limite de 25mb": "O áudio excede o limite de 25 MB.",
+  "áudio vazio": "O áudio está vazio.",
+  "não foi possível decodificar o áudio (arquivo inválido ou corrompido)": "Não foi possível decodificar o áudio (arquivo inválido ou corrompido).",
+  "transcrição indisponível no momento; tente de novo em instantes": "A transcrição está indisponível no momento. Tente de novo em instantes.",
+  "texto está vazio": "O texto está vazio.",
+  "o tts está desativado (tts_enabled=0); o chat continua por texto": "A voz está desativada (TTS_ENABLED=0); o chat continua por texto.",
+  "voz indisponível no momento; tente de novo em instantes": "A voz está indisponível no momento. Tente de novo em instantes.",
+  "áudio não encontrado": "Não encontramos o áudio.",
+  "unit_id não existe no currículo": "Esta unidade não existe no currículo.",
+  "lesson_unit_id não existe no currículo": "Esta unidade não existe no currículo.",
+  "informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
+  "informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
+  "informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min).": "Informe a meta diária (meta_dia_min) ou o tempo de estudo (study_time_min).",
+  "informe a meta diaria em minutos (meta_dia_min) ou o tempo de estudo (study_time_min).": "Informe a meta diária (meta_dia_min) ou o tempo de estudo (study_time_min).",
+  "escreva ou grave uma mensagem antes de enviá-la.": "Escreva ou grave uma mensagem antes de enviar.",
+  "escreva ou grave uma mensagem antes de envia-la.": "Escreva ou grave uma mensagem antes de enviar.",
+  "a tutora esta indisponivel no momento (llm fora do ar). tente de novo em instantes.": "A tutora está indisponível no momento (o LLM está fora do ar). Tente de novo em instantes.",
+  "abertura não leva mensagem do aluno: envie message_en vazia com opening=true.": "A abertura não leva mensagem do aluno: envie message_en vazia com opening=true.",
+  "para começar agora, escolha um tema, um cenário guiado ou uma unidade.": "Para começar agora, escolha um tema, um cenário guiado ou uma unidade.",
+  "item invalido: esperado dicionario": "Este item é inválido.",
+  "item praticada nao recebe score: producao aberta nao tem nota": "Este tipo de item não recebe nota (a produção é aberta).",
+  "unit_id invalido": "Falta o identificador da unidade.",
+  "unit_id obrigatorio": "Falta o identificador da unidade.",
+  "comprovante de stt inexistente": "O comprovante de voz não existe.",
+  "comprovante de stt de outro usuario": "Este comprovante de voz é de outro usuário.",
+  "comprovante de stt ja consumido": "Este comprovante de voz já foi usado.",
+  "comprovante de stt com client_turn_id divergente": "Este comprovante de voz não corresponde a esta entrega.",
+  "comprovante de stt com session_id divergente": "Este comprovante de voz não corresponde a esta sessão.",
+  "oportunidade inexistente": "Esta oportunidade de revisão não existe.",
+  "oportunidade de source='llm' nao aceita autoteste: a chave e sempre curada": "O autoteste só funciona com palavras revisadas: a chave é sempre revisada.",
+  "oportunidade ja respondida": "Esta oportunidade de revisão já foi respondida.",
+  "palavra inexistente": "Esta palavra não existe.",
+  "palavra de source='llm' nao aceita autoteste: a chave e sempre curada": "O autoteste só funciona com palavras revisadas: a chave é sempre revisada.",
+  "identificador de usuário inválido": "Este usuário é inválido.",
+  "plan_date obrigatório": "Falta a data do plano.",
+  "value error, email inválido": "O e-mail informado não é válido.",
+  "value error, nome está vazio": "Informe o seu nome.",
+  "value error, tutor_style deve ser 'acolhedora' ou 'direta' (não há opção agressiva)": "O estilo da tutora deve ser 'acolhedora' ou 'direta'.",
+  "value error, voice_en fora da lista de vozes de inglês disponíveis": "Esta voz de inglês não está na lista de vozes disponíveis.",
+  "value error, voice_pt fora da lista de vozes de português disponíveis": "Esta voz de português não está na lista de vozes disponíveis.",
+  "value error, identificador obrigatório": "Falta o identificador.",
+  "value error, submission_id é obrigatório": "Falta o identificador da entrega.",
+  "value error, action deve ser 'texto' ou 'transcricao' (a ação de submissão é declarada pelo cliente)": "A ação da entrega deve ser 'texto' ou 'transcricao'.",
+  "o registro esta desabilitado.": "O cadastro está desabilitado neste momento.",
+  "e-mail ja cadastrado": "Este e-mail já está cadastrado.",
+  "muitas tentativas. tente de novo apos um instante.": "Muitas tentativas. Aguarde um instante e tente de novo.",
+  "nao encontrado": "Não encontramos o que você pediu.",
+  "informe a nota (auto-relatorio) ou a resposta + o opportunity_id (autoteste)": "Envie a nota (auto-relato) ou a resposta com o opportunity_id (autoteste).",
+  "oportunidade inexistente para este usuario": "Esta oportunidade de revisão não existe.",
+  "a chave do autoteste e sempre curada: esta palavra nao tem traducao curada (use o auto-relatorio)": "O autoteste só funciona com palavras revisadas: esta palavra não tem tradução revisada (use o auto-relato).",
+  "esta oportunidade ja foi respondida": "Esta oportunidade de revisão já foi respondida.",
+  "o opportunity_id nao pertence a esta palavra": "Este opportunity_id não pertence a esta palavra.",
+  "esta oportunidade ainda nao venceu": "Esta oportunidade de revisão ainda não venceu.",
+  "esta palavra nao tem traducao curada para comparar": "Esta palavra ainda não tem tradução revisada para comparar.",
+  "sessao de plano inexistente para este usuario": "Esta sessão de plano não existe.",
+  "a sessao do plano ja foi encerrada": "Esta sessão de plano já foi encerrada.",
+  "o plano nao tem item ativo": "O plano não tem item ativo agora.",
+  "esta oportunidade nao e o item ativo do plano": "Esta oportunidade não é o item ativo do plano.",
+  "esta oportunidade nao esta atribuida a este plano": "Esta oportunidade não está atribuída a este plano.",
+  "esta oportunidade ja esta atribuida a um plano aberto": "Esta oportunidade já está atribuída a um plano aberto.",
+  "unidade inexistente no curriculo": "Esta unidade não existe no currículo.",
+  "ha uma sessao de plano aberta para outra unidade: encerre a atual antes de comecar outra": "Você já tem uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra.",
+  "o plano mudou: recarregue get /api/learning/plan/today e refaca a operacao": "O plano mudou: recarregue o plano de hoje e refaça a operação.",
+  "esta occurrence nao e o item ativo do plano": "Este item não é o item ativo do plano.",
+  "comprovante de stt inexistente para este usuario": "O comprovante de voz não existe.",
+  "comprovante de stt ja consumido por outra submissao": "Este comprovante de voz já foi usado em outra entrega.",
+  "comprovante de stt com client_turn_id divergente para esta submissao": "Este comprovante de voz não corresponde a esta entrega.",
+  "comprovante de stt com session_id divergente para esta sessao": "Este comprovante de voz não corresponde a esta sessão.",
+  "sessao inexistente para este usuario": "Esta sessão não existe.",
+  "esta submission_id ja foi usada com outro payload": "Esta entrega já foi feita com conteúdo diferente.",
+  "a sessao ja foi encerrada: a janela de avaliacao foi consumida": "Esta sessão já foi encerrada: a janela de avaliação já foi usada.",
+  "action='texto' nao aceita comprovante de stt: texto digitado nao pode alegar origem vocal": "Uma entrega por texto não pode anexar comprovante de voz.",
+  "a entrega precisa ser nao vazia (producao vazia nao gera credito)": "A entrega não pode ser vazia (uma produção vazia não gera crédito).",
+  "a sessao nao tem um plano atribuido": "Esta sessão não tem um plano atribuído.",
+  "o item nao bate com o item atribuido no plano do dia": "Este item não é o item atribuído no plano de hoje.",
+  "o item_id enviado nao e o item da occurrence ativa": "O item enviado não é o item ativo desta ocorrência.",
+  "ha um reparo pendente: corrija o item ou pule-o": "Há um reparo pendente: corrija o item ou pule-o.",
+  "esta occurrence ja tem um reparo valido: siga em frente (plan/skip) em vez de reparar de novo": "Este item já tem um reparo válido: siga em frente (pulando o item) em vez de reparar de novo.",
+  "repair: true exige uma evidencia verificada errada anterior na mesma occurrence": "Para reparar, é preciso uma evidência verificada errada anterior deste mesmo item.",
+  "campo 'file' (multipart) e obrigatorio": "Envie o áudio no campo 'file' (multipart).",
+  "formato nao suportado: envie audio webm, ogg, wav ou mp3": "Formato não suportado: envie um áudio webm, ogg, wav ou mp3.",
+  "audio excede o limite de 25mb": "O áudio excede o limite de 25 MB.",
+  "audio vazio": "O áudio está vazio.",
+  "nao foi possivel decodificar o audio (arquivo invalido ou corrompido)": "Não foi possível decodificar o áudio (arquivo inválido ou corrompido).",
+  "transcricao indisponivel no momento; tente de novo em instantes": "A transcrição está indisponível no momento. Tente de novo em instantes.",
+  "texto esta vazio": "O texto está vazio.",
+  "o tts esta desativado (tts_enabled=0); o chat continua por texto": "A voz está desativada (TTS_ENABLED=0); o chat continua por texto.",
+  "voz indisponivel no momento; tente de novo em instantes": "A voz está indisponível no momento. Tente de novo em instantes.",
+  "audio nao encontrado": "Não encontramos o áudio.",
+  "unit_id nao existe no curriculo": "Esta unidade não existe no currículo.",
+  "lesson_unit_id nao existe no curriculo": "Esta unidade não existe no currículo.",
+  "abertura nao leva mensagem do aluno: envie message_en vazia com opening=true.": "A abertura não leva mensagem do aluno: envie message_en vazia com opening=true.",
+  "para comecar agora, escolha um tema, um cenario guiado ou uma unidade.": "Para começar agora, escolha um tema, um cenário guiado ou uma unidade.",
+  "identificador de usuario invalido": "Este usuário é inválido.",
+  "plan_date obrigatorio": "Falta a data do plano.",
+  "value error, email invalido": "O e-mail informado não é válido.",
+  "value error, nome esta vazio": "Informe o seu nome.",
+  "value error, tutor_style deve ser 'acolhedora' ou 'direta' (nao ha opcao agressiva)": "O estilo da tutora deve ser 'acolhedora' ou 'direta'.",
+  "value error, voice_en fora da lista de vozes de ingles disponiveis": "Esta voz de inglês não está na lista de vozes disponíveis.",
+  "value error, voice_pt fora da lista de vozes de portugues disponiveis": "Esta voz de português não está na lista de vozes disponíveis.",
+  "value error, identificador obrigatorio": "Falta o identificador.",
+  "value error, submission_id e obrigatorio": "Falta o identificador da entrega.",
+  "value error, action deve ser 'texto' ou 'transcricao' (a acao de submissao e declarada pelo cliente)": "A ação da entrega deve ser 'texto' ou 'transcricao'.",
 };
 
-/* As mensagens de autenticacao tambem casam por PREFIXO (o servidor
- * pode acrescentar um sufixo: "Not authenticated. Please login."). */
 var DETALHES_POR_PREFIXO = {
   "not authenticated": "Você precisa entrar na sua conta para ver isto.",
   "nao autenticado": "Você precisa entrar na sua conta para ver isto.",
   "session expired": "Sua sessão expirou. Entre de novo para continuar.",
   "sessao expirada": "Sua sessão expirou. Entre de novo para continuar.",
+  "item_id inexistente no currículo": "Este item não existe no currículo -",
+  "cenário não reconhecido. escolha um cenário da lista:": "Cenário inválido. Escolha um cenário da lista:",
+  "áudio excede o limite de": "O áudio excede o limite de",
+  "texto acima do máximo de": "O texto passou do limite de",
+  "item_type desconhecido:": "Tipo de item desconhecido:",
+  "kind invalido:": "Tipo de item inválido:",
+  "evidence_state invalido:": "Estado da evidência inválido:",
+  "unidade fora da faixa atual:": "Esta unidade está fora da sua faixa atual:",
+  "relógio inválido:": "Relógio inválido:",
+  "value error, goal deve ser um valor válido: ": "Escolha um objetivo válido: ",
+  "value error, familiarity deve ser um valor válido: ": "Escolha um nível de familiaridade: ",
+  "value error, provisional_level deve ser um valor válido: ": "Escolha um nível válido: ",
+  "value error, conversation_mode deve ser um valor válido: ": "Escolha um modo de conversa: ",
+  "value error, nivel deve ser um valor válido: ": "Escolha um nível válido: ",
+  "value error, nivel deve ser um de ": "Escolha um nível válido: ",
+  "value error, submission_id deve ter no máximo ": "O identificador da entrega pode ter no máximo ",
+  "item_id inexistente no curriculo": "Este item não existe no currículo -",
+  "cenario nao reconhecido. escolha um cenario da lista:": "Cenário inválido. Escolha um cenário da lista:",
+  "audio excede o limite de": "O áudio excede o limite de",
+  "texto acima do maximo de": "O texto passou do limite de",
+  "relogio invalido:": "Relógio inválido:",
+  "value error, goal deve ser um valor valido: ": "Escolha um objetivo válido: ",
+  "value error, familiarity deve ser um valor valido: ": "Escolha um nível de familiaridade: ",
+  "value error, provisional_level deve ser um valor valido: ": "Escolha um nível válido: ",
+  "value error, conversation_mode deve ser um valor valido: ": "Escolha um modo de conversa: ",
+  "value error, nivel deve ser um valor valido: ": "Escolha um nível válido: ",
+  "value error, submission_id deve ter no maximo ": "O identificador da entrega pode ter no máximo ",
+  "value error, submission_id deve ter no maximo de ": "O identificador da entrega pode ter no máximo ",
+};
+
+var DETALHES_INTEIRO = {
+  "voz '": "A voz pedida não está disponível para este idioma. Escolha uma voz da lista de vozes disponíveis.",
+  "provider api não disponível: faltam": "O serviço de áudio por API não está disponível. Configure as variáveis do STT via API ou use ?provider=local.",
+  "value error, meta_dia_min deve ser um inteiro positivo": "A meta diária deve ser um número inteiro positivo.",
+  "value error, minutos devem ser um inteiro positivo": "Os minutos devem ser um número inteiro positivo.",
+  "value error, lang inválido p/ tts: ": "O idioma do TTS é inválido.",
+  "value error, status deve ser 'completed' ou 'started'": "O status deve ser 'completed' ou 'started'.",
+  "value error, mode deve ser 'free' ou 'guided'": "O modo deve ser 'free' ou 'guided'.",
+  "value error, conversation_mode deve ser 'aprender', 'praticar' ou 'imersao'": "O modo de conversa deve ser 'aprender', 'praticar' ou 'imersao'.",
+  "value error, client_turn_id deve ter no máximo 64 caracteres": "O identificador do turno deve ter no máximo 64 caracteres.",
+  "value error, topic deve ter no máximo 120 caracteres": "O tópico deve ter no máximo 120 caracteres.",
+  "provider api nao disponivel: faltam": "O serviço de áudio por API não está disponível. Configure as variáveis do STT via API ou use ?provider=local.",
+  "value error, lang invalido p/ tts: ": "O idioma do TTS é inválido.",
+  "value error, client_turn_id deve ter no maximo 64 caracteres": "O identificador do turno deve ter no máximo 64 caracteres.",
+  "value error, topic deve ter no maximo 120 caracteres": "O tópico deve ter no máximo 120 caracteres.",
 };
 
 /* Traduz o `detail` cru do servidor para pt-BR (quando ha mapa).
- * Devolve `null` quando NAO ha traducao — o chamador usa o texto
+ * Devolve `null` quando NAO ha traducao - o chamador usa o texto
  * original. */
 function traduzirDetalhe(detalhe) {
   if (detalhe === null || detalhe === undefined) return null;
@@ -757,23 +960,35 @@ function traduzirDetalhe(detalhe) {
   if (!texto) return null;
   var chave = chaveDeTraducao(texto);
   if (!chave) return null;
-  return DETALHES_EXATOS[chave] + texto.slice(chave.length);
+  var cauda = texto.slice(chave.length);
+  if (Object.prototype.hasOwnProperty.call(DETALHES_INTEIRO, chave)) {
+    return DETALHES_INTEIRO[chave];
+  }
+  if (Object.prototype.hasOwnProperty.call(DETALHES_POR_PREFIXO, chave)) {
+    return DETALHES_POR_PREFIXO[chave] + cauda;
+  }
+  return DETALHES_EXATOS[chave] + cauda;
 }
 
 /* A chave do mapa que casa com o texto (case-insensitive).
  * "" quando nenhuma casa.
  *
- * O casamento por PREFIXO e so para as mensagens de AUTENTICACAO (que
- * sao o `detail` cru que o aluno via). As mensagens de VALIDACAO do
- * FastAPI ("Input should be less than or equal to 5") casam pelo
- * INTEIRO e continuam legiveis como o servidor escreveu — o teste
- * existente do `detail` lista (todo 13) fixa esse texto. */
+ * A ORDEM importa: os EXATOS primeiro (o texto inteiro), depois os
+ * INTEIRO (o texto dinamico vem no meio) e so entao os PREFIXOS (a
+ * cauda dinamica fica). As mensagens de VALIDACAO do FastAPI ("Input
+ * should be less than or equal to 5") casam pelo INTEIRO e continuam
+ * legiveis como o servidor escreveu - o teste existente do `detail`
+ * lista (todo 13) fixa esse texto. */
 function chaveDeTraducao(texto) {
   var alvo = String(texto || "").trim().toLowerCase();
   if (!alvo) return "";
   var exatos = Object.keys(DETALHES_EXATOS);
   for (var i = 0; i < exatos.length; i++) {
     if (alvo === exatos[i]) return exatos[i];
+  }
+  var inteiros = Object.keys(DETALHES_INTEIRO);
+  for (var k = 0; k < inteiros.length; k++) {
+    if (alvo.indexOf(inteiros[k]) === 0) return inteiros[k];
   }
   var prefixos = Object.keys(DETALHES_POR_PREFIXO);
   for (var j = 0; j < prefixos.length; j++) {

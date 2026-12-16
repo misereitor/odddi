@@ -112,7 +112,7 @@ def voice_for_lang(lang: str) -> str:
         return (os.environ.get("TTS_VOICE_EN") or "").strip() or DEFAULT_VOICE_EN
     if lang == "pt":
         return (os.environ.get("TTS_VOICE_PT") or "").strip() or DEFAULT_VOICE_PT
-    raise ValueError(f"lang invalido p/ TTS: {lang!r} (use en|pt)")
+    raise ValueError(f"lang inválido p/ TTS: {lang!r} (use en|pt)")
 
 
 def valid_voice_ids(lang: str) -> set:
@@ -121,7 +121,7 @@ def valid_voice_ids(lang: str) -> set:
         return set(VOICE_IDS_EN)
     if lang == "pt":
         return set(VOICE_IDS_PT)
-    raise ValueError(f"lang invalido p/ TTS: {lang!r} (use en|pt)")
+    raise ValueError(f"lang inválido p/ TTS: {lang!r} (use en|pt)")
 
 
 def validate_explicit_voice(lang: str, voice) -> str | None:
@@ -384,11 +384,11 @@ def _validate_text(text: str) -> str:
     """Normaliza e aplica os limites do plano: vazio=400, >1000=400."""
     stripped = (text or "").strip()
     if not stripped:
-        raise HTTPException(status_code=400, detail="texto vazio")
+        raise HTTPException(status_code=400, detail="texto está vazio")
     if len(stripped) > MAX_TEXT_CHARS:
         raise HTTPException(
             status_code=400,
-            detail=f"texto excede {MAX_TEXT_CHARS} caracteres; quebre por frase",
+            detail=f"texto acima do máximo de {MAX_TEXT_CHARS} caracteres; quebre por frase",
         )
     return stripped
 
@@ -437,7 +437,7 @@ def tts_endpoint(
     if not is_enabled():
         raise HTTPException(
             status_code=503,
-            detail="TTS desativado (TTS_ENABLED=0); o chat continua por texto",
+            detail="O TTS está desativado (TTS_ENABLED=0); o chat continua por texto",
         )
     voice = resolve_voice(payload.lang, explicit, current_user.get("id"))
     try:
@@ -446,7 +446,7 @@ def tts_endpoint(
         logger.warning("TTS: indisponivel p/ user=%s (%s)", current_user.get("id"), exc)
         raise HTTPException(
             status_code=503,
-            detail="voz indisponivel no momento; tente de novo em instantes",
+            detail="voz indisponível no momento; tente de novo em instantes",
         )
     return FileResponse(
         path,
@@ -491,7 +491,7 @@ def tts_reply_endpoint(
         if (value or "").strip() and len(value.strip()) > MAX_TEXT_CHARS:
             raise HTTPException(
                 status_code=400,
-                detail=f"texto excede {MAX_TEXT_CHARS} caracteres; quebre por frase",
+                detail=f"texto acima do máximo de {MAX_TEXT_CHARS} caracteres; quebre por frase",
             )
     return {
         "en_audio_url": _reply_side_url(payload.reply_en, "en", en_voice),
@@ -509,8 +509,8 @@ def tts_audio_endpoint(
 ):
     """Serve o wav sintetizado (url devolvida pelo /api/tts/reply)."""
     if Path(filename).name != filename or not filename.endswith(".wav"):
-        raise HTTPException(status_code=404, detail="audio nao encontrado")
+        raise HTTPException(status_code=404, detail="áudio não encontrado")
     path = cache_dir() / filename
     if not path.is_file():
-        raise HTTPException(status_code=404, detail="audio nao encontrado")
+        raise HTTPException(status_code=404, detail="áudio não encontrado")
     return FileResponse(path, media_type="audio/wav")

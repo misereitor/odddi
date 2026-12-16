@@ -1309,7 +1309,7 @@ def patch_level(payload: LevelPatchRequest, current_user: dict = Depends(get_cur
     if payload.nivel is None and payload.meta_dia_min is None:
         raise HTTPException(
             status_code=422,
-            detail="Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).",
+            detail="Informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).",
         )
     if payload.nivel is None:
         # SÓ a meta: a faixa NÃO é tocada (nem `nivel`, nem
@@ -1469,7 +1469,7 @@ def patch_meta(payload: MetaPatchRequest, current_user: dict = Depends(get_curre
     if payload.meta_dia_min is None and payload.study_time_min is None:
         raise HTTPException(
             status_code=422,
-            detail="Informe meta_dia_min (minutos por dia) ou study_time_min.",
+            detail="Informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min).",
         )
 
     meta = _gravar_meta_dia_min(user_id, payload.meta_dia_min)
@@ -2057,7 +2057,7 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
             )
     elif not payload.message_en:
         raise HTTPException(
-            status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+            status_code=422, detail="Escreva ou grave uma mensagem antes de enviá-la."
         )
 
     # Sessao nova so e criada DEPOIS de uma resposta valida do LLM

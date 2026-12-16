@@ -111,7 +111,7 @@ def _valid_email(value: str) -> str:
     value = value.strip()
     local, sep, domain = value.partition("@")
     if not sep or not local or not domain:
-        raise ValueError("email invalido")
+        raise ValueError("email inválido")
     return value
 
 
@@ -130,7 +130,7 @@ class RegisterRequest(BaseModel):
     def check_nome(cls, v: str) -> str:
         v = v.strip()
         if not v:
-            raise ValueError("nome vazio")
+            raise ValueError("nome está vazio")
         return v
 
 
@@ -175,30 +175,30 @@ def get_current_user(request: Request) -> dict:
     """Usuario da sessao ou 401. Filtrar user_id das queries a partir daqui."""
     token = request.cookies.get(COOKIE_NAME)
     if not token:
-        raise HTTPException(status_code=401, detail="Nao autenticado")
+        raise HTTPException(status_code=401, detail="Não autenticado")
     token_hash = _token_hash(token)
     session = db.get_session(token_hash)
     if session is None:
-        raise HTTPException(status_code=401, detail="Nao autenticado")
+        raise HTTPException(status_code=401, detail="Não autenticado")
     if db.is_expired(session["expira_em"]):
         db.delete_session(token_hash)
-        raise HTTPException(status_code=401, detail="Sessao expirada")
+        raise HTTPException(status_code=401, detail="Sessão expirada")
     user = db.get_user_by_id(session["user_id"])
     if user is None:
-        raise HTTPException(status_code=401, detail="Nao autenticado")
+        raise HTTPException(status_code=401, detail="Não autenticado")
     return _public_user(user)
 
 
 @router.post("/register", status_code=201)
 def register(payload: RegisterRequest, response: Response):
     if not _registration_open():
-        raise HTTPException(status_code=403, detail="Registro desabilitado")
+        raise HTTPException(status_code=403, detail="O registro está desabilitado.")
     try:
         user_id = db.create_user(
             payload.nome, payload.email, hash_password(payload.senha)
         )
     except sqlite3.IntegrityError:
-        raise HTTPException(status_code=409, detail="Email ja cadastrado")
+        raise HTTPException(status_code=409, detail="E-mail já cadastrado")
     _start_session(response, user_id)
     return {"id": user_id, "nome": payload.nome, "email": payload.email}
 
@@ -207,7 +207,7 @@ def register(payload: RegisterRequest, response: Response):
 def login(payload: LoginRequest, request: Request, response: Response):
     ip = _client_ip(request)
     if _is_rate_limited(ip):
-        raise HTTPException(status_code=429, detail="Muitas tentativas. Tente mais tarde.")
+        raise HTTPException(status_code=429, detail="Muitas tentativas. Tente de novo após um instante.")
     user = db.get_user_by_email(payload.email)
     # 401 generico: nunca revelar se falhou o email ou a senha.
     # Trabalho constante: verify roda sempre (dummy se email nao existe).
@@ -217,7 +217,7 @@ def login(payload: LoginRequest, request: Request, response: Response):
     )
     if user is None or not password_ok:
         _record_failure(ip)
-        raise HTTPException(status_code=401, detail="Credenciais invalidas")
+        raise HTTPException(status_code=401, detail="Credenciais inválidas")
     _start_session(response, user["id"])
     return _public_user(user)
 
