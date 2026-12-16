@@ -1031,8 +1031,8 @@ commits do histórico (não no arquivo de trabalho):
 
 | arquivo | linha real da frase | o que há em L2876-2878 |
 |---|---|---|
-| rodada 7 (`c3c4185`) | **L2866-2868** | as linhas do quadro de veredito `DEF-21f-1`/`DEF-21f-2` |
-| rodada 8 (`b624976`) | **L2880-2882** | o separador + o título `DEF-21f-2` |
+| rodada 7 (`c3c4185`) | **L2866-2868** | as linhas do quadro de veredito da rodada 7 (`DEF-21f-1`/`DEF-21f-2`) + uma linha em branco |
+| rodada 8 (`b624976`) | **L2880-2882** | uma linha em branco + o separador + o título `DEF-21f-2` |
 
 Corrigido inline na própria linha, com o marcador ao lado. A frase original
 **não foi apagada**.
@@ -1044,7 +1044,7 @@ essa linha corretamente como L2853.
 
 | arquivo | linha real do texto | o que há em L2863 |
 |---|---|---|
-| rodada 7 (`c3c4185`) | **L2853** | um separador de tabela |
+| rodada 7 (`c3c4185`) | **L2853** | o separador da seção `DEF-21f-2` |
 | rodada 8 (`b624976`) | **L2867** | o cabeçalho `\| afirmacao na secao 26 \| a verdade \|` |
 
 Corrigido inline na própria linha, com o marcador ao lado.

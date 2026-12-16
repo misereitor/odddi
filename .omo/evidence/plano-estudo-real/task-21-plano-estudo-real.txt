@@ -2962,10 +2962,10 @@ linhas estava ERRADA — a frase citada abaixo ("Corrigida junto com o item acim
 (e a mesma referencia)...") esta na **L2866-2868** do arquivo da RODADA 7
 (commit `c3c4185`) e na **L2880-2882** do arquivo da RODADA 8 (commit
 `b624976`); a faixa L2876-2878 NAO contem essa frase em nenhum dos dois
-arquivos (no da rodada 7 sao as linhas do quadro de veredito
-`DEF-21f-1`/`DEF-21f-2`; no da rodada 8, o separador + o titulo
-`DEF-21f-2`). O verificador da rodada 7 ja tinha citado essa frase
-corretamente como L2867]**
+arquivos (no da rodada 7 sao as linhas do quadro de veredito da rodada 7; no
+da rodada 8, uma linha em branco + o separador + o titulo `DEF-21f-2`). O
+verificador da rodada 7 ja tinha citado essa frase corretamente como
+L2867]**
 
   "Corrigida junto com o item acima (e a mesma referencia): a linha real e a
    **L2081**, e o numero \"L2080\" so valia para o arquivo da rodada 5. A
@@ -3004,8 +3004,8 @@ A **evidencia** (§32, L2863) ja acertava ao registrar  **[CORRIGIDO na secao 36
 citacao de linha estava ERRADA — o texto citado ("(a secao 30citava) \"os
 quadros de veredito das **secoes 26 e 29**\"") esta na **L2853** do arquivo da
 RODADA 7 (commit `c3c4185`) e na **L2867** do arquivo da RODADA 8 (commit
-`b624976`); a L2863 NAO contem esse texto (no da rodada 7
-e um separador de tabela, no da rodada 8 e o cabecalho
+`b624976`); a L2863 NAO contem esse texto (no da rodada 7 e o separador da
+secao `DEF-21f-2`; no da rodada 8 e o cabecalho
 `| afirmacao na secao 26 | a verdade |`). O verificador da rodada 7 ja tinha
 citado essa linha corretamente como L2853 — a citacao regrediu]**
 `"(a secao 30citava) \"os quadros de veredito das **secoes 26 e 29**\""` —
@@ -3128,7 +3128,7 @@ verificador: `git show <commit>:<path>` e contagem das linhas pelo `grep -n`.
 | 8 | `b624976` | rodada 8 — o arquivo que o verificador da rodada 8 mediu |
 
 Nenhum commit desta tabela foi reescrito: a cadeia segue
-`fd777e8` -> `b624976` -> `c3c4185` -> `d53a5fe` -> `06c8d07` -> `9b1c3f8`.
+`b624976` -> `c3c4185` -> `d53a5fe` -> `06c8d07` -> `9b1c3f8`.
 
 --------------------------------------------------------------------------------
 DEF-21h-1 — a citacao "L2876-2878" nao apontava para a frase citada
@@ -3141,8 +3141,8 @@ DEF-21h-1 — a citacao "L2876-2878" nao apontava para a frase citada
 
 | arquivo | linha real da frase citada | o que ha em L2876-2878 |
 |---|---|---|
-| rodada 7 (`c3c4185`) | **L2866-2868** | as 2 linhas do quadro de veredito `DEF-21f-1` / `DEF-21f-2` |
-| rodada 8 (`b624976`) | **L2880-2882** | o separador + o titulo `DEF-21f-2 — a referencia "L2080" foi corrigida` |
+| rodada 7 (`c3c4185`) | **L2866-2868** | as 2 linhas do quadro de veredito da rodada 7 (`DEF-21f-1` / `DEF-21f-2`) + uma linha em branco |
+| rodada 8 (`b624976`) | **L2880-2882** | uma linha em branco + o separador + o titulo `DEF-21f-2 — a referencia "L2080" foi corrigida` |
 
 A frase citada ("Corrigida junto com o item acima (e a mesma referencia): a
 linha real e a **L2081**, e o numero \"L2080\" so valia para o arquivo da
@@ -3171,7 +3171,7 @@ DEF-21h-2 — a citacao "(§32, L2863)" nao apontava para o texto citado
 
 | arquivo | linha real do texto citado | o que ha em L2863 |
 |---|---|---|
-| rodada 7 (`c3c4185`) | **L2853** | um separador de tabela (`\|---\|---\|`) |
+| rodada 7 (`c3c4185`) | **L2853** | o separador da secao `DEF-21f-2` |
 | rodada 8 (`b624976`) | **L2867** | o cabecalho `\| afirmacao na secao 26 \| a verdade \|` |
 
 O texto citado e a linha da tabela
