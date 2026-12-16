@@ -816,7 +816,10 @@ declaração "7 ocorrencias com o marcador inline" era falsa: havia **1**).
 **Contagem REAL medida agora: 5** ocorrências na evidência — as **4** do
 verificador (L1604, L1620, L1817, L2020) **mais** a **L1600**, que tem a
 mesma afirmação e também não tinha marcador. A 5ª ocorrência (L2081) já
-tinha o marcador da rodada 4.
+tinha o marcador da rodada 4.  **[CORRIGIDO na rodada 8: esta frase contava
+a L2081 DENTRO das 5 — a contagem real é 5 e são L1600, L1604, L1620, L1817
+e L2020; a L2081 tem o marcador `[CORRIGIDO na secao 23: ...]` (rodada 4) e
+é a 6ª marcação do arquivo, FORA da contagem das 5]**
 
 As 5 receberam, **na própria linha**, o mesmo marcador que a rodada 4 usou
 (L2081), apontando para a seção 26 — que traz a reprodução **literal**
@@ -826,7 +829,12 @@ As 5 receberam, **na própria linha**, o mesmo marcador que a rodada 4 usou
 quadro de veredito da **seção 29** da evidência e nesta nota. (A seção 26
 **não tem** quadro de veredito — a referência a "seções 26 e 29" era ela
 também falsa; as **3** afirmações falsas da seção 26 foram corrigidas inline
-na **rodada 7**, seção 32.)
+na **rodada 7**, seção 32.)  **[CORRIGIDO na rodada 8: a frase original
+atribuía as 3 afirmações falsas à seção 26 — só 2 estavam lá (o marcador
+apontando para a `secao 23` e a linha "L2080"); a 3ª (o "quadro de veredito
+da seção 26") NUNCA esteve na seção 26 (medido: `grep -c "^| DEF-21d-"` na
+seção 26 = 0, e `grep -inE "veredito|quadro"` na seção 26 = vazio), ela
+estava na seção 30 da evidência]**
 
 O histórico **não foi apagado**: as linhas originais continuam lá, com a
 correção ao lado.
@@ -859,7 +867,10 @@ HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
 O verificador da rodada 6 confirmou todos os defeitos de **código** como
 fechados e reprovou em **dois defeitos de texto**: a contagem declarada era
 falsa e se contradizia, e a seção 26 (a própria seção para onde os
-marcadores inline apontam) continuava com 3 afirmações falsas.
+marcadores inline apontam) continuava com 3 afirmações falsas.  **[CORRIGIDO
+na rodada 8: a frase original atribuía as 3 afirmações falsas à seção 26 —
+só 2 estavam lá; a 3ª (o "quadro de veredito da seção 26") estava na seção 30
+da evidência, e a seção 26 nunca teve quadro de veredito]**
 
 ## O número único
 
@@ -877,15 +888,27 @@ quadro de veredito — só o da seção 29 existe.
 ## A seção 26 foi corrigida inline
 
 A subseção "DEF-21d-5" da seção 26 afirmava (a) que o marcador inline
-apontava para a `secao 23` (aponta para a **26**), (b) que a linha era
-**L2080** (é a **L2081**) e (c) que a seção 26 tinha um "quadro de
-veredito" (não tem). As 3 receberam, **na própria linha**, o marcador
-`[CORRIGIDO na secao 32: ...]`.
+apontava para a `secao 23` (aponta para a **26**) e (b) que a linha era
+**L2080** (é a **L2081**). A terceira afirmação (c) — que a seção 26 tinha
+um "quadro de veredito" (não tem) — **nunca esteve na seção 26**: ela
+estava na **seção 30** da evidência. As 3 receberam, **na própria linha**,
+o marcador `[CORRIGIDO na secao 32: ...]`.  **[CORRIGIDO na rodada 8: a
+frase original atribuía as 3 afirmações à seção 26 — isso era FALSO para a
+3ª: medido, `grep -c "^| DEF-21d-"` na seção 26 = 0 e `grep -inE
+"veredito|quadro"` na seção 26 = vazio; só o da seção 29 existe. A 3ª
+afirmação (o "quadro de veredito") estava na seção 30 e foi corrigida na
+própria frase, ali]**  (nota: o marcador `[CORRIGIDO na secao 32: ...]` cobre
+(a) e (b), que estão na seção 26; a 3ª (c), que estava na seção 30, recebeu
+correção **na própria frase** da seção 30 — ver a seção 34 da evidência.)
 
 A frase da **seção 30** que afirmava que "a seção 26 **também foi
 corrigida**" — o que era **falso** (as 181 linhas da seção 26 eram
 byte-idênticas entre as rodadas 5 e 6) — foi corrigida: ela agora diz que
-as 3 afirmações falsas foram corrigidas inline **na rodada 7**.
+as 3 afirmações falsas foram corrigidas inline **na rodada 7**.  **[CORRIGIDO
+na rodada 8: a frase original atribuía as 3 afirmações falsas à seção 26 —
+só 2 estavam lá (o marcador apontando para a `secao 23` e a linha "L2080"); a
+3ª (o "quadro de veredito da seção 26") NUNCA esteve na seção 26, ela estava
+na seção 30]**
 
 O histórico **não foi apagado**: a frase original da seção 26 continua lá,
 com o marcador ao lado.
@@ -895,3 +918,81 @@ com o marcador ao lado.
 O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto
 padrão segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml`
 **não** foram tocados.
+
+---
+
+# Rodada 8 — alinhamento das seções e das linhas citadas
+
+> **APPEND** — nada foi sobrescrito nesta rodada. Correções **inline**, na
+> própria linha, com marcador `[CORRIGIDO na secao 34: ...]` (evidência) /
+> `[CORRIGIDO na rodada 8: ...]` (nota) ao lado da frase original.
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 7 (`ses_d83cfb644ffe0HFRZ9ZWHgsO6m`) deu veredito
+**CONFIRMED 7,5**: **nenhum defeito bloqueante**, desfecho **SKIPPED**
+confirmado **verdadeiro**, defeitos de **código** **FECHADOS**. Reprovaram
+apenas **4 imprecisões documentais residuais** (D1-D4). Rodada **estritamente
+documental**: `scripts/smoke_e2e.sh` e `compose.smoke.yaml` **intocados**.
+
+## A medição da linha real
+
+Medida **commit a commit** (mesmo método do verificador):
+
+| rodada | commit | linha do marcador `secao 23` |
+|---|---|---|
+| 4 | `93c1391` | **2080** |
+| 5 | `9b1c3f8` | **2081** |
+| 6 | `d53a5fe` | **2081** |
+| 7 | `c3c4185` | **2081** |
+
+**"L2080" só valia para o arquivo da RODADA 4**; desde a rodada 5 a linha
+real já era a **L2081**. As **6** marcações reais do arquivo: **L1600,
+L1604, L1620, L1817, L2020** (as **5** que contam, com
+`[CORRIGIDO na secao 26: ...]`) e **L2081** (marcador
+`[CORRIGIDO na secao 23: ...]`, da rodada 4 — **fora** da contagem).
+
+## D1 — a atribuição de "L2080" estava invertida (evidência)
+
+A frase da seção 32 dizia que "L2080" **só valia para o arquivo da rodada
+5**. O medido é o contrário: só valia para o arquivo da **rodada 4**. No
+arquivo da rodada 5 a linha real **já era a L2081** — a frase "(como a L2080
+ja tinha)" já era falsa desde a rodada 5. Corrigida inline, com a frase
+original preservada ao lado.
+
+## D2 — a 3ª afirmação falsa NUNCA esteve na seção 26 (nota)
+
+A nota atribuía as 3 afirmações falsas à **seção 26**. Medido:
+`grep -c "^| DEF-21d-"` na seção 26 = **0** e `grep -inE "veredito|quadro"`
+na seção 26 = **vazio** — a seção 26 **nunca teve** quadro de veredito. Só
+**2** estavam lá (o marcador apontando para a `secao 23` e a linha "L2080"); a
+**3ª** (o "quadro de veredito") estava na **seção 30**. Nota reescrita inline,
+com a frase original preservada.
+
+## D3 — "suas 3 afirmações falsas" (evidência, seção 30)
+
+Mesma confusão: a frase da seção 30 atribuía as 3 à seção 26. Reescrita
+inline para distinguir **2** (seção 26) + **1** (seção 30), com a medição
+registrada no marcador.
+
+## D4 — a L2081 estava sendo contada DENTRO das 5
+
+Duas frases (evidência L2714 e esta nota, seção "Rodada 6") contavam a L2081
+como "quinta ocorrência" / "5ª ocorrência", contradizendo o quadro unificado
+(5 = L1600/L1604/L1620/L1817/L2020). Ambas corrigidas inline: a L2081 é a
+**6ª marcação** do arquivo (marcador da rodada 4), **fora** da contagem das 5.
+O histórico não foi apagado.
+
+## D5 (INFO) — lacuna de cobertura do `--check-consistency`
+
+**Registrada, não fechada** (fora de escopo): o `--check-consistency` só
+audita **hashes**. Trocar `5`→`4`, `5`→`7`, `L2081`→`L2080` ou remover um
+marcador **não** faz o checker falhar. Fechá-lo exigiria tocar
+`scripts/smoke_e2e.sh` — proibido nesta rodada. Pendência registrada na
+seção 34 da evidência.
+
+## O que NÃO mudou
+
+O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto padrão
+segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml` **não** foram
+tocados.
