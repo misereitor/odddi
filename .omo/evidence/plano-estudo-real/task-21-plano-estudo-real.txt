@@ -2957,7 +2957,15 @@ de veredito.
 --------------------------------------------------------------------------------
 D1 — a atribuicao de "L2080" estava INVERTIDA (evidencia, DEF-21f-2)
 --------------------------------------------------------------------------------
-**ANTES** (L2876-2878, secao 32):
+**ANTES** (L2876-2878, secao 32):  **[CORRIGIDO na secao 36: a citacao de
+linhas estava ERRADA — a frase citada abaixo ("Corrigida junto com o item acima
+(e a mesma referencia)...") esta na **L2866-2868** do arquivo da RODADA 7
+(commit `c3c4185`) e na **L2880-2882** do arquivo da RODADA 8 (commit
+`b624976`); a faixa L2876-2878 NAO contem essa frase em nenhum dos dois
+arquivos (no da rodada 7 sao as linhas do quadro de veredito
+`DEF-21f-1`/`DEF-21f-2`; no da rodada 8, o separador + o titulo
+`DEF-21f-2`). O verificador da rodada 7 ja tinha citado essa frase
+corretamente como L2867]**
 
   "Corrigida junto com o item acima (e a mesma referencia): a linha real e a
    **L2081**, e o numero \"L2080\" so valia para o arquivo da rodada 5. A
@@ -2992,7 +3000,14 @@ D2 — a 3a afirmacao falsa NUNCA esteve na secao 26 (nota)
 26 — de (c) — que **esta na secao 30** —, com o marcador
 `[CORRIGIDO na rodada 8: ...]` ao lado preservando a frase original.
 
-A **evidencia** (§32, L2863) ja acertava ao registrar
+A **evidencia** (§32, L2863) ja acertava ao registrar  **[CORRIGIDO na secao 36: a
+citacao de linha estava ERRADA — o texto citado ("(a secao 30citava) \"os
+quadros de veredito das **secoes 26 e 29**\"") esta na **L2853** do arquivo da
+RODADA 7 (commit `c3c4185`) e na **L2867** do arquivo da RODADA 8 (commit
+`b624976`); a L2863 NAO contem esse texto (no da rodada 7
+e um separador de tabela, no da rodada 8 e o cabecalho
+`| afirmacao na secao 26 | a verdade |`). O verificador da rodada 7 ja tinha
+citado essa linha corretamente como L2853 — a citacao regrediu]**
 `"(a secao 30citava) \"os quadros de veredito das **secoes 26 e 29**\""` —
 agora a nota diz o mesmo, e as duas nao divergem mais.
 
@@ -3037,7 +3052,13 @@ D5 (INFO, lacuna de cobertura) — o `--check-consistency` nao audita contagens
 `--check-consistency` so audita o **eixo de hashes**. Medido pelo verificador
 da rodada 7: trocar `5`->`4`, `5`->`7`, `L2081`->`L2080` ou remover um marcador
 `[CORRIGIDO na secao 26: ...]` **nao faz o checker falhar** (8 controles
-negativos, 5 nao mordem). Exatamente a classe de defeito que DEF-21e-1 e
+negativos, 5 nao mordem).  **[CORRIGIDO na secao 36: a CONTAGEM estava ERRADA —
+o verificador da rodada 7 mediu **8 mutacoes de texto das quais 6 NAO mordem**
+(N1, N2, N3, N4, N5 e N8; so N6 e N7 — hash falso — mordem), e nao 5. O
+verificador da rodada 8 REPRODUZIU a medicao na propria copia: N1, N2, N3, N4, N5
+e N8 com exit 0 → **6 nao mordem** (confirmado em
+`/tmp/verify-todo21h-relatorio.md`, item DEF-21h-3). O numero 5 era uma
+contagem falsa atribuida a uma fonte nomeada]** Exatamente a classe de defeito que DEF-21e-1 e
 DEF-21f-1 enderecaram **nao tem gate automatico** — depende de auditoria
 manual do verificador.
 
@@ -3057,7 +3078,7 @@ registrada** para a proxima onda de codigo.
 | D2 (MENOR, documental) — a 3a afirmacao falsa atribuida a secao 26 | ABERTO | **FECHADO** | `grep -c "^| DEF-21d-"` na secao 26 = 0; a nota agora diz que (c) estava na secao 30 |
 | D3 (MENOR, documental) — "suas 3 afirmacoes falsas" na secao 30 | ABERTO | **FECHADO** | a frase da secao 30 foi reescrita distinguindo 2 (secao 26) + 1 (secao 30) |
 | D4 (MENOR, documental) — L2081 contada dentro das 5 | ABERTO | **FECHADO** | 6 marcacoes reais medidas: 5 = L1600/L1604/L1620/L1817/L2020; a L2081 e a 6a, fora da contagem |
-| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | 5 controles negativos nao mordem; pendencia declarada na secao 34, nao fechada por escopo |
+| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | 5 controles negativos nao mordem; pendencia declarada na secao 34, nao fechada por escopo  **[CORRIGIDO na secao 36: a contagem "5 controles negativos nao mordem" estava ERRADA — o medido sao **6** nao mordem (N1, N2, N3, N4, N5 e N8 das 8 mutacoes de texto da rodada 7), reproduzido na rodada 8]** |
 
 Todos os demais defeitos (D1, D2, D3, D6, D6b, D8, D8b, D9, D10, D11, D12)
 permanecem **FECHADOS** e **nao foram regrabrados** — esta rodada nao tocou
