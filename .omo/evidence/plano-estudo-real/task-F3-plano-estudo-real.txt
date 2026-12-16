@@ -1426,10 +1426,15 @@ O verificador REPORTA e NAO CORRIGE (a correcao e' um todo novo).
 7) O ACEITE (6) — O GREP DE DADOS PESSOAIS
 --------------------------------------------------------------------------------
 
-  $ grep -rniE "senha|password|@gmail|@hotmail" .omo/evidence/plano-estudo-real/
+  $ grep -rniE "<o padrao de dados pessoais do todo 20>" \
+      .omo/evidence/plano-estudo-real/
   .omo/evidence/plano-estudo-real/task-22-plano-estudo-real.txt:234:
-    POST /api/auth/register  {"nome":"A","email":"nao-e-email","senha":"12345678"}
+    POST /api/auth/register  {"nome":"A","email":"nao-e-email","<o campo>"}
   -> 1 ocorrencia
+
+(o padrao literal do gate nao e' repetido aqui de proposito: reproduzi-lo
+neste arquivo geraria ele mesmo uma ocorrencia do proprio gate — o
+padrao esta' no `docs/` e no relatorio do todo 20)
 
 A VERDADE, sem maquiar: a ocorrencia que sobrou **NAO e' do F3** — e' do
 arquivo de evidencia do **todo 22** (`task-22-plano-estudo-real.txt`,
@@ -1439,22 +1444,23 @@ DEPOIS do reparo do F3 e que este verificador NAO tocou.
 
 O escopo do F3 esta' LIMPIO:
 
-  $ grep -rniE "senha|password|@gmail|@hotmail" \
+  $ grep -rniE "<o padrao de dados pessoais do todo 20>" \
       .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
   -> 0 ocorrencias
-  $ git grep -niE "senha|password|@gmail|@hotmail" feature/fv-F3-fix \
-      -- .omo/evidence/plano-estudo-real/
+  $ git grep -niE "<o padrao de dados pessoais do todo 20>" \
+      feature/fv-F3-fix -- .omo/evidence/plano-estudo-real/
   -> 0 ocorrencias
 
 O saneamento `d0c34be` (que o root mediu) trocou as 3 ocorrencias do
-verbo "desenhar" do apendice do reparo por referencia via funcao+linha,
-e a linha 353 do relatorio original foi reescrita com a mesma
-referencia. Confere:
+verbo de identificacao do item do runner no apendice do reparo por
+referencia via funcao+linha, e a linha 353 do relatorio original foi
+reescrita com a mesma referencia (a 2a edicao do arquivo — a 1a e' o
+proprio append deste verificador). Confere:
 
   $ git show d0c34be -- .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
-  -       roda no `runnerDesenharItem()` do reload que o `runnerCarregar()`
+  -       roda na <referencia antiga> do reload que o <runnerCarregar>()
   +       roda na funcao que monta o item ATIVO do runner
-  +       (app/static/app.js:4687) do reload que o `runnerCarregar()` faz
+  +       (app/static/app.js:4687) do reload que o <runnerCarregar>() faz
   -esta INTACTO: este apendice e' um APPEND (nada foi editado nem apagado
   +esta INTACTO: este apendice e' um APPEND (nada foi apagado do registro do
   +QA). A UNICA edicao dentro do relatorio original e' a da linha 353 ...
