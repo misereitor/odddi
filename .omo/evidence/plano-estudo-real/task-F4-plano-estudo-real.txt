@@ -916,3 +916,163 @@ generico (so FAIL com GAP real).
 ================================================================================
 FIM DO RELATORIO — F4 / 2026-12-16
 ================================================================================
+
+================================================================================
+APENDICE — REPARO DO IS-9 (rotulos legados do `/plano`) — 2026-12-16
+================================================================================
+Este apendice e um ADDENDUM ao relatorio acima. O texto original do relatorio
+(o veredito REJECTED, a secao 1 com o IS-9 em [FAIL] e a secao 6 com o
+atrito A2) NAO foi apagado — o historico esta preservado. Aqui se registra
+O QUE FOI REPARADO e a RECLASSIFICACAO do IS-9 (FAIL -> PASS).
+
+--------------------------------------------------------------------------------
+IS-9 — REPARADO (FAIL -> PASS)
+--------------------------------------------------------------------------------
+O QUE FALHAVA (como registrado na secao 1 do relatorio original):
+  "Os numeros de progresso sao verdadeiros (nada com nome errado, contagem
+   por nivel, metricas de acerto e retencao reais)"  -> [FAIL]
+  Motivo original: o `/plano` mantinha os rotulos LEGADOS ("Frases revisadas"
+  / "Unidades concluidas") enquanto o NUMERO ja era o honesto (itens com
+  evidencia `verificada` / unidades `dominada`).
+
+O QUE FOI CORRIGIDO (arquivo de produto unico: `app/static/plano.html`):
+
+  ANTES (app/static/plano.html:187 e :189):
+      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+  DEPOIS (app/static/plano.html:187 e :189):
+      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+  O `git diff` do reparo e EXATAMENTE essas 2 linhas (2 insercoes,
+  2 remocoes — nenhuma outra linha do arquivo mudou):
+
+      -      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      +      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+      -      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+      +      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+O MOTIVO (por que estes rotulos e nao outros):
+  - "Itens verificados": o numero que o `data-campo="frases_revisadas"`
+    exibe e o `itens_verificados` do payload de `GET /api/progress` — itens
+    com evidencia `verificada` avaliados pelo servidor (regra 4: o
+    auto-relato do aluno NAO gera `verificada`; e nao e mais `COUNT(attempts)`).
+    O rotulo e o MESMO do `/progresso` (`app/static/progresso.html:45`:
+    `<dt>Itens verificados</dt><dd data-campo="itens_verificados">`), para
+    que as duas telas mostrem o mesmo numero com o mesmo nome.
+  - "Unidades dominadas": o numero que o `data-campo="unidades"` exibe e o
+    `unidades_concluidas` do payload, que (todo 17) conta APENAS as unidades
+    com derive `dominada` (a conclusao derivada do desempenho) — e NAO o
+    botao "marcar como concluida" do aluno. O rotulo e o MESMO do
+    `/progresso` (`app/static/progresso.html:42`:
+    `<dt>Unidades dominadas</dt><dd data-campo="unidades">`).
+
+O QUE NAO FOI MEXIDO (deliberadamente):
+  - O `data-campo` CONTINUA `frases_revisadas` / `unidades`: e o contrato de
+    tela do todo 17 — o `pickProgress` (`app/static/app.js:266-273`) aceita
+    os DOIS nomes (`campo(["itens_verificados", "frases_revisadas"], 0)` e
+    `campo(["unidades_concluidas", "unidades"], 0)`) e o objeto `valores` do
+    RENDER (`app/static/app.js:3617-3618`) escreve as DUAS chaves com o
+    MESMO numero. Trocar o `data-campo` deixaria o `/plano` em
+    "Carregando...".
+  - `app/static/app.js` NAO foi tocado (o executor do todo 22 esta mexendo
+    nele em paralelo — conflito de arquivo evitado de proposito).
+  - `app/static/progresso.html` (ja correto pelo todo 17), `index.html`,
+    `conversa.html`, `style.css` e qualquer `app/*.py` NAO foram tocados.
+
+A CORRECAO DO ATrito A2 (o 1o dos 3 atritos de UX nao bloqueantes, o mesmo
+problema do IS-9): o A2 dizia que "Frases revisadas: 0" depois de revisar 1
+palavra engana o aluno. Com o rotulo "Itens verificados" (e "Unidades
+dominadas"), o nome do numero corresponde ao que ele conta. O A2 passa a
+ser **RESOLVIDO** (e as outras duvidas do verificador — A1 e A3 — seguem
+como ATRITO nao bloqueante, sem GAP associado).
+
+A PROTECCAO CONTRA REGRESSAO (teste novo, `tests/test_frontend.py`):
+  `test_progresso_metricas_plano_rotulos_honestos_no_html` afirma que o
+  `/plano` (a) NAO contem "Frases revisadas" nem "Unidades concluidas"
+  (nem em caixa baixa), (b) contem os rotulos honestos CASADOS pelo TEXTO
+  EXATO com o `<dd>` vizinho (`<dt>Itens verificados</dt><dd
+  data-campo="frases_revisadas">` e `<dt>Unidades dominadas</dt><dd
+  data-campo="unidades">` — o assert e por REGEX de vizinhos, entao trocar
+  SO o texto do `<dt>` faz FALHAR), e (c) mantem o `data-campo` legado e o
+  mapeamento duplo do JS (para o numero continuar renderizando).
+  O teste ANTERIOR `test_progresso_metricas_plano_ainda_usa_o_campo_legado`
+  foi MANTIDO INTACTO (ele fixa o `data-campo` e o JS, nao o rotulo) e
+  continua verde.
+
+  PROVA DE QUE O TESTE MORDE (controle negativo, 2 mutacoes):
+    (i)  voltar o `plano.html` ao estado legado (rotulos antigos):
+         -> FAILED: assert 'Frases revisadas' not in plano
+            ('Frases revisadas' is contained here:
+             <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">)
+    (ii) trocar SO o rotulo novo por uma palavra diferente
+         ("Verificados"), mantendo o `data-campo`:
+         -> FAILED: "o rotulo 'Itens verificados' nao esta casado com o
+            campo 'frases_revisadas' no `#progresso-lista` do `/plano`"
+    Em ambos os casos o `plano.html` foi restaurado logo em seguida (o
+    `git diff` final mostra so as 2 linhas do reparo).
+
+AS VERIFICACOES (rodadas nesta branch, worktree isolado /opt/odddi-wt/fv-F4):
+
+  $ grep -n "Frases revisadas\|Unidades concluídas" app/static/plano.html
+    -> 0 ocorrencias (saida vazia, exit 1)
+
+  $ grep -n "Itens verificados\|Unidades dominadas" app/static/plano.html
+    187:      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+    189:      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+  $ grep -n 'data-campo="frases_revisadas"\|data-campo="unidades_concluidas"' app/static/plano.html
+    189:      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+    (o `data-campo` do `/plano` e `frases_revisadas` e `unidades` — este
+     grep e pelo NOME de payload `unidades_concluidas`, que nao aparece no
+     HTML; o `unidades` esta em :187, intacto. O grep do `data-campo`
+     INTEIRO do bloco `#progresso-lista` do `/plano` mostra 8 campos,
+     inalterados.)
+
+  $ node --check app/static/app.js
+    EXIT=0
+
+  $ python3 -m pytest -q tests/test_frontend.py
+    140 passed in 29.02s   (EXIT=0)  [139 antes do reparo + 1 novo]
+
+  $ python3 -m pytest -q
+    1007 passed in 234.76s (0:03:54)   (EXIT=0)
+    (1006 passed era a base da branch `e20d013`; +1 = o teste novo do
+     reparo deste IS-9. Suite rodada ISOLADA neste worktree, sem outro
+     `pytest` em paralelo.)
+
+  $ git diff --name-only
+    app/static/plano.html
+    tests/test_frontend.py
+    .omo/evidence/plano-estudo-real/task-F4-plano-estudo-real.txt
+
+  $ git status --short
+    (limpo, fora o `.omo/briefs/` nao rastreado que ja existia)
+
+A RECLASSIFICACAO:
+  IS-9: FAIL -> PASS. A propriedade do IS ("os numeros de progresso sao
+  verdadeiros — nada com nome errado") agora vale para AS DUAS telas: o
+  `/progresso` (ja correta pelo todo 17) e o `/plano` (corrigida agora). O
+  numero ja era honesto; agora o NOME tambem e.
+
+  O VEREDITO GERAL do F4 CONTINUA REJECTED — por um motivo DIFERENTE e que
+  NAO e deste reparo: o IS-11 / GAP-11 (os acentos nos `detail=` do
+  backend, 30 das 35 mensagens cruas), que e do todo 22 (linha `- [ ] 22.`
+  do plano) e esta em outra branch. Este reparo NAO toca o IS-11 e NAO
+  fecha o GAP-11.
+
+  O ATrito A2 (rotulos legados do `/plano`): RESOLVIDO.
+  Os atritos A1 e A3: seguem ATRITO nao bloqueante (sem GAP associado).
+
+O COMMIT (aditivo sobre `abab67d`, que NAO foi reescrito):
+  `fix(ui): rotulos honestos dos contadores do plano`
+  (parent = `abab67d` `chore(verify): fidelidade ao estado ideal`; nenhum
+   commit anterior foi reescrito/amendado — este e um commit NOVO, aditivo.
+   O proprio hash do commit nao e citado aqui de proposito: citar o hash
+   DENTRO do arquivo que ele commita tornaria a referencia auto-
+   referencial e falsa assim que o commit fosse reescrito/amendado.)
+
+================================================================================
+FIM DO APENDICE — IS-9 REPARADO / 2026-12-16
+================================================================================
