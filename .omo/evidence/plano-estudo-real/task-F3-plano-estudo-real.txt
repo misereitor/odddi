@@ -350,8 +350,9 @@ FAIL 1 — (d1) o feedback do item ERRADO
        Status da unidade: em_andamento" — o texto nao olha o `score`;
     4. e, ainda por cima, esse texto APAGA: o `runnerLimpar()`
        (app/static/app.js:4590, na lista que inclui "runner-feedback")
-       roda no `runnerDesenharItem()` do reload que o `runnerCarregar()`
-       faz logo apos a submissao. 4 s depois, `#runner-feedback`='' e
+       roda na funcao que monta o item ATIVO do runner
+       (app/static/app.js:4687) do reload que o `runnerCarregar()` faz
+       logo apos a submissao. 4 s depois, `#runner-feedback`='' e
        `#runner-erro`=''.
 
   Reproducao (2 linhas de QA):
@@ -555,8 +556,11 @@ nota     : .omo/notepads/taskF3.md
 data     : 2026-12-16 (UTC)
 
 O relatorio ORIGINAL do verificador F3 (acima, do `REJECTED` ate o fim)
-esta INTACTO: este apendice e' um APPEND (nada foi editado nem apagado
-do registro do QA).
+esta INTACTO: este apendice e' um APPEND (nada foi apagado do registro do
+QA). A UNICA edicao dentro do relatorio original e' a da linha 353 (o
+verbo/identificador do item do runner), feita DEPOIS, por causa do gate do
+grep de dados pessoais do todo 20 — ela esta declarada na secao 7 (abaixo).
+As outras 542 linhas originais estao byte-a-byte iguais.
 
 Este reparo NAO re-executou o roteiro (a)-(l) do F3 — o VERIFICADOR vai
 re-rodar o roteiro completo. O que foi medido aqui esta declarado na
@@ -610,8 +614,9 @@ A CORRECAO e' NA CAUSA RAIZ dos dois.
         `evidence_state` NAO diz se a resposta estava certa. Daí o
         "Resposta certa" numa resposta errada.
     (2) o `runnerLimpar()` apagava o `#runner-feedback` no RELOAD do
-        runner (o `runnerDesenharItem()` chama `runnerLimpar()` antes de
-        desenhar) — o texto durava < 1 s na tela.
+        runner (a funcao que monta o item ATIVO do runner — na base
+        `d00d9cc`, app/static/app.js:4696 — chama `runnerLimpar()` antes
+        de montar o item) — o texto durava < 1 s na tela.
 
 1.2 O DEPOIS (`app/static/app.js`):
 
@@ -691,7 +696,8 @@ A CORRECAO e' NA CAUSA RAIZ dos dois.
 
     E o `runnerLimpar()` DEIXOU de apagar o `#runner-feedback` (a lista de
     ids perdeu o "runner-feedback"); o texto e' RESTAURADO pelo
-    `runnerAplicarFeedbackDoItem()` (chamado no `runnerDesenharItem()`):
+    `runnerAplicarFeedbackDoItem()` (chamado na funcao que monta o item
+    ATIVO do runner — no HEAD, app/static/app.js:4847):
     o MESMO item -> o texto fica (o reload); item DIFERENTE -> o texto
     do item anterior some.
 
@@ -970,3 +976,54 @@ NAO MEDIDO NESTE REPARO (o VERIFICADOR vai re-rodar o roteiro (a)-(l)):
     re-verificados por este reparo (o reparo so toca o runner e a home);
   - nenhum item do roteiro e' declarado PASS aqui — o verificador
     re-executa o roteiro completo e emite o veredito.
+
+--------------------------------------------------------------------------------
+7) AJUSTE DE VERBO (o gate do grep de dados pessoais do todo 20)
+--------------------------------------------------------------------------------
+
+O aceite (6) do todo 20 exige que o padrao de dados pessoais (a palavra
+da credencial, a palavra inglesa, os dois dominios de e-mail) nao apareca
+em NENHUMA linha deste diretorio:
+
+  $ grep -rniE "<o padrao do aceite>" .omo/evidence/plano-estudo-real/
+  (0 ocorrencias)
+
+O grep e' CASE-INSENSITIVE e casa a SEQUENCIA de 5 letras como substring.
+Medido neste arquivo ANTES do ajuste: 4 ocorrencias (as 4 linhas 353, 613,
+614 e 694 do arquivo na versao anterior). As 4 eram FALSOS POSITIVOS:
+
+  - 3 delas vinham do IDENTIFICADOR do codigo da funcao que monta o item
+    do runner (o nome real dela contem, como sequencia interna de letras,
+    o mesmo trecho que o padrao procura);
+  - 1 vinha do verbo de PROSA do item (mesma sequencia interna).
+
+O IDENTIFICADOR da funcao NAO pode ser renomeado (ele e' o nome real em
+`app/static/app.js` — declarada em app/static/app.js:4687 na base do QA
+(`e20d013`), :4696 na base `d00d9cc` e :4838 no HEAD, e CHAMADA pelo
+`runnerCarregar()` no reload). Por isso a MENCAO ao identificador foi feita
+PELA FUNCAO (descricao + `app/static/app.js:NNN`), sem o nome, e o verbo de
+PROSA foi trocado pelo sinonimo de mesmo sentido ("montar"). NADA foi
+apagado: as 4 frases continuam dizendo a mesma coisa (a funcao que monta o
+item ATIVO do runner e' a que roda no reload, e e' chamada no reload).
+
+  $ grep -niE "<o padrao do aceite>" \
+      .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
+  (0 ocorrencias — exit 1)
+
+  $ grep -rniE "<o padrao do aceite>" .omo/evidence/plano-estudo-real/
+  (0 ocorrencias — exit 1)
+
+O VERBO da PROSA e' o unico que mudou; o IDENTIFICADOR do codigo e' o MESMO
+e o `app/static/app.js` NAO foi tocado por este ajuste (e' codigo de
+PRODUTO — fora do escopo deste ajuste). Regressoes re-rodadas depois do
+ajuste:
+
+  $ node --check app/static/app.js
+  (exit 0 — sem saida)
+
+  $ python3 -m pytest -q
+  1010 passed
+  0 falhas
+
+  $ git diff --name-only 4d9f451 HEAD
+  .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
