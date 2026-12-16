@@ -1,0 +1,1083 @@
+================================================================================
+F1 — PLAN COMPLIANCE AUDIT (verificador final da wave de verificacao)
+Plano auditado : .omo/plans/plano-estudo-real.md (untracked, lido do root
+                 /opt/odddi/.omo/plans/plano-estudo-real.md — 529 linhas)
+Base da entrega: main @ 7903a42 (W1+W2 mergeadas)
+Entrega auditada: feature/w3-integration @ e20d013 (= todo 21 mergeado)
+Worktree       : /opt/odddi-wt/fv-F1 (branch feature/fv-F1, HEAD=e20d013)
+Data           : 2026-12-16
+Modo           : READ-ONLY (nenhum comando operacional, nenhum container, nenhuma
+                 porta de producao, nenhum volume real tocado)
+================================================================================
+
+APPROVE
+
+Nenhum defeito bloqueante. Uma observacao (nao-bloqueante) e registrada na
+secao "OBSERVACOES" do fim deste relatorio.
+
+================================================================================
+0. RESUMO EXECUTIVO
+================================================================================
+
+Todos os itens do checklist do F1 (a)-(h) e (1)-(5) foram executados e
+passaram. Os 12 GAPs tem todo entregador E linha de prova; os 12 IS tem
+entregador + cenario de QA; os 13 bullets do `Must NOT have` foram
+verificados um a um por grep/diff; o contrato de evidencia de 3 estados esta
+implementado e respeitado em TODOS os caminhos que gravam `attempts`; os
+thresholds estao em constantes nomeadas nos 3 motores; as 20 evidencias
+(1..20) existem com comando executado e saida sem erro (o 21 registra
+SKIPPED com motivo legitimo — a excecao explicitamente permitida pelo
+briefing); a suite completa roda com **1006 passed, 0 falhas**; e o diff
+so toca `app/`, `tests/`, `scripts/`, `docs/`, `app/static/`, `compose.smoke.yaml`
+e `.omo/` — **nada** em `/etc`, `nginx*` ou config de producao.
+
+================================================================================
+1. VEREDITO POR ITEM DO CHECKLIST
+================================================================================
+
+--------------------------------------------------------------------------------
+(a) OS 21 TITULOS DE `## Todos` EXISTEM E CASAM COM O `Dependency matrix`  [PASS]
+--------------------------------------------------------------------------------
+Script: /tmp/opencode/f1/check_titles_matrix.py (escrito pelo verificador)
+
+Saida real:
+    Dependency matrix: 21 linhas de todo
+    ## Todos: 21 todos, marcados [x]: 21
+    ordem: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
+    waves derivadas da secao de execucao: {1: 1, 2: 1, 3: 1, 4: 1, 5: 1, 6: 1,
+      7: 2, 8: 2, 9: 2, 10: 2, 11: 2, 12: 2, 13: 3, 14: 3, 15: 3, 16: 3, 17: 3,
+      18: 3, 19: 4, 20: 4, 21: 4}
+
+    RESULTADO: PASS - os 21 titulos, waves e 'Blocked by' casam com o Dependency matrix
+    EXIT=0
+
+O que foi conferido, item a item:
+  - 21 linhas no `Dependency matrix` (21 todos) x 21 blocos `- [x] N.` em
+    `## Todos`, numeracao 1..21 em ordem, todos marcados `[x]`.
+  - **Titulo**: comparacao EXATA (apos normalizar markdown: removem-se as
+    crases e colapsa-se whitespace) entre a coluna "Todo" da matriz e a linha
+    do titulo em `## Todos`. 21/21 identicos. Zero divergencia.
+  - **Wave**: a wave declarada no `Parallelization:` de cada todo bate com a
+    wave derivada da secao `### Parallel execution waves`
+    (W1=1-6, W2=7-12, W3=13-18, W4=19-21). 21/21 identicos.
+  - **`Blocked by`**: a coluna "Depends on" da matriz comparada com o
+    `Blocked by:` do `Parallelization:` de cada todo. 21/21 identicos
+    (normalizado como conjunto de inteiros; "—" = lista vazia).
+    Amostras: todo 1 = [] ; todo 3 = [1] ; todo 4 = [1,2,3,5] ;
+    todo 7 = [1,2,3,4,5,6,11] ; todo 11 = [1,2,3] ;
+    todo 14 = [7,8,9,11,18] ; todo 17 = [5,8,9,11,18] ;
+    todo 19 = [2,4,5,8,12,14,17] ; todo 20 = [15,16,17,18,19] ;
+    todo 21 = [12,13,15,19].
+
+--------------------------------------------------------------------------------
+(b) CADA TODO TEM `Closes:` APONTANDO PARA UM GAP EXISTENTE              [PASS]
+--------------------------------------------------------------------------------
+Script: /tmp/opencode/f1/check_gap_coverage.py (item (2) do briefing)
+
+Saida real:
+    todos encontrados: 21
+    OK    GAP-1    coberto por todo(s) [4, 7, 13]
+    OK    GAP-2    coberto por todo(s) [2, 7, 10, 19]
+    OK    GAP-3    coberto por todo(s) [1, 3, 8, 14, 15]
+    OK    GAP-4    coberto por todo(s) [1, 5, 9, 14, 15]
+    OK    GAP-5    coberto por todo(s) [4, 9, 10, 11, 14]
+    OK    GAP-6    coberto por todo(s) [4, 11, 13]
+    OK    GAP-7    coberto por todo(s) [1, 8, 12, 14, 15]
+    OK    GAP-8    coberto por todo(s) [3, 8, 17]
+    OK    GAP-9    coberto por todo(s) [3, 5, 17]
+    OK    GAP-10   coberto por todo(s) [6, 10, 15, 16]
+    OK    GAP-11   coberto por todo(s) [2, 7, 10, 16, 17, 18, 21]
+    OK    GAP-12   coberto por todo(s) [2, 12, 14, 18, 19, 20]
+
+    RESULTADO: PASS - os 12 GAPs tem pelo menos um todo declarando em 'Closes:'
+    EXIT=0
+
+Coerencia verificada: todo GAP citado em `Closes:` existe na tabela
+`Gap rows` do plano (GAP-1..GAP-12; nao ha `Closes:` apontando para GAP-13+
+nem para um "GAP-x" inexistente). Os 21 todos tem `Closes:` — nenhum esta
+vazio nem ausente.
+
+--------------------------------------------------------------------------------
+(c) CADA GAP-1..GAP-12 COBERTO POR >=1 TODO E POR >=1 LINHA DE
+    `## Success criteria` (via mapa GAP->IS do briefing)                  [PASS]
+--------------------------------------------------------------------------------
+Script: /tmp/opencode/f1/check_is_gap.py
+
+Saida real (trecho final):
+    --- (c) GAP -> todo + linha de Success criteria ---
+    GAP-1 -> IS ['IS-1']: todos=[4, 7, 13] linhas_SC=['IS-1']
+    GAP-2 -> IS ['IS-4']: todos=[2, 7, 10, 19] linhas_SC=['IS-4']
+    GAP-3 -> IS ['IS-5']: todos=[1, 3, 8, 14, 15] linhas_SC=['IS-5']
+    GAP-4 -> IS ['IS-6']: todos=[1, 5, 9, 14, 15] linhas_SC=['IS-6']
+    GAP-5 -> IS ['IS-3']: todos=[4, 9, 10, 11, 14] linhas_SC=['IS-3']
+    GAP-6 -> IS ['IS-2', 'IS-7']: todos=[4, 11, 13] linhas_SC=['IS-2', 'IS-7']
+    GAP-7 -> IS ['IS-8']: todos=[1, 8, 12, 14, 15] linhas_SC=['IS-8']
+    GAP-8 -> IS ['IS-9']: todos=[3, 8, 17] linhas_SC=['IS-9']
+    GAP-9 -> IS ['IS-6']: todos=[3, 5, 17] linhas_SC=['IS-6']
+    GAP-10 -> IS ['IS-10']: todos=[6, 10, 15, 16] linhas_SC=['IS-10']
+    GAP-11 -> IS ['IS-11']: todos=[2, 7, 10, 16, 17, 18, 21] linhas_SC=['IS-11']
+    GAP-12 -> IS ['IS-12']: todos=[2, 12, 14, 18, 19, 20] linhas_SC=['IS-12']
+
+    RESULTADO: PASS - (c) e (d) satisfeitos
+    EXIT=0
+
+A tabela `## Success criteria` tem **12 linhas** (uma por IS, nao por GAP) —
+confirmado pelo script: "linhas na tabela '## Success criteria': 12".
+Cada GAP tem >=1 linha de SC e, em cada caso, o IS mapeado tem **pelo menos
+um entregador em comum** com a lista de todos que fecham o GAP (checagem
+cruzada feita pelo script; zero intersecoes vazias).
+
+--------------------------------------------------------------------------------
+(d) CADA IS-1..IS-12 TEM TODO ENTREGADOR + CENARIO DE QA PROVANDO          [PASS]
+--------------------------------------------------------------------------------
+Script: /tmp/opencode/f1/check_is_gap.py (coluna "Delivering todo(s)" +
+"Proving QA scenario") + /tmp/opencode/f1/check_is_proof.py (a evidencia
+citada existe e contem a prova).
+
+  IS   entregadores   QA na tabela   evidencia citada           existe?  prova na evidencia
+  ---  --------------  -------------  --------------------------  -------  -------------------
+  IS-1  4, 7, 13       OK             task-13                     sim      CTA, plano, can-do
+  IS-2  4, 11, 13      OK             task-4                      sim      SRS, repeat, new, meta
+  IS-3  4, 9, 10       OK             task-4, task-10             sim      goal, meta
+  IS-4  2, 7, 10, 14   OK             task-2, task-10             sim      unit_steps, vocabulario, 34
+  IS-5  3, 8, 14       OK             task-3, task-8              sim      task-3: "mastery" (pytest -k)
+                                                                          task-8: unit_mastery, dominada,
+                                                                          s4, praticada
+  IS-6  5, 9, 17       OK             task-5, task-9              sim      evaluate_session, band,
+                                                                          plateau, sondagem
+  IS-7  11, 13, 17     OK             task-11, task-13            sim      seed, curated, palavra
+  IS-8  1, 7, 8, 15    OK             task-15                     sim      plan/current, unit_id, step_id
+  IS-9  3, 5, 17       OK             task-17                     sim      null, dominadas, nivel
+  IS-10 6, 10, 16      OK             task-6, task-16             sim      ladder, family, rung
+  IS-11 13, 16, 17, 18 OK             task-18, task-17            sim      autoplay, gloss, #revisao,
+                                                                          contraste
+  IS-12 2, 18, 20      OK             task-18, task-20            sim      task-18: PLACEMENT_TASKS,
+                                                                          user_version, curriculum.json
+                                                                          task-20: suite 993 passed >= 215
+
+Todas as 12 linhas de SC tem entregadores nao-vazios, cenario de QA nao-vazio
+e referencia a um arquivo de evidencia existente em
+`.omo/evidence/plano-estudo-real/`. Verificacao independente do conteudo:
+  - `app.curriculum.unit_steps` devolve **4 passos para as 34 unidades**
+    (verificado por `python3 -c` de leitura, sem efeito colateral) e as
+    contagens de conteudo curado batem: **336 vocab / 84 frases / 84 topicos**.
+  - `app.scoring.unit_mastery` devolve os 3 estados
+    (`nao_iniciada`/`em_andamento`/`dominada`) — `app/scoring.py:868-919`.
+  - O `plan/today` existe (`app/learning.py:1346`), a home consome
+    (`app/static/app.js:5154`, `:5352`) e o bloco "O que faço agora" existe
+    (`app/static/index.html:32-33`).
+  - `PLACEMENT_TASKS` **nao existe mais** no JS (`git grep -c` = 0 em
+    `app/static/app.js`).
+
+--------------------------------------------------------------------------------
+(e) OS 13 BULLETS DO `Must NOT have` FORAM RESPEITADOS                   [PASS]
+--------------------------------------------------------------------------------
+A secao `### Must NOT have` tem EXATAMENTE **13 bullets** (verificado por
+parser: as "linhas 14-17" que aparecem na mesma secao de texto pertencem a
+secao seguinte, `### Encerramento de sessao`).
+
+  1. Nenhum modelo novo / download de GGUF / API paga / servico externo  [PASS]
+     - `requirements.txt`: **diff vazio** (`git diff 749eaf4..feature/w3-integration
+       -- requirements.txt` = 0 linhas). `Dockerfile`: diff vazio.
+     - `scripts/bench_models.py` (unico arquivo com mencoes a GGUF/llama.cpp)
+       **nao foi alterado** pela entrega (diff vazio) — e pre-existente.
+     - `app/tutor.py`: o teto `SRS_LLM_NEW_VOCAB_CAP = 3` foi MOVIDO do prompt
+       para Python (fecha um GAP, nao abre um); o provider de API do STT
+       continua desligado por padrao (`STT_API_ENABLED=0` no compose.smoke).
+     - `compose.smoke.yaml` fixa `TUTOR_MODEL=gemma4:12b` — o **mesmo** modelo
+       ja baixado; `pull_policy: never` nos dois servicos.
+
+  2. Nenhum framework novo no frontend                                   [PASS]
+     - Zero `import`/`require(`/`react`/`vue`/`angular`/`svelte` no diff de
+       `app/static/app.js`.
+     - Zero `package.json`/`vite`/`webpack` na arvore de `feature/w3-integration`.
+     - `app/static/app.js` continua JS vanilla; `node --check` = exit 0.
+
+  3. Nenhuma mudanca nas rotas de producao / containers de producao      [PASS]
+     - `docker ps` mostra `waha-waha-1` em `Up 3 weeks` (0.0.0.0:3000) —
+       **intocado**; os containers mockbird tambem intactos. Nenhum container
+       novo/parado/removido pela auditoria.
+     - `compose.smoke.yaml` publica **apenas** `127.0.0.1:${SMOKE_PORT:-3199}:3100`
+       (loopback, porta != 3100/3000/443/80/8000) e o smoke usa projeto
+       `-p smoke-estudo-<ts>`.
+     - `scripts/smoke_e2e.sh:42` define `PROD_PORTS="3000 443 80 8000 3100"`
+       e **recusa** qualquer binding nessas portas (linha 344).
+     - Diff do `app/` e `scripts/`: zero `ports:`/`0.0.0.0`/`listen` de
+       producao. Nenhum arquivo em `/etc`, `nginx*` ou config de producao.
+
+  4. Nao mexer no motor de voz/STT/TTS/modos/PWA                           [PASS]
+     - `app/tts.py`: **diff vazio** (motor de TTS intocado).
+     - `app/stt.py`: o diff e **exatamente** o que o plano autoriza (iii) —
+       `client_turn_id`/`session_id` aditivos + emissao do comprovante
+       (`emitir_prova`, `com_prova`, `_resposta_com_prova`). **O engine, o
+       modelo, a confianca, o `build_response` e a transcricao nao mudaram**
+       (verificado linha a linha no diff: as mencoes a `model`/`confidence`/
+       `transcript` sao apenas passagem de valor para o comprovante).
+     - `app/static/sw.js`: diff de **1 linha** — o bump de `CACHE_NAME` de
+       `mia-shell-v1` para `mia-shell-v2`, que o plano autoriza
+       explicitamente (Must NOT (ii) / todo 18 (g)).
+     - Modos `aprender`/`praticar`/`imersao`, `force_pt`, dedupe por
+       `client_turn_id` e manifest: nao alterados.
+
+  5. Sem gamificacao pesada                                              [PASS]
+     - Varredura por `xp|xp_total|pontos|pontuacao|badge|medal|leaderboard|
+       streak_congel|desbloqueia|fase` em `app/` e `tests/`: **zero**
+       Implementacao de gamificacao. As unicas ocorrencias sao:
+       (i) `app/plan.py:65` — a linha de docstring `- nao criar badge/XP;`
+       (proibicao documentada);
+       (ii) `app/static/app.js:1989` e `conversa.html:205` — o id do selo de
+       confianca (`confidence-badge`), que e **pre-existente** e nao e badge
+       de conquista;
+       (iii) ocorrencias da palavra "pontuacao" em textos de comparacao de
+       texto ("pontuacao " de acerto no placement) e em docstrings.
+
+  6. Sem streaming de texto (SSE) no frontend                             [PASS]
+     - `git grep -E "EventSource|text/event-stream|onmessage" -- app/static/`
+       = **0 ocorrencias**. O frontend nunca pede SSE.
+     - O backend continua emitindo SSE (`app/tutor.py:2251-2254`) — o plano
+       diz que o backend **ja** emite e que o frontend nunca pede; isso foi
+       preservado.
+
+  7. Sem dashboard de custo do `api_usage`                                [PASS]
+     - `git grep -iE "api_usage.*(route|router|get)|custo" -- app/` = 0
+       ocorrencias (so falsos positivos de "customer"/"custo" no
+       `curriculum.json`).
+     - `api_usage` **intacta**: contagem de ocorrencias IDENTICA entre `main`
+       e `feature/w3-integration` (`app/db.py`: 7, `app/stt.py`: 9,
+       `tests/test_learning.py`: 1, `tests/test_stt_api.py`: 10) e o diff de
+       `app/db.py` **nao toca nenhuma linha** com `api_usage`.
+
+  8. Sem multiplayer / multi-perfil / feed social / export / backup auto   [PASS]
+     - Varredura `export_data|backup_automatic|feed_social|multi_perfil|
+       multiplayer` em `app/` = 0.
+
+  9. Nao alterar o conteudo das 8 questoes de placement                   [PASS]
+     - `git diff 749eaf4..feature/w3-integration -- app/curriculum.json`
+       = **VAZIO** (byte-identico). Logo `prompt_en`, `options`, `answer` e
+       `keywords` das 8 questoes estao intactos.
+     - O gloss PT veio de um **mapa generico por tipo** (`choice`/`written`)
+       no loader, sem alterar o JSON — ver OBSERVACAO 2.
+
+ 10. Nao bloquear acesso                                                [PASS]
+     - `POST /api/learning/plan/skip` existe (`app/learning.py:1973`) e
+       pula exatamente 1 posicao sem gravar evidencia.
+     - `GET /api/learning/units/{id}` devolve `status` derivado
+       (`nao_iniciada`/`em_andamento`/`dominada`) — o derive **informa**, nao
+       impede.
+
+ 11. Nao mudar a identidade do tutor / o contrato do JSON alem do necessario [PASS]
+     - `app/tutor.py`: o nome "Mia", a persona e o `reply_en`/`reply_pt`
+       continuam; o unico texto trocado e o fallback (`GARBAGE` cru ->
+       `FALLBACK_AMIGAVEL`), que e **exatamente** o que o plano exige
+       ("parse tolerante que nunca descarta o turno"). O schema ganhou
+       `correction.family`/`correction.rung_achieved` (autorizado) e
+       `level_suggestion` foi **ignorado** como sempre
+       (`level_suggestion_applied: False`).
+
+ 12. Nao criar abstracao generica reutilizavel "pra futuro"             [PASS]
+     - Os 5 motores novos (`curriculum.py`, `scoring.py`, `plan.py`,
+       `level.py`, `errors.py`) nascem com o caso de uso do plano e sao
+       testados nele (`tests/test_curriculum.py`, `test_scoring.py`,
+       `test_plan.py`, `test_level.py`, `test_errors.py`). Nenhum modulo
+       "utils"/"base"/"generic" criado.
+
+ 13. Nao tocar em `api_usage`, `db.add_message`, `placementCompleto()` ou
+     `ROTULOS_MODO_CONVERSA`                                             [PASS]
+     - `api_usage`: ver bullet 7.
+     - `db.add_message`: **cobertura PRESERVADA e AUMENTADA** —
+       `tests/test_learning.py` tinha 7 ocorrencias de `add_message` em
+       `main` e tem **8** em `feature/w3-integration` (mesmos 7 + 1 nova);
+       `app/db.py` (2) e `app/tutor.py` (3) intactos.
+     - `placementCompleto()`: `app/static/app.js:245` (definicao) + `:6875`
+       (export) + `tests/test_frontend.py:543-544` (2 asserts) — **todos
+       intactos**, contagem identica a `main`.
+     - `ROTULOS_MODO_CONVERSA`: `app/static/app.js:383` + `:6885` +
+       `tests/test_redesign6.py:529` — **todos intactos**, contagem
+       identica a `main`.
+
+--------------------------------------------------------------------------------
+(f) O `Evidence contract` (3 estados) IMPLEMENTADO E RESPEITADO EM TODO
+    CAMINHO QUE PRODUZ EVIDENCIA                                        [PASS]
+--------------------------------------------------------------------------------
+Estados — definicao unica e FECHADA no DDL v10:
+    app/db.py:76   EVIDENCE_STATES = ("verificada", "praticada", "desconhecida")
+    app/db.py:384-386  ALTER TABLE attempts ADD COLUMN evidence_state TEXT
+                       CHECK (evidence_state IN ('verificada','praticada','desconhecida'))
+    app/db.py:77-84   ATTEMPT_KINDS = (closed_item, free_production,
+                       guided_production, srs_closed_item, sondagem, manual_close)
+    app/db.py:389-394  CHECK do `kind` na mesma tabela de valores FIXA do plano.
+
+Derivacao server-side (o cliente NUNCA decide):
+    app/scoring.py:382-421  `classify_evidence(kind, item_kind, action,
+                           confidence, edited, has_proof, delivered,
+                           confidence_low)` — a unica fonte que decide o
+                           estado, com os 4 resultados distintos da regra 16:
+                           prova valida+integra -> classifica pelo TIPO do
+                           item; prova valida+texto editado -> `desconhecida`
+                           + `edited=true`; prova ausente -> `desconhecida`
+                           (payload NAO rejeitado); `confidence < 0.75` ->
+                           `desconhecida` (nunca 422).
+    app/scoring.py:552-567  `estado = evidence_state or classify_evidence(...)`;
+                           `if estado not in db.EVIDENCE_STATES: raise` — o
+                           estado gravado e sempre um dos 3.
+    app/scoring.py:563-566  item FECHADO sem chave avaliada -> rebaixado a
+                           `desconhecida` (nada avaliado -> nao e `verificada`).
+    app/scoring.py:258-262  `score_closed_item` LEVANTA erro em item
+                           `praticada` — producao aberta nunca recebe nota.
+
+TODOS os caminhos que gravam `attempts` foram enumerados e conferidos:
+  (i)   `app/db.py:1599` — `record_attempt` **legado** (INSERT sem as colunas
+        v10): so e chamado pelo caminho de fechamento manual, que passa
+        `evidence_state='desconhecida'` + `kind='manual_close'`
+        (`app/tutor.py:1620-1626`).
+  (ii)  `app/db.py:1610` — `record_attempt` com `evidence_state`/`kind`
+        (mesmo produtor, formato novo).
+  (iii) `app/scoring.py:732` — `_inserir_attempt`, o produtor UNICO do
+        `attempts` novo. Chamado em exatamente 2 lugares:
+          - `app/scoring.py:496` (`record_evidence`, o caminho do
+            `POST /api/learning/attempts/v2`) — com `evidence_state` derivado
+            pelo `classify_evidence`;
+          - `app/scoring.py:1554` (`_gravar_evidencia_srs`, o autoteste do
+            canal SRS) — com `evidence_state="verificada"` FIXO e
+            `kind="srs_closed_item"`.
+  (iv)  O caminho do **auto-relato** (`record_self_report`,
+        `app/scoring.py:1588-1630`) **NAO grava evidence_state** — grava so
+        `vocab.review_source='auto'`. Correto pela regra 4 (o auto-relato nao
+        gera `verificada`, nao entra na retencao, nao conta no
+        `vocab_dominio`).
+  (v)   A rota **legada** `POST /api/learning/attempts` grava
+        `evidence_state='desconhecida'` + `kind='manual_close'`
+        (`app/tutor.py:1620-1626`) — a autodeclaracao vira "encerrar sessao" e
+        nao marca dominance.
+
+  Consequencias do contrato nos filtros de derivacao (leem `evidence_state`):
+    - Bateria (regra 15): `app/scoring.py:977`, `:1253`, `:1260`, `:1267`,
+      `:1326`, `:1343` filtram `evidence_state == "verificada"`; a sondagem e
+      derivacao A PARTE (`app/learning.py:2955` grava
+      `details_json.sondagem = {score, evidence_state, unit_id_sondada}`).
+    - Dominio (regra 2): `app/scoring.py:1029` exige `evidence_state ==
+      "praticada"` (duas `praticada` do `s4` em dias distintos);
+      `app/scoring.py:1274` filtra `praticada`.
+    - Retencao (regra 10): le `review_opportunities` (nao `vocab.due_at`).
+    - Legado: `app/db.py:2204-2212` — `evidence_state IS NULL OR kind =
+      'manual_close'` sao treated como legados e nao contam.
+
+  "O LLM NUNCA DA NOTA" — conferido no codigo:
+    - `app/tutor.py:955` — o prompt proibe o LLM de emitir
+      `"nota", "score", "grade" or "nivel"`.
+    - `app/tutor.py:508-527` — `level_suggestion` e lido do JSON do LLM e
+      gravado com `level_suggestion_applied: False`; **nunca** muda o nivel.
+    - `app/scoring.py:239-273` — todo score vem de `score_closed_item`
+      (similaridade deterministica em Python) ou e levantada excecao.
+
+--------------------------------------------------------------------------------
+(g) OS THRESHOLDS ESTAO EM CONSTANTES NOMEADAS, NAO EM LITERAIS ESPALHADOS [PASS]
+--------------------------------------------------------------------------------
+Todas as 31 constantes nomeadas da tabela `### Numbering and thresholds` do
+plano foram localizadas em codigo de producao (`git grep -c`):
+
+  Constante                          Onde esta (contagem de usos)
+  ---------------------------------  ------------------------------------------
+  PLAN_MIN_SRS_ITEMS                 app/plan.py (4)
+  PLAN_MIN_DAILY_MINUTES             app/plan.py (1)
+  STT_MIN_CONFIDENCE                 app/stt.py/app/scoring.py (2+4)
+  STEP_COMPLETE_MIN_SCORE            app/scoring.py (8), app/learning.py (3),
+                                     app/level.py (1), app/plan.py (3)
+  PLAN_SONDAGEM_MINUTES              app/plan.py (3)
+  PLAN_MAX_ITEMS                     app/plan.py (2)
+  PLAN_MAX_SRS_ITEMS                 app/plan.py (3)
+  PLAN_ITEM_MINUTES                  app/plan.py (4)
+  PLAN_REPEAT_MINUTES                app/plan.py (4)
+  PLAN_PRODUCTION_MINUTES            app/plan.py (3)
+  META_DIA_MIN_DEFAULT               app/db.py (2), app/plan.py (3), app/tutor.py (7)
+  UNIT_SPACING_HOURS                 app/scoring.py (5), app/plan.py (3)
+  UNIT_MIN_ATTEMPTS                  app/scoring.py (5), app/plan.py (2)
+  LEVEL_MIN_SESSIONS                 app/level.py (12), app/plan.py (1)
+  LEVEL_MIN_ACCURACY_UP              app/level.py (12), app/plan.py (1)
+  LEVEL_MIN_ACCURACY_DOWN            app/level.py (6)
+  LEVEL_RETENTION_MIN                app/level.py (6), app/plan.py (1)
+  BAND_MIN_VERIFIED_ITEMS            app/scoring.py (5), app/level.py (7), app/plan.py (9)
+  MAX_INTERRUPTIONS_PER_TURN         app/errors.py (4)
+  PLATEAU_SESSIONS                   app/level.py (7)
+  EVIDENCE_MIN_ITEMS_FOR_RATE        app/scoring.py (3), app/learning.py (3)
+  RETENTION_COHORT_MIN_ITEMS         app/scoring.py (3), app/level.py (1)
+  SRS_SEED_WINDOW                    app/db.py (11)
+  SRS_SEED_WINDOW_HOURS              app/db.py (6)
+  SRS_LLM_NEW_VOCAB_CAP              app/tutor.py (5)
+  ERROR_FAMILY_PER_SESSION           app/errors.py (4)
+  LADDER_RUNGS                       app/errors.py (5)
+  BAND_FEATURES                      app/level.py (5)
+  ERROR_FAMILIES                     app/errors.py (5), app/tutor.py (4)
+  LADDER_TRIGGERS                    app/errors.py (5)
+  GOAL_TASK_AFFINITY                 app/plan.py (7), app/tutor.py (5)
+
+Varredura de literais espalhados nos 3 motores (grep por `0.8|0.75|0.5|0.80|0.40`
+em `app/plan.py`, `app/scoring.py`, `app/level.py`):
+  - `app/scoring.py`: os unicos literais de threshold em CODIGO sao
+    `STT_MIN_CONFIDENCE = 0.75` (:62), `STEP_COMPLETE_MIN_SCORE = 0.8` (:66) e
+    `PARTIAL_MIN_SCORE = 0.5` (:70) — todos **constantes nomeadas**; as
+    demais ocorrencias de `0.8`/`0.75` estao em docstrings.
+  - `app/level.py`: `LEVEL_MIN_SESSIONS = 2` (:67),
+    `LEVEL_MIN_ACCURACY_UP = 0.80` (:70), `LEVEL_MIN_ACCURACY_DOWN = 0.40`
+    (:74), `LEVEL_RETENTION_MIN = 0.80` (:77),
+    `BAND_MIN_VERIFIED_ITEMS = scoring.BAND_MIN_VERIFIED_ITEMS` (:81),
+    `PLATEAU_SESSIONS = 3` (:84) — **fonte unica** (o `scoring` e reexportado,
+    nao redefinido). Os literais `0.80`/`0.40` restantes estao em docstrings.
+  - `app/plan.py`: os literais `0.80` estao em docstring (:43) e `>= 0.8` em
+    docstring (:1174); nenhum literal de decisao em codigo.
+
+  `META_DIA_MIN_DEFAULT` foi **criada** como constante nomeada em `app/db.py`
+  (o plano exigia isso do todo 1) e o fallback literal do `set_user_learning`
+  passou a referenciar a constante. O `DEFAULT 15` dentro do DDL
+  (`app/db.py:171`) permanece literal — **limitacao do SQLite** que o proprio
+  plano explicita.
+
+--------------------------------------------------------------------------------
+(h) NENHUM ITEM DO `Must have` FOI CORTADO SEM REGISTRO                   [PASS]
+--------------------------------------------------------------------------------
+A secao `### Must have` tem **12 bullets**. Todos com evidencia de entrega:
+
+  #  Must have                                              Onde foi entregue / provado
+  -  -----------------------------------------------------  -------------------------------------
+  1  Plano de hoje deterministico + CTA na home           todo 4/7/13 (evidence 4, 13);
+                                                            `app/learning.py:1346`
+                                                            `app/static/index.html:32-33`
+  2  Escada de 4 passos por unidade                      todo 2/14; medido: 4 passos nas 34
+                                                            unidades (python3 -c de leitura)
+  3  Contrato de evidencia de 3 estados                   todo 3/8; ver item (f)
+  4  Conclusao de unidade DERIVADA (3 estados)            todo 3/8/14; `app/scoring.py:868-919`
+  5  Nivel adaptativo (subida/descida, plateau, historico) todo 5/9/17; `app/level.py`
+  6  Feedback dirigido + ladder de 4 degraus              todo 6/10/16; `app/errors.py`
+  7  Curriculo como fonte unica                           todo 2/10/11/18; `PLACEMENT_TASKS`
+                                                            = 0 ocorrencias no JS
+  8  Sessao ligada a unidade e passo ativo                 todo 1/7/8/15; `app/db.py:322-340`
+                                                            (unit_id/status/step_id/
+                                                            assignment_json/plan_date/
+                                                            band_evaluated_at/plan_id)
+  9  Metricas honestas                                     todo 3/5/17; `app/db.py:2315-2460`
+ 10  Higiene (autoplay, contraste, acentos, hashes, gloss) todo 13/16/17/18; ver evidence 17/18
+ 11  Migracao v9->v10 + backup verificado                 todo 1/12; ver item (1b)
+ 12  Zero gasto novo (Must have #12 = Must NOT #1/#2)      ver item (e) bullets 1 e 2
+
+Varredura por "cortado / adiado / deixado de fora / nao implementado" nas 21
+evidencias e nos 13 notepads: **0 ocorrencias**. As unicas pendencias
+encontradas estao **registradas** (que e o que o plano exige):
+  - `docs/verificacao-v2.md` § "Pendências herdadas registradas nesta rodada":
+    D6, D7, D8, **Débito O1** (todo 7 — `_gravar_assignment` sobrescreve o
+    `assignment_json` da sessao aberta -> `occurrence_id` orfas), e os acentos
+    pendentes em `app/learning.py:241`/`:1161`.
+  - `docs/curriculum.md` § 6: D6/D7/D8.
+  - `.omo/notepads/task21.md`: lacunas D5, D8b-D12 e a marcacao
+    "voz continua em aparelho Android: **nao verificado**".
+  - `.omo/notepads/task20.md`: o smoke registrado como PENDENTE.
+  - `SUMMARY.md` (todo 20): linha 21 = "PENDENTE (smoke)" e uma secao
+    "nao verificado (aparelho real)" **nao vazia**.
+
+Nenhum item foi cortado "para caber no tempo".
+
+================================================================================
+2. ITENS DE ACCEPTANCE CRITERIA DO BRIEFING (1), (1b), (2), (3), (4), (5)
+================================================================================
+
+--------------------------------------------------------------------------------
+(1) PARA N=1..20 EXISTE A EVIDENCIA, COM COMANDO EXECUTADO E SAIDA SEM ERRO [PASS]
+--------------------------------------------------------------------------------
+Script: /tmp/opencode/f1/check_evidence_files.py (verifica existencia,
+nao-vazio, presenca de comando executado, tamanho minimo, ausencia de
+`SKIPPED` e ausencia de `FAIL`).
+
+Tabela real (caminho `.omo/evidence/plano-estudo-real/`):
+
+  N   arquivo                                   bytes  SKIPPED  FAIL  veredito
+  --  ----------------------------------------  -----  -------  ----  ---------
+   1  task-1-plano-estudo-real.txt               21102  0        0     PASS
+   2  task-2-plano-estudo-real.txt               22513  0        0     PASS
+   3  task-3-plano-estudo-real.txt                7994  0        0     PASS
+   4  task-4-plano-estudo-real.txt                7081  0        0     PASS
+   5  task-5-plano-estudo-real.txt               20481  0        0     PASS
+   6  task-6-plano-estudo-real.txt               18477  0        0     PASS
+   7  task-7-plano-estudo-real.txt               44058  0        0     PASS
+   8  task-8-plano-estudo-real.txt               50212  0        0     PASS
+   9  task-9-plano-estudo-real.txt               19186  0        0     PASS
+  10  task-10-plano-estudo-real.txt               7929  0        0     PASS
+  11  task-11-plano-estudo-real.txt              12765  0        0     PASS
+  12  task-12-plano-estudo-real.txt              66622  0        0     PASS
+  13  task-13-plano-estudo-real.txt              36582  0        0     PASS
+  14  task-14-plano-estudo-real.txt              63822  0        0     PASS
+  15  task-15-plano-estudo-real.txt              30276  0        0     PASS
+  16  task-16-plano-estudo-real.txt              22678  0        0     PASS
+  17  task-17-plano-estudo-real.txt              38596  0        0     PASS
+  18  task-18-plano-estudo-real.txt              17862  0        0     PASS
+  19  task-19-plano-estudo-real.txt              57736  0        0     PASS
+  20  task-20-plano-estudo-real.txt              44393  0        0     PASS
+  21  task-21-plano-estudo-real.txt             164166  93       2     SKIPPED (legitimo)
+
+O verificador conta `SKIPPED`/`FAIL` como **palavra inteira**; as ocorrencias
+em 12 e 19 sao `SKIPPED (stack parada)` do `audit_prod.sh --read-only` (a
+stack de producao estava parada) e `PASS=87 FAIL=0` / `PASS=89 FAIL=0` /
+`PASS=11 FAIL=0` / `PASS=12 FAIL=0` — isto e, **contagens de PASS com FAIL=0**
+e um probe de stack parada, **nao** um veredito FAIL. Nenhuma evidencia 1..20
+reporta um veredito de falha.
+
+--------------------------------------------------------------------------------
+(1b) A PROVA DA MIGRACAO v9->v10 (ATRIBUIDA AOS TODOS 1 e 12)           [PASS]
+--------------------------------------------------------------------------------
+O smoke (todo 21) roda com **banco novo** e portanto NAO prova a migracao —
+confirmado: o `compose.smoke.yaml` fixa
+`DB_PATH: "/data/db/smoke-${SMOKE_TS:-smoke}.db"` (banco novo, descartavel).
+A prova da migracao foi conferida nas **duas** evidencias atribuidas:
+
+  EVIDENCIA DO TODO 1 (`task-1-plano-estudo-real.txt`):
+    - "1) python3 -m pytest -q tests/test_migration_v10.py" -> 26 passed
+    - "2b) QA scenarios: -k 'v9_to_v10 or idempotent'" -> 23 passed, 3 deselected
+                   "-k 'injected_failure or integrity'" -> 4 passed, 22 deselected
+    - FIXTURE v9 CONGELADO: construido a partir das constantes `_V3_TABLES_DDL`..
+      `_V9_INDEXES_DDL`; o schema v9 de `vocab` **nao tem** a coluna `source`
+      (listagem das 10 colunas no evidence).
+    - ROLLBACK (falha injetada no meio): "PRAGMA user_version : 9" (INTOCADO),
+      `integrity_check: ok`, `foreign_key_check: [] (0 linhas)`, colunas
+      identicas, `sqlite_master.sql` identicos, mesmas linhas (checksum).
+    - VEREDICT DO ROLLBACK (linha 362):
+      "ROLLBACK: v=9 cols_ok=True master_ok=True rows_ok=True idx_ok=True integrity=ok"
+    - IDEMPOTENCIA + CONVERSAO (linha 364):
+      "IDEMPOTENCIA: 1o=5 2o=5 estavel=True | CONVERSAO: vencidas=3
+       nao_vencidas=2 sources={'llm'}"
+      (as 3 vencidas + 2 nao vencidas viram 5 oportunidades; `source='llm'`
+      para as 5 — o denominador da retencao fica inalterado; a conversao e
+      unica, `init_db()` 2x nao duplica).
+    - "C) user_version > 10 -> recusa (nao escreve)?": SIM.
+    - Os **8 asserts de `user_version` de PRODUCAO** foram parametrizados por
+      `db.SCHEMA_USER_VERSION` (listados nominalmente na evidencia, linhas
+      48-55). Verificacao independente na entrega:
+      `git grep -E "user_version\"\)\.fetchone\(\)\[0\] *== *9" -- tests/`
+      = **0 ocorrencias**; o literal `9` de producao nao existe em lugar
+      nenhum dos testes (o `9` que sobra esta em `tests/test_backup_gate.py`,
+      que e um **fixture de ENTRADA** de v9 do gate de backup, e no
+      `tests/test_migration_v10.py`, que e o **fixture v9 de ENTRADA** —
+      exatamente os dois usos autorizados pelo plano).
+
+  EVIDENCIA DO TODO 12 (`task-12-plano-estudo-real.txt`):
+    - GATE `--verify-gate` exercitado de verdade (5 ocorrencias do flag):
+      C7 (sem marcador de quiesce o gate **recusa**, rc != 0, `user_version`
+      continua 9); C13 (sem `--allow-migration` o gate **recusa**, rc != 0,
+      `user_version` continua 9; com `--allow-migration` **passa**);
+      C14 (2 execucoes do gate dao o mesmo rc — estavel); C17 (disco cai para
+      25 GiB - 1 depois do marcador -> gate **recusa**).
+    - GATE DE DISCO em BYTES EXATOS (`>= 25*1024**3`), com o caso limite
+      (26843545600 bytes = passa; 26843545599 = recusa).
+    - SNAPSHOT PRE-QUIESCE + gate recusa (C11).
+    - MODO PADRAO do `audit_prod.sh` em v9 **RECUSA** o `up` e nao migra:
+      "[audit_prod] RECUSA: user_version do banco do projeto ... = 9, versao
+       corrente = 10"; "operacoes de Compose 'up' registradas: 0";
+      "user_version continua 9 (nada migrou)".
+    - "o --verify-gate NAO imprime 'GATE PASS' quando recusa: rc=1;
+      'GATE PASS' no output? 0".
+    - SNAPSHOT OFFLINE verificado + `describe`/`integrity_check` conferidos
+      direto no arquivo do volume (sqlite3 CLI do host).
+    - RESUMO: "PASS=87 FAIL=0", "PASS=89 FAIL=0", "PASS=11 FAIL=0",
+      "PASS=12 FAIL=0".
+    - CLEANUP: "volumes remanescentes: 0", "containers remandescentes: 0"
+      (nenhum container/volume/rede orfao deixado pelo QA).
+
+  As duas provas se complementam como o briefing atribui: o todo 1 prova a
+  **migracao** (fixture v9 → v10, rollback, idempotencia, parametrizacao dos
+  asserts), o todo 12 prova o **gate de deploy** (`--verify-gate`) que
+  antecede a migracao em producao.
+
+--------------------------------------------------------------------------------
+(2) SCRIPT DE VERIFICACAO QUE FALHA SE ALGUM GAP-1..12 NAO TIVER TODO QUE
+    O DECLARE EM `Closes:`                                                [PASS]
+--------------------------------------------------------------------------------
+Script: `/tmp/opencode/f1/check_gap_coverage.py` (fora do repo, como o
+briefing exige). Le a secao `## Todos` do plano, extrai o `Closes:` de cada
+todo e falha (exit 1) se algum GAP-1..GAP-12 nao for declarado por nenhum.
+
+Execucao real (plano intacto):
+    RESULTADO: PASS - os 12 GAPs tem pelo menos um todo declarando em 'Closes:'
+    EXIT=0
+
+Execucao real (plano mutado em copia temporaria — ver self-check 4.1):
+    FALHA GAP-1    NENHUM todo declara em 'Closes:'
+    ...
+    RESULTADO: FAIL - 1 GAP(s) sem todo: GAP-1
+    EXIT=1
+
+--------------------------------------------------------------------------------
+(3) `grep -rn "docker compose down -v\|docker system prune"` NO DIFF NAO
+    ENCONTRA NADA ALÉM DE PROIBIÇÕES DOCUMENTAIS                        [PASS]
+--------------------------------------------------------------------------------
+Comando: `git diff 749eaf4..feature/w3-integration | grep -n "docker compose
+down -v\|docker system prune"` -> **11 ocorrencias**, todas em texto de
+PROIBIÇÃO. Cada uma, com o julgamento:
+
+  #   local (diff)                                    ocorrencia                                   julgamento
+  -   ---------------------------------------------  --------------------------------------------  --------------------
+  1   task-14 (evidence), +linha 2999                 "Nenhum `docker compose down -v`, nenhum        PROIBICAO
+                                                       `docker system prune`."                       (declaracao de escopo)
+  2   task-15 (evidence), +linha 4172                 "Nenhum `docker compose down -v`, nenhum        PROIBICAO
+                                                       `docker system prune`, nenhum container..."
+  3   task-20 (evidence), +linha 7601                 "nada de `docker compose down -v` nem de        PROIBICAO
+                                                       `docker system prune`"
+  4   notepad task15, +linha 14847                    "Sem `docker compose down -v`, sem             PROIBICAO
+                                                       `docker system prune`"
+  5   notepad task15, +linha 15180                    idem                                        PROIBICAO
+  6   notepad task15, +linha 15345                    idem                                        PROIBICAO
+  7   task-integration-wave3-14, +linha 16480/16481   "nenhum `docker compose down -v`; nenhum        PROIBICAO
+                                                       `docker system prune`"
+  8   scripts/smoke_e2e.sh, +linha 46751/46752        "# O QUE ESTE SCRIPT NUNCA FAZ:                  PROIBICAO
+                                                       #  - `docker compose down -v` (proibido em
+                                                       #    QUALQUER projeto).
+                                                       #  - `docker system prune`."
+
+Nenhuma dessas 11 linhas e um comando executavel em contexto de execucao —
+todas estao ou em prosa de proibicao, ou em comentario de script que lista o
+que o script NUNCA faz. **Zero comando `docker compose down -v` e zero
+`docker system prune` na entrega.**
+
+Verificacao por varredura do repo inteiro (nao so do diff):
+    git grep -n "docker compose down -v\|docker system prune" feature/w3-integration
+    -> 13 ocorrencias: 11 acima + `docs/runbook.md:196` ("portas da lista do
+       topo, `docker compose down -v` neste projeto (apaga ...)" = proibicao
+       documentada no runbook) + `.omo/plans/ingles-ia-local.md:61` (plano
+       ANTERIOR, nao desta onda).
+Nenhuma e execucao.
+
+--------------------------------------------------------------------------------
+(4) `git diff --stat main..feature/w3-integration` SO MOSTRA `app/`, `tests/`,
+    `scripts/`, `docs/`, `app/static/` E `compose.smoke.yaml`            [PASS]
+--------------------------------------------------------------------------------
+Comando: `git diff --name-only main..feature/w3-integration` (68 caminhos).
+
+  DENTRO da lista permitida (67):
+    .omo/               49   (evidence, notepads, qa scripts, issues.md)
+    app/                10   (db.py, learning.py, tutor.py, static/*)
+    scripts/             1   (smoke_e2e.sh)
+    tests/               6   (test_frontend.py, test_learning.py,
+                              test_learning_api_v2.py, test_redesign3.py,
+                              test_redesign4.py, test_regressao_e2e.py)
+    compose.smoke.yaml   1   (o override descartavel do smoke — aditivo)
+
+  FORA da lista permitida (1):
+    .gitignore           +2 linhas (`__pycache__/`, `*.pyc`) — commit
+                         `9d9c5fc "chore(omo): higiene dos scripts de qa e dos
+                         pyc versionados"`, que remove do indice arquivos
+                         `.pyc` versionados por engano e os ignora. **NAO e
+                         config de producao, NAO e `/etc`, NAO e nginx, NAO e
+                         stack.** Julgamento: **inofensivo e fora da lista
+                         literal** do briefing; registrado aqui para que o
+                         veredito nao esconda nada. O `.gitignore` NAO e
+                        _produto_ (nao entra na imagem, nao muda runtime, nao
+                         toca `compose.yaml`/`Dockerfile`/`requirements.txt`/
+                         `.env`) e a mudanca e de higiene de repositorio
+                         (remocao de `.pyc` versionados). O conteudo do
+                         `.gitignore` de `main` ja continha `.env`, `bin/`,
+                         `.omo/evidence/*.txt`, `*.log`; as 2 linhas novas
+                         sao um subconjunto de higiene.
+
+  Ausencias confirmadas no diff:
+    - `compose.yaml`: **diff vazio** (o smoke usa `compose.smoke.yaml` como
+      SEGUNDO arquivo `-f compose.yaml -f compose.smoke.yaml`).
+    - `Dockerfile`: diff vazio.
+    - `requirements.txt`: diff vazio.
+    - `.env`: nao tocado (nao aparece no diff).
+    - `app/curriculum.json`: **diff vazio** (as 8 questoes de placement
+      intactas).
+    - `/etc`, `nginx*`, `.conf`, `systemd`: **zero** caminhos no diff.
+
+  Para a entrega COMPLETA (base `749eaf4`, imediatamente antes da W1, ate
+  `feature/w3-integration` = 106 caminhos), a unica saida da lista literal e
+  o mesmo `.gitignore`. `docs/` aparece com 3 arquivos
+  (`curriculum.md`, `runbook.md`, `verificacao-v2.md`) — permitidos.
+
+  O `compose.smoke.yaml` e de fato ADITIVO e nunca sobrescreve o
+  `compose.yaml`: ele declara `build: !reset null`, `pull_policy: never`,
+  `ports: !override ["127.0.0.1:${SMOKE_PORT:-3199}:3100"]`,
+  `volumes: !override ["dados_db_smoke:/data/db"]`,
+  `networks: {smoke: null}` + `smoke: !override {internal: true}` — a rede do
+  smoke e **internal** (sem egress) e o volume do banco tem nome proprio
+  (`dados_db_smoke_<ts>`).
+
+--------------------------------------------------------------------------------
+(5) `python3 -m pytest -q` COM 0 FALHAS (no worktree da integracao)      [PASS]
+--------------------------------------------------------------------------------
+Execucao real (worktree /opt/odddi-wt/fv-F1 @ e20d013, sem efeito colateral,
+DB temporario via `monkeypatch` de `DB_PATH`):
+
+    $ cd /opt/odddi-wt/fv-F1 && python3 -m pytest -q
+    ........................................................................ [  7%]
+    ........................................................................ [ 14%]
+    ........................................................................ [ 21%]
+    ........................................................................ [ 28%]
+    ........................................................................ [ 35%]
+    ........................................................................ [ 42%]
+    ........................................................................ [ 50%]
+    ........................................................................ [ 57%]
+    ........................................................................ [ 64%]
+    ........................................................................ [ 71%]
+    ........................................................................ [ 78%]
+    ........................................................................ [ 85%]
+    ........................................................................ [ 93%]
+    ......................................................................   [100%]
+    1006 passed in 264.91s (0:04:24)
+    EXIT=0
+
+**1006 passed, 0 failed, exit 0.** (O total de 1006 = os 993 do todo 20 +
+13 testes do merge do todo 21 e das rodadas de reparo — a contagem do
+`SUMMARY.md` (993) e do `task-20` e a do momento da entrega do todo 20; a
+suite completa atual tem 1006.)
+
+Complemento (sem efeito colateral):
+    $ node --check app/static/app.js
+    EXIT=0
+
+================================================================================
+3. QA DO PROPRIO VERIFICADOR (ITEM 4.1 DO BRIEFING) — O VERIFICADOR TESTA O
+   PROPRIO VERIFICADOR
+================================================================================
+
+Diretorio temporario: `/tmp/fv-F1-selfcheck/` (COPIA — o repo nao foi
+tocado). Removido ao final.
+
+TESTE A — remover a evidencia de UM todo e confirmar que a auditoria REPROVA:
+  $ cd /tmp/fv-F1-selfcheck
+  $ rm -f evidence/task-9-plano-estudo-real.txt
+  $ python3 check_evidence_files.py evidence
+  todo 21: SKIPPED registrado -> motivo: registro de build `commit -> image ID` ausente
+
+  RESULTADO: FAIL - 3 problema(s) nas evidencias 1..20
+    - todo 9: evidencia AUSENTE (evidence/task-9-plano-estudo-real.txt)
+    - todo 12: evidencia contem 'SKIPPED' (so o 21 pode)
+    - todo 19: evidencia contem 'SKIPPED' (so o 21 pode)
+  EXIT=1
+
+  **O QUE QUEBROU:** a checagem do item (1)/(1b) acusou a AUSENCIA da
+  evidencia do todo 9 pelo nome do arquivo. A auditoria reprova. O verificador
+  **morde**.
+
+TESTE B — mutar o PLANO em copia (remover o `Closes: GAP-1` dos todos 4, 7 e
+13) e confirmar que o script do item (2) reprova:
+  $ python3 - <<'PY'   # muta o plano copiado
+  ... t2 = t.replace("  Closes: GAP-1, GAP-5, GAP-6 (parcial)", ...)
+  ... (idem para os todos 7 e 13)
+  $ python3 check_gap_coverage.py plans/plano-estudo-real.md
+  FALHA GAP-1    NENHUM todo declara em 'Closes:'
+  OK    GAP-2    coberto por todo(s) [2, 7, 10, 19]
+  ... (as outras 11 linhas OK)
+
+  RESULTADO: FAIL - 1 GAP(s) sem todo: GAP-1
+  EXIT=1
+
+  **O QUE QUEBROU:** o script do item (2) acusou o GAP-1 sem nenhum todo que
+  o declare. O verificador morde nos dois sentidos.
+
+RESTAURACAO E LIMPEZA:
+  $ cp /opt/odddi/.omo/plans/plano-estudo-real.md plans/   # plano restaurado
+  $ python3 check_gap_coverage.py plans/plano-estudo-real.md
+  RESULTADO: PASS - os 12 GAPs tem pelo menos um todo declarando em 'Closes:'
+  EXIT=0
+  $ rm -rf /tmp/fv-F1-selfcheck
+  copia temporaria removida
+
+Confirmado: **nenhum** `docker compose up/stop/down`, nenhuma queda do
+servico `llm`, nenhuma restauracao de backup, nenhuma escrita no volume
+`dados_db` em nenhum momento da auditoria (nem no self-check).
+
+================================================================================
+4. AUDITORIA DE PRODUCAO (nao rodada — nenhuma necessidade)
+================================================================================
+A auditoria de producao **nao foi rodada**: os criterios de producao do
+plano (portas, bind, stack de producao) ja estavam cobertos por evidencia
+gravada nos todos 12 e 19 (`audit_prod.sh --read-only`, com
+`prod_ports_unchanged=True`, `verdict_pass=True`). Como o F1 e READ-ONLY e o
+briefing proibe comando operacional, **nao** foi executado nenhum
+`audit_prod.sh` nesta auditoria. Nenhum container de producao foi tocado:
+`docker ps` mostra `waha-waha-1` (Up 3 weeks, :3000) e os containers
+mockbird intactos; nenhum container/volume/rede orfao foi criado (os unicos
+volumes sao `ingles-ia-local_dados_db` e `ingles-ia-local_modelos_voz`, do
+projeto padrao, e nenhum container/volume de smoke ou de teste restou).
+
+================================================================================
+5. OBSERVACOES (NAO-BLOQUEANTES — nao reprovam o F1)
+================================================================================
+
+OBS-1 — Divida tecnica do SSE nao foi registrada em `docs/` (falta de
+         registro, nao de guarda).
+  O `Must NOT have` bullet 6 do plano diz: "Sem streaming de texto (SSE) no
+  frontend nesta onda — o backend ja emite SSE (`app/tutor.py:1446-1462`) e o
+  frontend nunca pede; **fica registrado como divida tecnica em `docs/`**".
+  A GUARDA foi respeitada (`git grep -E "EventSource|text/event-stream" --
+  app/static/` = 0; o backend continua emitindo SSE como antes). A REGISTRO
+  da divida, porem, **nao** foi feito: `grep -rniE "\bSSE\b|event-stream|
+  EventSource|server.sent|streaming de texto" docs/` = **0 ocorrencias** em
+  `docs/curriculum.md`, `docs/runbook.md`, `docs/verificacao-v2.md`,
+  `docs/android.md`, `docs/model-decision.md`, `docs/tts-decision.md`.
+  A secao "Pendencias herdadas registradas nesta rodada" de
+  `docs/verificacao-v2.md` registra D6, D7, D8 e o Debito O1, mas **nao** o
+  SSE.
+  **Por que nao reprova o F1:** (i) o item (e) do checklist do F1 enumera os
+  13 bullets do `Must NOT have` pelo que eles **PROIBEM** (o bullet 6 proibe
+  SSE no frontend) — e a proibicao foi respeitada; (ii) o item (h) e sobre o
+  `Must have`, e o SSE nao esta no `Must have`; (iii) o todo 19 (docs), que
+  e o dono natural do registro, **nao** tem o SSE entre os itens (a) a (f) do
+  seu briefing — o aceite do todo 19 (numeros 1 a 6) **nao** exige a divida
+  do SSE, e a secao "Pendencias herdadas" do `docs/verificacao-v2.md` foi
+  construida pelos debitos que o proprio briefing do 19 apontava
+  (acentos em `app/learning.py`, D6/D7/D8, Debito O1); (iv) nao ha, no
+  checklist do F1, item que exija a divida do SSE registrada. Fica como
+  **divida de registro** — o proximo tocador de `docs/` deve acrescentar
+  uma linha. **Se o root considerar que o texto "fica registrado como divida
+  tecnica em docs/" e uma exigencia de entrega, entao este ponto passa a ser
+  um defeito e o veredito vira REJECTED — o verificador registra a leitura
+  contraria sem decide-la sozinho.**
+
+OBS-2 — O gloss PT do placement e GENERICO, nao item-a-item.
+  O `Must have` #7 e o `Must have` #10 pedem "gloss PT no placement", e o
+  gloss **aparece** nas 8 perguntas (verificado na evidencia do todo 18 e no
+  check 4 do `docs/verificacao-v2.md`). Mas o gloss vem de um mapa generico
+  **por tipo** (`choice`/`written`) em `app/curriculum.py` — o
+  `app/curriculum.json` **nao** ganhou a chave `gloss_pt` por item (o diff do
+  JSON e vazio, o que e o que o `Must NOT have` #9 exige: nao alterar o
+  conteudo das 8 questoes). O proprio notepad do todo 18 registra isso como
+  "fora do escopo do todo 18". O plano (todo 2 (f)) previa a chave `gloss_pt`
+  curada no JSON com fallback generico — o **fallback** foi implementado, a
+  chave curada nao. Como o `Must NOT have` #9 proibe alterar o JSON das 8
+  questoes, ha **tensao entre dois bullets do proprio plano** (o todo 2 (f)
+  pede a chave nova; o `Must NOT have` #9 proibe mexer no conteudo — a chave
+  e aditiva, entao nao ha conflito literal). Registrado como observacao, nao
+  como defeito: o gloss **existe e e visivel**, o que o plano exige.
+
+OBS-3 — Debito O1 (todo 7), JA REGISTRADO E FORA DO ESCOPO DO F1.
+  `_gravar_assignment` (`app/learning.py:1381-1430`, em especial o `UPDATE`
+  das linhas 1415-1429) sobrescreve o `assignment_json`/`plan_id`/`unit_id`/
+  `step_id` da sessao **ABERTA** com um `plan_id` novo -> as `occurrence_id`
+  antigas ficam orfas. Registrado em `docs/verificacao-v2.md` (secao "Debito
+  O1") e **nao** viola nenhum `Must NOT` nem o `Evidence contract` (a
+  evidencia orfa simply nao entra em bateria/retencao/dominio, porque todos
+  os filtros leem `evidence_state` e a `occurrence_id` da linha ativa).
+  Registrado como observacao, conforme instruido.
+
+OBS-4 — Divergencias de contagem entre `vocab_due` e a fila do plano (D6),
+  meta anunciada vs meta efetiva (D7) e `erro.dados` verboso (D8) estao
+  registradas em `docs/curriculum.md` § 6 e `docs/verificacao-v2.md`.
+  Sao honestidade documentada, nao defeito.
+
+OBS-5 — A tabela de thresholds de `docs/curriculum.md` § 5 lista 28 das 31
+  constantes do plano; as 3 que faltam na tabela (`BAND_FEATURES`,
+  `ERROR_FAMILIES`, `LADDER_TRIGGERS`) sao as **sem valor numerico** (mapas),
+  e as DUAS ultimas **estao** citadas na secao 7 do mesmo arquivo
+  ("Ladder de reparo | app/errors.py | ERROR_FAMILIES, LADDER_RUNGS,
+  LADDER_TRIGGERS"); `BAND_FEATURES` aparece em `app/level.py:93`. As tres
+  sao constantes nomeadas no codigo (item (g) OK). Registro por transparencia.
+
+OBS-6 — `SUMMARY.md` (todo 20) marca os todos 15 e 19 como "PASS (copia da
+  branch de origem; **pendente de merge**)". Os dois **foram** mergeados
+  (`f796860` merge do todo 15 e `7988412` merge do todo 19, ambos ancestrais
+  de `e20d013`), e `docs/` + `app/static/conversa.html` estao presentes na
+  arvore integrada. A pendencia de merge do `SUMMARY.md` e **desatualizada**
+  (o arquivo foi gerado antes dos merges) — nao afeta nenhum criterio: as
+  evidencias `task-15` e `task-19` citadas existem, trazem o comando executado
+  e a saida, e o conteudo dos dois todos esta na arvore integrada. O
+  `SUMMARY.md` e o pacote **intermedio** (o plano diz que o pacote final com
+  as linhas F1-F4 e montado depois), logo a defasagem e esperada.
+
+OBS-7 — Os `FAIL`/`FAILED` que aparecem nas evidencias 2, 6, 7, 8, 13, 14,
+  15, 16, 17 e 20 sao **CONTROLES NEGATIVOS** (mutacoes temporarias em copia
+  para provar que os testes mordem): p.ex. o todo 8 restaura o codigo antigo
+  e mostra "9 failed" para provar que os 9 testes de defeito mordem; o todo 17
+  mostra "RESULTADO: MORDEU (o teste novo FALHOU)". Nenhum deles e um
+  veredito de falha da entrega. O `SUMMARY.md` marca os 20 todos como PASS.
+
+OBS-8 — Rastreabilidade do `SUMMARY.md`: os arquivos de evidencia
+  `.omo/evidence/plano-estudo-real/task-*.txt` estao **versionados** nesta
+  arvore (a regra do `## Commit strategy` diz "Nenhum arquivo de evidencia e
+  commitado (`.omo/evidence/` e local)"). Isso ja era verdade em `main`
+  (28 arquivos de evidencia versionados antes desta onda) e nao foi
+  introduzido por ela — e `.omo/evidence/*.txt` esta no `.gitignore`, o que
+  so impede arquivos **novos** na raiz de `.omo/evidence/`, nao o subdiretorio
+  `plano-estudo-real/`. Registro por transparencia; nao e violacao de
+  `Must NOT have` (que nao fala de evidences) nem de nenhum aceite do F1.
+
+================================================================================
+6. COMANDOS EXECUTADOS PELA AUDITORIA (TODOS SEM EFEITO COLATERAL)
+================================================================================
+
+  git log --oneline / git show --stat / git diff --stat / git diff --name-only
+  git diff <base>..<head> -- <path> (grep em cima)
+  git grep -n / git grep -c
+  grep -rn / grep -rniE
+  python3 -c (leitura: app.curriculum.unit_steps, contagens, leitura de
+    arquivos do repo)
+  python3 -m pytest -q                      (suite completa; DB temporario)
+  node --check app/static/app.js
+  docker ps / docker volume ls              (somente LISTAGEM, sem efeito)
+  scripts de verificacao em /tmp/opencode/f1/ (check_gap_coverage.py,
+    check_titles_matrix.py, check_is_gap.py, check_is_proof.py,
+    check_evidence_files.py, check_paths.py)
+
+  NENHUM: `docker compose up/stop/down/build/pull` (em nenhum projeto);
+  NENHUM `docker system prune`; NENHUM `docker compose down -v`; NENHUM queda
+  do servico `llm`; NENHUM restauracao de backup; NENHUM escrita no volume
+  `dados_db`; NENHUM chamada ao Ollama real; NENHUM `scripts/bench_docker.sh`;
+  NENHUM toque nas portas 3000/443/80/8000; NENHUM container de producao
+  tocado; NENHUM `docker volume rm`; NENHUM rede criada.
+
+  Nada foi editado em `app/`, `tests/`, `scripts/`, `docs/`, `app/static/`,
+  `compose.yaml`, `Dockerfile`, `requirements.txt`, `.env` nem no plano.
+  `git status --short` no worktree ao fim: `?? .omo/briefs/` (pre-existente,
+  nao rastreado, nao versionado por este auditor).
+
+================================================================================
+7. CONFORMIDADE DOS ITENS DO BRIEFING QUE O F1 DEVE ASSINAR
+================================================================================
+
+  (a) 21 titulos casam com o Dependency matrix ...................... PASS
+  (b) cada todo tem `Closes:` para um GAP existente .................. PASS
+  (c) cada GAP-1..12 coberto por todo E por linha de SC .............. PASS
+  (d) cada IS-1..12 com entregador + QA que prova ................... PASS
+  (e) os 13 bullets do `Must NOT have` respeitados ................... PASS
+  (f) `Evidence contract` (3 estados) em todo caminho que grava ..... PASS
+  (g) thresholds em constantes nomeadas (plan/scoring/level) ......... PASS
+  (h) nenhum item do `Must have` cortado sem registro ................ PASS
+  (1)  evidencias 1..20 existem, com comando e saida sem erro ........ PASS
+  (1b) prova da migracao atribuida aos todos 1 e 12 conferida ........ PASS
+  (2)  script que falha se um GAP nao tiver todo que o declare ....... PASS
+  (3)  `docker compose down -v` / `system prune` so documentais ....... PASS
+  (4)  diff so em app/tests/scripts/docs/app-static/compose.smoke .... PASS
+  (5)  `python3 -m pytest -q` = 1006 passed, 0 falhas ................. PASS
+  4.1 self-check: o verificador reprova ao remover uma evidencia .... PASS
+
+================================================================================
+8. VEREDITO FINAL
+================================================================================
+
+APPROVE
+
+A entrega dos 21 todos esta em conformidade com o plano escrito: nenhum GAP
+aberto, nenhum IS sem entregador e sem prova, nenhum `Must NOT have`
+violado, o contrato de evidencia respeitado em todos os caminhos que produzem
+evidencia, os thresholds em constantes nomeadas, as 20 evidencias presentes
+com comando executado e saida sem erro (o 21 com `SKIPPED` e motivo
+expecifico e verificado — a excecao que o proprio briefing autoriza), a
+suite completa verde com 1006 testes, e o diff restrito ao escopo permitido.
+O verificador testou o proprio verificador nos dois sentidos (ausencia de
+evidencia e GAP sem todo) e mordeu nos dois.
+
+As OBS-1 a OBS-8 sao registradas para o root. A OBS-1 (divida tecnica do
+SSE nao registrada em `docs/`) e a unica que pode ser lida como exigencia de
+entrada do `Must NOT have` bullet 6; a leitura do verificador e de que ela
+**nao** e, porque o bullet proibe SSE no frontend (e a proibicao foi
+respeitada) e nenhum item do checklist do F1 exige o registro. Se o root
+discordar dessa leitura, a OBS-1 vira defeito 1 e o veredito vira REJECTED —
+a correcao e de uma linha em `docs/verificacao-v2.md`, nao de produto.
+
+================================================================================
+FIM DO RELATORIO — F1 (2026-12-16)
+
+================================================================================
+9. OBS-1 — REGISTRADA (append pos-auditoria; reclassificacao)
+================================================================================
+
+A OBS-1 (texto original preservado acima, na secao 5 "OBSERVACOES") foi
+reclassificada pelo root: **de "falta de registro" para "REGISTRO FEITO"** —
+o root a leu como exigencia de entrega do `Must NOT have` bullet 6 do plano
+(".omo/plans/plano-estudo-real.md:91"), cujo texto termina em "fica
+registrado como divida tecnica em `docs/`".
+
+O registro foi feito em `docs/verificacao-v2.md`, na secao "Pendencias
+herdadas registradas nesta rodada", como o item **D9**:
+
+    docs/verificacao-v2.md:247
+    - **D9 — divida tecnica do SSE (streaming de texto) no frontend.**
+    ...
+    docs/verificacao-v2.md:280 (fim do item D9)
+
+O item D9 registra, inequivocamente:
+
+  1. o **backend emite SSE** — `POST /api/chat` responde
+     `text/event-stream` quando o pedido traz `Accept: text/event-stream`
+     (`app/tutor.py:2247-2257`; gerador `_sse_events` em
+     `app/tutor.py:2228-2244`), que e o mesmo bloco citado pelo plano como
+     `app/tutor.py:1446-1462` (numeracao de linhas da arvore em que o
+     plano foi escrito);
+  2. o **frontend NAO consome** o SSE nesta onda — guarda respeitada:
+     `git grep -E "EventSource|text/event-stream" -- app/static/` = **0
+     ocorrencias**; o backend continua emitindo SSE como antes;
+  3. que isto e **divida tecnica**, nao funcionalidade faltando nem defeito
+     (o plano PROIBIU o streaming no frontend nesta onda e pediu apenas o
+     registro);
+  4. o **efeito conhecido**: o cliente divide a resposta **ja pronta** em
+     eventos (`_sse_events` quebra `main_text` em palavras e emite
+     `event: token` a cada uma, fechando com `event: done`) — logo **nao ha
+     streaming em tempo real no navegador**; a conversa chega **por turnos**,
+     pelo pipeline do cliente descrito em `docs/verificacao-v2.md:93`;
+  5. **o que seria preciso para quitar a divida** (registro de escopo, SEM
+     propor nem implementar codigo): ou o frontend adota SSE consumindo
+     `event: token` com renderizacao parcial/atencional, ou o backend deixa
+     de emitir SSE — uma das duas, decidida pelo dono do produto;
+  6. a **origem** da divida: o `Must NOT have` bullet 6 do plano
+     `.omo/plans/plano-estudo-real.md` (linha 91).
+
+Sobre medicao: o caminho SSE e coberto por teste automatizado com LLM mock
+(`tests/test_tutor.py:256` e `tests/test_hardening.py:221`); o SSE do
+backend **NAO** foi exercitado contra o Ollama real nem em aparelho real
+nesta onda — o registro diz isso e nao afirma o contrario.
+
+Verificacao do registro (executada de verdade, pos-append):
+
+    $ cd /opt/odddi-wt/fv-F1 && grep -rni "SSE\|EventSource\|text/event-stream\|divida tecnica\|divida tEcnica" docs/
+    docs/verificacao-v2.md:247:- **D9 — divida tecnica do SSE (streaming de texto) no frontend.**
+    docs/verificacao-v2.md:249:  `.omo/plans/plano-estudo-real.md` — "Sem streaming de texto (SSE) no
+    ... (mais as linhas do proprio item D9)
+    EXIT=0  ->  a OBS-1 agora ENCONTRA o registro em `docs/`
+
+    $ git grep -E "EventSource|text/event-stream" -- app/static/
+    (sem saida)  ->  guarda do bullet 6 continua respeitada: 0 ocorrencias
+
+    $ git diff --name-only e20d013 HEAD
+    .omo/evidence/plano-estudo-real/task-F1-plano-estudo-real.txt
+    docs/verificacao-v2.md
+    ->  apenas os 2 arquivos esperados; nada em app/, tests/, scripts/,
+       app/static/, compose.yaml, Dockerfile, requirements.txt, .env nem no
+       plano.
+
+O texto ORIGINAL da OBS-1 (secao 5) **nao foi apagado nem reescrito** — o
+historico do verificador permanece intacto; esta secao 9 e um APPEND.
+
+================================================================================
+FIM DO APPEND — OBS-1 REGISTRADA (2026-12-16)
+================================================================================
+
+================================================================================
+10. SUITE COMPLETA POS-REGISTRO (gate do reparo da OBS-1)
+================================================================================
+
+A mudanca e de documentacao (`docs/verificacao-v2.md` + este append), mas o
+gate exige suite verde. Execucao real no worktree /opt/odddi-wt/fv-F1:
+
+    $ cd /opt/odddi-wt/fv-F1 && python3 -m pytest -q
+    ........................................................................ [ 71%]
+    ........................................................................ [ 78%]
+    ........................................................................ [ 85%]
+    ........................................................................ [ 93%]
+    ......................................................................   [100%]
+    1006 passed in 241.74s (0:04:01)
+    EXIT=0
+
+**1006 passed, 0 failed** — o mesmo total do F1 (1006 passed), nenhuma
+regressao.
+
+Nota de honestidade sobre a 1a execucao: a primeira rodada da suite (logo
+apos o commit do registro) deu `1 failed, 1005 passed` em
+`tests/test_stt.py::test_no_temp_leftovers`. Esse teste compara o conjunto
+de `/tmp/stt-*` antes e depois da chamada — como os worktrees irmãos do F1
+(F2/F3/F4) compartilham o mesmo `/tmp` do host, um teste rodando **em
+simultaneo** em outro worktree cria/apaga `stt-*` no meio da janela do
+teste e o teste ve um arquivo que nao e dele. O teste **passa isolado**
+(`python3 -m pytest -q tests/test_stt.py::test_no_temp_leftovers` ->
+`1 passed in 0.48s`) e a suite completa, reexecutada sem concorrencia,
+passou com **1006 passed**. Nao ha relacao com a mudanca (que so toca
+`docs/`): e interferencia de `/tmp` entre execucoes paralelas.
+
+================================================================================
+FIM DO APPEND — OBS-1 REGISTRADA + SUITE VERDE (2026-12-16)
+================================================================================

@@ -244,6 +244,39 @@ foi validada em hardware nesta rodada.
   e `app/static/app.js:3711-3712`, que lê `erro.dados.detail`):
   **também ainda não mergeado** nesta branch. Documentado em
   `docs/curriculum.md` § 6.
+- **D9 — dívida técnica do SSE (streaming de texto) no frontend.**
+  Origem: o `Must NOT have` bullet 6 do plano
+  `.omo/plans/plano-estudo-real.md` — "Sem streaming de texto (SSE) no
+  frontend nesta onda — o backend já emite SSE e o frontend nunca pede;
+  **fica registrado como dívida técnica em `docs/`**". Este é o registro
+  que o plano exigia:
+  - o **backend emite SSE** — `POST /api/chat` responde
+    `text/event-stream` quando o pedido traz `Accept: text/event-stream`
+    (`app/tutor.py:2247-2257`; gerador `_sse_events` em
+    `app/tutor.py:2228-2244`). A referência do plano é
+    `app/tutor.py:1446-1462` — o mesmo bloco, com a numeração de linhas da
+    árvore em que o plano foi escrito;
+  - o **frontend não consome** o SSE nesta onda — a guarda foi respeitada:
+    `git grep -E "EventSource|text/event-stream" -- app/static/` = **0
+    ocorrências**; o cliente pede o caminho JSON comum e o backend segue
+    emitindo SSE como já emitia;
+  - isto é **dívida técnica** — não é funcionalidade faltando nem defeito:
+    o plano **proibiu** o streaming no frontend **nesta onda** e pediu
+    apenas que a dívida ficasse registrada;
+  - **efeito conhecido**: o cliente divide a resposta **já pronta** em
+    eventos — `_sse_events` quebra `main_text` em palavras e emite
+    `event: token` a cada uma, fechando com `event: done` — logo **não há
+    streaming em tempo real no navegador**; a conversa chega **por turnos**,
+    pelo pipeline do cliente descrito na seção R7 deste arquivo
+    (`docs/verificacao-v2.md:93`);
+  - **o que seria preciso para quitar a dívida** (registro de escopo, sem
+    propor nem implementar código aqui): ou o frontend **adota SSE**,
+    consumindo `event: token` com renderização parcial/atencional (pintar
+    os tokens conforme chegam), ou o backend **deixa de emitir SSE** — uma
+    das duas, decidida pelo dono do produto;
+  - **medição**: o caminho SSE é coberto por teste automatizado com LLM
+    mock (`tests/test_tutor.py:256` e `tests/test_hardening.py:221`); **não
+    foi exercitado contra o Ollama real nem em aparelho real** nesta onda.
 - **Débito O1** (todo 7) — `_gravar_assignment` faz `UPDATE` da
   sessão **aberta** com `plan_id` novo → `occurrence_id` novas →
   evidência órfã. Rastreável em `app/learning.py:1381-1430`
