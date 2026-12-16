@@ -972,3 +972,77 @@ a correcao e de uma linha em `docs/verificacao-v2.md`, nao de produto.
 
 ================================================================================
 FIM DO RELATORIO — F1 (2026-12-16)
+
+================================================================================
+9. OBS-1 — REGISTRADA (append pos-auditoria; reclassificacao)
+================================================================================
+
+A OBS-1 (texto original preservado acima, na secao 5 "OBSERVACOES") foi
+reclassificada pelo root: **de "falta de registro" para "REGISTRO FEITO"** —
+o root a leu como exigencia de entrega do `Must NOT have` bullet 6 do plano
+(".omo/plans/plano-estudo-real.md:91"), cujo texto termina em "fica
+registrado como divida tecnica em `docs/`".
+
+O registro foi feito em `docs/verificacao-v2.md`, na secao "Pendencias
+herdadas registradas nesta rodada", como o item **D9**:
+
+    docs/verificacao-v2.md:247
+    - **D9 — divida tecnica do SSE (streaming de texto) no frontend.**
+    ...
+    docs/verificacao-v2.md:280 (fim do item D9)
+
+O item D9 registra, inequivocamente:
+
+  1. o **backend emite SSE** — `POST /api/chat` responde
+     `text/event-stream` quando o pedido traz `Accept: text/event-stream`
+     (`app/tutor.py:2247-2257`; gerador `_sse_events` em
+     `app/tutor.py:2228-2244`), que e o mesmo bloco citado pelo plano como
+     `app/tutor.py:1446-1462` (numeracao de linhas da arvore em que o
+     plano foi escrito);
+  2. o **frontend NAO consome** o SSE nesta onda — guarda respeitada:
+     `git grep -E "EventSource|text/event-stream" -- app/static/` = **0
+     ocorrencias**; o backend continua emitindo SSE como antes;
+  3. que isto e **divida tecnica**, nao funcionalidade faltando nem defeito
+     (o plano PROIBIU o streaming no frontend nesta onda e pediu apenas o
+     registro);
+  4. o **efeito conhecido**: o cliente divide a resposta **ja pronta** em
+     eventos (`_sse_events` quebra `main_text` em palavras e emite
+     `event: token` a cada uma, fechando com `event: done`) — logo **nao ha
+     streaming em tempo real no navegador**; a conversa chega **por turnos**,
+     pelo pipeline do cliente descrito em `docs/verificacao-v2.md:93`;
+  5. **o que seria preciso para quitar a divida** (registro de escopo, SEM
+     propor nem implementar codigo): ou o frontend adota SSE consumindo
+     `event: token` com renderizacao parcial/atencional, ou o backend deixa
+     de emitir SSE — uma das duas, decidida pelo dono do produto;
+  6. a **origem** da divida: o `Must NOT have` bullet 6 do plano
+     `.omo/plans/plano-estudo-real.md` (linha 91).
+
+Sobre medicao: o caminho SSE e coberto por teste automatizado com LLM mock
+(`tests/test_tutor.py:256` e `tests/test_hardening.py:221`); o SSE do
+backend **NAO** foi exercitado contra o Ollama real nem em aparelho real
+nesta onda — o registro diz isso e nao afirma o contrario.
+
+Verificacao do registro (executada de verdade, pos-append):
+
+    $ cd /opt/odddi-wt/fv-F1 && grep -rni "SSE\|EventSource\|text/event-stream\|divida tecnica\|divida tEcnica" docs/
+    docs/verificacao-v2.md:247:- **D9 — divida tecnica do SSE (streaming de texto) no frontend.**
+    docs/verificacao-v2.md:249:  `.omo/plans/plano-estudo-real.md` — "Sem streaming de texto (SSE) no
+    ... (mais as linhas do proprio item D9)
+    EXIT=0  ->  a OBS-1 agora ENCONTRA o registro em `docs/`
+
+    $ git grep -E "EventSource|text/event-stream" -- app/static/
+    (sem saida)  ->  guarda do bullet 6 continua respeitada: 0 ocorrencias
+
+    $ git diff --name-only e20d013 HEAD
+    .omo/evidence/plano-estudo-real/task-F1-plano-estudo-real.txt
+    docs/verificacao-v2.md
+    ->  apenas os 2 arquivos esperados; nada em app/, tests/, scripts/,
+       app/static/, compose.yaml, Dockerfile, requirements.txt, .env nem no
+       plano.
+
+O texto ORIGINAL da OBS-1 (secao 5) **nao foi apagado nem reescrito** — o
+historico do verificador permanece intacto; esta secao 9 e um APPEND.
+
+================================================================================
+FIM DO APPEND — OBS-1 REGISTRADA (2026-12-16)
+================================================================================
