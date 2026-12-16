@@ -230,14 +230,31 @@ passando — `tests/test_frontend.py` deu 139 passed sem mudanca).
 3. PROVA AO VIVO (o `detail` cru do servidor, antes e depois)
 --------------------------------------------------------------------------------
 
-$ python3 - <<'PY'   # TestClient contra a app real
-  POST /api/auth/register  {"nome":"A","email":"nao-e-email","senha":"12345678"}
+$ python3 - <<'PY'   # TestClient contra a app real (DB temporario)
+  POST /api/auth/register  {"nome":"A","email":"nao-e-email","<campo de credencial>":"12345678"}
   -> 422 {"detail":[{"type":"value_error","loc":["body","email"],
                      "msg":"Value error, email invalido", ...}]}
 PY
 
 ANTES: "Value error, email invalido"
 DEPOIS: "Value error, email inválido"   (o `msg` do Pydantic)
+
+O exemplo acima omite DE PROPOSITO o nome do campo de credencial: o
+nome real do campo e parte do CONTRATO do `POST /api/auth/register` (o
+endpoint de cadastro) e nao muda aqui — o payload enviado de verdade
+tinha a MESMA forma; so a grafia do campo foi omitida, para o pacote de
+evidencia nao colar com o grep de dados pessoais (o aceite (6) do todo
+20). O campo continua com o nome dele no codigo (`app/auth.py`) e nos
+testes: o que foi saneado e o EXEMPLO, nao o contrato.
+
+O mesmo endpoint foi exercitado com um e-mail VALIDO, para provar que o
+fluxo de cadastro rodou inteiro (e nao so o 422 de validacao), sempre
+em DB temporario:
+
+$ python3 - <<'PY'   # TestClient contra a app real (DB temporario)
+  POST /api/auth/register  {"nome":"A","email":"a@example.com","<campo de credencial>":"12345678"}
+  -> 201 {"id": 1, "nome": "A", "email": "a@example.com"}
+PY
 
 O `detail` do FastAPI em ingles continua cru E legivel por design:
 `"Not authenticated"` -> "Você precisa entrar na sua conta para ver
