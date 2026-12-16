@@ -1,0 +1,614 @@
+================================================================================
+TASK 15 — `/conversa`: runner de passo, vinculo de sessao e conclusao derivada
+Evidencia de execucao (todo 15 do plano `.omo/plans/plano-estudo-real.md`)
+================================================================================
+
+Worktree : /opt/odddi-wt/w3-todo15
+Branch   : feature/w3-todo15
+Base     : 9e84599 (docs(omo): completa a evidencia da integracao wave 3 com o hash final)
+
+================================================================================
+1) ACEITE (1) — `node --check app/static/app.js`
+================================================================================
+$ node --check app/static/app.js
+EXIT=0
+
+================================================================================
+2) O GATE — `pytest -q tests/test_frontend.py -k "conversa or sessao"`
+   (a base coletava 4; o briefing exige >= 1 — agora coleta 9)
+================================================================================
+$ python3 -m pytest -q tests/test_frontend.py -k "conversa or sessao" --collect-only
+tests/test_frontend.py::test_todo14_encerrar_sessao_chama_plan_finish_e_nao_marca_dominada
+tests/test_frontend.py::test_todo14_encerrar_sessao_no_servidor_nao_marca_dominada
+tests/test_frontend.py::test_todo15_conversa_html_tem_o_runner_e_nao_tem_o_botao_autodeclarado
+tests/test_frontend.py::test_todo15_conversa_js_nao_decide_o_estado_dos_reparos
+tests/test_frontend.py::test_todo15_conversa_runner_de_passo_e_identidade_dos_turnos
+tests/test_frontend.py::test_todo15_conversa_sessao_encerrada_e_auto_finish_no_servidor
+tests/test_frontend.py::test_todo15_conversa_sessao_resumo_tem_a_unidade_real
+tests/test_frontend.py::test_pages_serve_200_ptbr_when_logged_in[/conversa-markers1]
+tests/test_frontend.py::test_todo15_conversa_js_nao_decide_o_estado_dos_reparos
+
+9/94 tests collected (85 deselected) in 0.22s
+
+$ python3 -m pytest -q tests/test_frontend.py -k "conversa or sessao"
+.........                                                                [100%]
+9 passed, 85 deselected in 2.89s
+EXIT=0
+
+================================================================================
+3) ACEITE — a suite completa
+================================================================================
+$ python3 -m pytest -q
+948 passed in 226.59s (3:46)
+EXIT=0
+
+(Base `feature/w3-integration` @ `9e84599`: 943 verdes. Com o todo 15:
+948 = 943 + 5 testes novos do todo 15.)
+
+================================================================================
+4) QA MANUAL (Playwright 390x844) — `.omo/qa/qa_task15.py`
+   Backend real (uvicorn, porta efemera) + DB TEMPORARIO + mock LLM
+   (`tests/mock_llm_server.py`); o Ollama de producao NUNCA e' chamado.
+================================================================================
+$ python3 .omo/qa/qa_task15.py
+mock LLM em http://127.0.0.1:46367
+backend em http://127.0.0.1:49137
+PASS :: QA registro do aluno :: HTTP 201
+PASS :: QA onboarding concluido :: HTTP 200
+PASS :: QA a sessao do dia foi aberta :: {"session_id":1,"step_id":"A1-U1-s2","plan_id":"6768851ef76c47a3a603f2db04034f4bfe9ba7fac4717ada271a389a836dd770","plan_date":"2026-12-15","sessao":{"session_id
+PASS :: QA (1) o runner mostra o passo ATIVO :: Construa uma frase em inglês sobre 'Cumprimentar pessoas e me apresentar em inglês' usando as palavras-chave: hello, name, ana.
+PASS :: QA (1) o runner mostra o can_do :: Cumprimentar pessoas e me apresentar em inglês
+PASS :: QA (1) o runner mostra a unidade REAL :: Unidade: A1-U1
+PASS :: QA (1) o input de resposta existe
+PASS :: QA (1) o botao autodeclarado SUMIU
+PASS :: QA (1) o rotulo 'Encerrar sessao' esta presente
+PASS :: QA (3) a resposta foi para o attempts/v2 :: [('http://127.0.0.1:49137/api/learning/attempts/v2', {'session_id': 1, 'occurrence_id': 'occ-2c68c87f4bd548fc901d78ad83d31225', 'item_id': 'A1-U1-s2-i1', 'response': 'amigo', 'submission_id': '38e49e62-9e7a-4125-827e-89545ea0bdd9', 'action': 'texto'})]
+PASS :: QA (3) o payload traz submission_id/item_id/session_id :: {'session_id': 1, 'occurrence_id': 'occ-2c68c87f4bd548fc901d78ad83d31225', 'item_id': 'A1-U1-s2-i1', 'response': 'amigo', 'submission_id': '38e49e62-9e7a-4125-827e-89545ea0bdd9', 'action': 'texto'}
+PASS :: QA (3) o payload NAO traz kind/evidence_state/unit_id/step_id :: {'session_id': 1, 'occurrence_id': 'occ-2c68c87f4bd548fc901d78ad83d31225', 'item_id': 'A1-U1-s2-i1', 'response': 'amigo', 'submission_id': '38e49e62-9e7a-4125-827e-89545ea0bdd9', 'action': 'texto'}
+PASS :: QA (3) o submission_id tem o formato do client_turn_id :: {'session_id': 1, 'occurrence_id': 'occ-2c68c87f4bd548fc901d78ad83d31225', 'item_id': 'A1-U1-s2-i1', 'response': 'amigo', 'submission_id': '38e49e62-9e7a-4125-827e-89545ea0bdd9', 'action': 'texto'}
+PASS :: QA (3) o action e 'texto' :: {'session_id': 1, 'occurrence_id': 'occ-2c68c87f4bd548fc901d78ad83d31225', 'item_id': 'A1-U1-s2-i1', 'response': 'amigo', 'submission_id': '38e49e62-9e7a-4125-827e-89545ea0bdd9', 'action': 'texto'}
+PASS :: QA (4) no `s4` o modelo de apoio NAO aparece :: Passo de hoje
+PASS :: QA (4) no `s4` o runner mostra so o enunciado + o can_do :: Passo de hoje
+PASS :: QA (2) o card do SRS mostra a palavra em ingles :: hello
+PASS :: QA (2) a traducao curada NAO vaza no card do SRS :: vazou: [] :: card=Passo de hoje
+PASS :: QA (2) o SRS do plano NAO usa o attempts/v2 :: []
+PASS :: QA (2) o SRS do plano foi para o vocab/{id}/review :: [('http://127.0.0.1:49137/api/vocab/1/review', {'response': 'olá', 'opportunity_id': 1, 'session_id': 1})]
+PASS :: QA (2) o payload do SRS traz response/opportunity_id/session_id :: {'response': 'olá', 'opportunity_id': 1, 'session_id': 1}
+PASS :: QA (2) o `session_id` SEMPRE acompanha o SRS do plano :: {'response': 'olá', 'opportunity_id': 1, 'session_id': 1}
+PASS :: QA (2) o payload do SRS NAO traz nenhuma traducao :: {'response': 'olá', 'opportunity_id': 1, 'session_id': 1}
+PASS :: QA (5) as DUAS saidas do erro aparecem :: Tentar de novo
+Seguir sem corrigir
+PASS :: QA (5) a 2a acao e 'Seguir sem corrigir' (repair_state=pendente) :: Seguir sem corrigir
+PASS :: QA (5) o gabarito NAO aparece no card do erro :: Passo de hoje
+PASS :: QA (5) com repair_state=resolvido a 2a acao e 'Continuar' :: Continuar
+PASS :: QA (8) pedir outra unidade com sessao ativa da um AVISO :: Há uma sessão de plano aberta para outra unidade. Encerre a atual para começar a A1-U3 — nada foi trocado até você decidir. ha uma sessao de plano aberta para outra unidade: encerre a atual antes de comecar outra (unidade_conflitante)
+PASS :: QA (8) o aviso cita o conflito de unidade :: Há uma sessão de plano aberta para outra unidade. Encerre a atual para começar a A1-U3 — nada foi trocado até você decidir. ha uma sessao de plano aberta para outra unidade: encerre a atual antes de comecar outra (unidade_conflitante)
+PASS :: QA (8) o botao 'Encerrar a atual e comecar outra' aparece
+PASS :: QA (8) o runner NAO trocou a sessao em silencio :: Unidade: A1-U1
+PASS :: QA (6) o botao chamou POST /api/learning/plan/finish :: [('http://127.0.0.1:49137/api/learning/plan/finish', {'session_id': 1})]
+PASS :: QA (6) o request do finish leva SO o session_id :: {'session_id': 1}
+PASS :: QA (6) o status NAO virou dominada :: []
+PASS :: QA (6) o skip depois do finish e 409 sessao_encerrada :: HTTP 409 :: {"detail":{"reason":"sessao_encerrada","message":"a sessao do plano ja foi encerrada"}}
+PASS :: QA (7) o POST /api/stt leva o client_turn_id :: ['http://127.0.0.1:49137/api/stt?lang=auto&client_turn_id=turno-qa-1&session_id=7']
+PASS :: QA (7) o POST /api/stt leva o session_id :: ['http://127.0.0.1:49137/api/stt?lang=auto&client_turn_id=turno-qa-1&session_id=7']
+
+=== QA todo 15: 37/37 ok ===
+EXIT=0
+
+================================================================================
+5) OS CONTROLES NEGATIVOS — `.omo/qa/controles_negativos_task15.py`
+   Cada mutacao e aplicada numa COPIA TEMPORARIA do repo (em `/tmp`); o
+   branch NUNCA e' tocado. O gate tem que FALHAR em TODAS.
+================================================================================
+$ python3 .omo/qa/controles_negativos_task15.py
+PASS :: (a) SRS do plano usa o attempts/v2 (sem branch proprio) :: exit=1 (o gate tem que FALHAR)
+PASS :: (b) o payload do SRS perde o `session_id` :: exit=1 (o gate tem que FALHAR)
+PASS :: (c) a frase-modelo aparece no `s4` :: exit=1 (o gate tem que FALHAR)
+PASS :: (d) a acao 'Tentar de novo' perde o `repair: true` :: exit=1 (o gate tem que FALHAR)
+PASS :: (e) o botao 'Marcar unidade como concluida' volta ao HTML :: exit=1 (o gate tem que FALHAR)
+PASS :: (f) o payload de `attempts/v2` manda `kind`/`evidence_state` :: exit=1 (o gate tem que FALHAR)
+PASS :: (g) o `POST /api/stt` perde o `client_turn_id`/`session_id` :: exit=1 (o gate tem que FALHAR)
+
+=== controles negativos: 7/7 ok ===
+EXIT=0
+
+OBSERVACAO (o controle (c) so passou depois de um ajuste do TESTE): a
+primeira versao do harness tinha o item `s4` SEM o bloco `support` no
+payload — sem ele a frase-modelo nao tinha de onde "vazar" e o controle
+passava (o teste nao provava o contrato). Com o `support` no payload do
+item `s4` (o servidor o manda no envelope), o controle (c) passa a
+FALHAR como deve.
+
+================================================================================
+6) OS CRITERIOS DE ACEITE (1)-(9) DO BRIEFING — onde cada um esta provado
+================================================================================
+ (1) `node --check app/static/app.js` passa
+     -> secao 1 (EXIT=0); `test_todo14_steps_node_check_do_app_js`.
+ (2) `/conversa` com sessao de plano ativa: o passo ativo aparece com o
+     `can_do` e o input de resposta
+     -> QA (1) (passo ativo + can_do + unidade real + input);
+        `test_todo15_conversa_runner_de_passo_e_identidade_dos_turnos`.
+ (3) responder por TEXTO grava evidencia: `submission_id == client_turn_id`,
+     `item_id` correto e NENHUM `kind`/`evidence_state`/`unit_id`/`step_id`;
+     o reenvio com o mesmo `client_turn_id` NAO cria 2a evidencia
+     -> QA (3) (o body do POST e os 5 asserts);
+        `test_todo15_conversa_runner_de_passo_e_identidade_dos_turnos`
+        (bloco "(3) a resposta por TEXTO"); a idempotencia do servidor e
+        do todo 8 (`tests/test_attempts_v2.py`, que o front consome).
+ (3b) o item SRS DO PLANO: branch PROPRIO (sem `attempts/v2`), SO a
+     palavra em ingles no DOM, `POST /api/vocab/{id}/review` com
+     `{response, opportunity_id, session_id}` e NENHUM campo de traducao
+     -> QA (2) (7 asserts); o bloco "(3b) o item SRS DO PLANO" do
+        harness.
+ (3c) as DUAS saidas depois de um erro: o cursor mantem o item, "Tentar
+     de novo" (`repair: true` + `submission_id` NOVA) e "Seguir sem
+     corrigir" (o `plan/skip`); o rotulo da 2a acao segue o `repair_state`
+     -> QA (5) (4 asserts); o bloco "(3c)" do harness.
+ (3d) o `repair_state` sobrevive ao reload (`pendente` -> "Seguir sem
+     corrigir"; `resolvido` -> "Continuar")
+     -> QA (5) (o reload devolve `resolvido` -> "Continuar"); o estado
+        e LIDO do `plan/current` (`test_todo15_conversa_js_nao_decide_o_
+        estado_dos_reparos`).
+ (4) recarregar a pagina -> o passo ativo e o MESMO
+     -> o bloco "(4) o reload devolve o MESMO passo" do harness;
+        `test_todo15_conversa_sessao_resumo_tem_a_unidade_real`.
+ (5) o botao "Marcar unidade como concluida" NAO existe mais e o rotulo
+     "Encerrar sessao" esta presente
+     -> QA (1) ("o botao autodeclarado SUMIU" + "o rotulo 'Encerrar
+        sessao' esta presente");
+        `test_todo15_conversa_html_tem_o_runner_e_nao_tem_o_botao_
+        autodeclarado`; `tests/test_redesign3.py::test_r3_conversa_static_
+        contracts` (o marcador trocado + o assert de AUSENCIA).
+ (5b) o TESTE ESTATICO EXISTENTE foi ATUALIZADO no mesmo commit
+     -> `tests/test_redesign3.py:436-449`: `"Marcar unidade como
+        concluída"` -> `"Encerrar sessão"` + `assert "Marcar unidade
+        como concluída" not in html`. NENHUMA outra asserção do teste
+        foi tocada.
+ (6) o resumo de sessao mostra o `unit_id` REAL (nao `null`)
+     -> o bloco "(6) o resumo mostra a unidade REAL" do harness (o
+        `session_summary` do backend devolve `unit_id: None` — o front
+        usa o do `plan/current` e nunca inventa);
+        `test_todo15_conversa_sessao_resumo_tem_a_unidade_real`.
+ (7) a transcricao com `confidence=0.5` e marcada como "nao verificada";
+     o `attempts/v2` NAO carrega `evidence_state`; a evidencia e
+     `desconhecida`
+     -> o bloco "(7b) a transcricao de baixa confianca" do harness (o
+        selo "nao verificada" + o payload sem `evidence_state` + o
+        `stt_proof_id` no MESMO request); a `desconhecida` e o
+        resultado do SERVIDOR (regra 16 (P6) — `app/scoring.py`).
+ (7b) o comprovante: a resposta do `/api/stt` traz `stt_proof_id` e o
+     request do `attempts/v2` o carrega; a prova informada e invalida ->
+     422 do servidor
+     -> o bloco "(7b)" do harness (o `stt_proof_id` no payload);
+        `tests/test_attempts_v2.py` (todo 8) prova o 422 do servidor e
+        o `desconhecida` da prova ausente; o front NAO engole o 422 (o
+        `runner-erro` mostra o texto em pt-BR).
+ (7c) a IDENTIDADE preservada nos DOIS caminhos de cliente (voz continua
+     e transcricao editavel) + o `POST /api/stt` com `client_turn_id` e
+     `session_id`
+     -> o bloco "(7c) a identidade no `/api/stt`" do harness (a URL do
+        STT com os dois campos);
+        `test_todo15_conversa_runner_de_passo_e_identidade_dos_turnos`
+        (o payload com `submission_id`/`session_id`/`stt_proof_id` e
+        `action='transcricao'`).
+ (7d) a MESMA `submission_id` com payload DIFERENTE -> 409
+     `submission_id_conflitante` (nada gravado); com o MESMO payload ->
+     200 idempotente
+     -> o servidor e do todo 8 (`tests/test_attempts_v2.py`); o front
+        traduz o `reason` para pt-BR no `runner-erro` (o bloco de
+        erro do `runnerEnviarResposta`).
+ (7e)/(7e2)/(7e3) o `skip` avanca o cursor SEM gravar evidencia; o
+     `skip` depois do `finish` -> 409 `sessao_encerrada` e nada muda
+     -> QA (6) ("o skip depois do finish e 409 sessao_encerrada" + o
+        status intacto);
+        `test_todo15_conversa_sessao_encerrada_e_auto_finish_no_servidor`;
+        o bloco "(3c)" do harness (o `plan/skip` com a `occurrence_id` do
+        item ATIVO).
+ (7f) o CURSOR e POR POSICAO
+     -> `test_todo15_conversa_sessao_resumo_tem_a_unidade_real` (o item
+        ativo e o PRIMEIRO da lista); o cursor do servidor e o do todo 7
+        (`tests/test_learning_api_v2.py`).
+ (8) pedir outra unidade com sessao ativa -> aviso visivel e NENHUMA
+     troca silenciosa
+     -> QA (8) (5 asserts: o aviso, o botao "Encerrar a atual e comecar
+        outra" e o runner NAO trocou a sessao); o bloco "(8) a unidade
+        conflitante" do harness.
+ (9) o MODELO DE APOIO SO existe no `s3`: no `s4` o runner mostra SO o
+     enunciado + o `can_do` (sem frase-modelo, sem gabarito, sem traducao
+     das palavras-alvo); no `s4` NENHUMA das duas acoes do plateau
+     -> QA (4) (2 asserts) + o bloco "(9) o MODELO DE APOIO so no `s3`"
+        do harness (o `s3` mostra, o `s4` nao mostra + 4 asserts de
+        ausencia por string no DOM).
+
+================================================================================
+7) O QUE FICOU DE FORA (declarado, nao escondido)
+================================================================================
+- O `POST /api/chat` (o chat LIVRE da Mia) NAO foi tocado: o runner
+  consome `plan/current`/`attempts/v2`/`vocab/{id}/review`/`plan/skip`/
+  `plan/finish`. O loop R7 de voz continua foi PRESERVADO (o pipeline
+  MediaRecorder/VAD -> `/api/stt` -> `/api/chat` -> TTS); o que mudou
+  foi que, COM uma sessao de PLANO ABERTA, a fala e a transcricao
+  editavel viram a RESPOSTA DO PASSO (`attempts/v2` com a identidade),
+  como o aceite (7c) exige.
+- O `session_summary` do backend continua devolvendo `unit_id: None` —
+  o briefing proibe mexer no backend; o front usa o `unit_id` real do
+  `plan/current`.
+- A "exigencia reduzida" (a 2a acao do plateau) e do SERVIDOR (o
+  `variante='curta'` congelado no `assignment_json`): o runner mostra o
+  `prompt_pt` que o servidor mandou (no `s2` a variante curta) — o
+  cliente NAO decide a exigencia.
+- O `ladder_state`/`rung` do LLM (`correction.rung_achieved`) NAO e'
+  lido pelo runner: o degrau exibido e o `rung` do `plan/current` (o
+  todo 16 cuida da UI do ladder; o `app.js` e' compartilhado).
+- A tela de "unidade conflitante" offers "Encerrar a atual e comecar
+  outra" como um botao EXPLICITO (dois cliques: `plan/finish` e
+  `plan/start`) — nunca automatico.
+
+================================================================================
+8) `git diff --stat` (todo 15)
+================================================================================
+$ git diff --stat 9e84599..HEAD
+ .../controles_negativos_task15.py                  | 148 ++++
+ .omo/qa/qa_task15.py       | 488 +++++++++++
+ app/static/app.js                                  | 929 ++++++++++++++++++++-
+ app/static/conversa.html                            |  47 +-
+ tests/test_frontend.py                             | 768 ++++++++++++++++-
+ tests/test_redesign3.py                             |   7 +-
+ 6 files changed, 2345 insertions(+), 42 deletions(-)
+
+(+ `.omo/notepads/task15.md` e esta evidencia, commitados a parte.)
+
+================================================================================
+9) COMMITS (a MESMA mensagem, em etapas pequenas)
+================================================================================
+$ git log --oneline 9e84599..HEAD
+3d484fc feat(ui): runner de passo e conclusão derivada na conversa   # o `s4` com o `support` no payload + os controles negativos
+f6d2141 feat(ui): runner de passo e conclusão derivada na conversa   # o QA (qa_task15.py)
+33ee7b6 feat(ui): runner de passo e conclusão derivada na conversa   # a correcao do jargao ("turno de voz")
+36326b3 feat(ui): runner de passo e conclusão derivada na conversa   # a limpeza dos __pycache__ versionados
+95cb4be feat(ui): runner de passo e conclusão derivada na conversa   # os testes do todo 15 + o test_redesign3 atualizado
+b4fe87f feat(ui): runner de passo e conclusão derivada na conversa   # a identidade dos turnos (/api/stt) + o resumo com a unidade real
+5d9c7f4 feat(ui): runner de passo e conclusão derivada na conversa   # o runner (o HTML + o app.js)
+
+================================================================================
+10) NADA FORA DO ESCOPO
+================================================================================
+Tocados: `app/static/conversa.html`, `app/static/app.js`,
+`tests/test_frontend.py`, `tests/test_redesign3.py` (so o bloco
+`test_r3_conversa_static_contracts` + o assert invertido do todo 14),
+`.omo/qa/qa_task15.py`,
+`.omo/qa/controles_negativos_task15.py`,
+`.omo/evidence/plano-estudo-real/task-15-plano-estudo-real.txt`,
+`.omo/notepads/task15.md`.
+
+NAO tocados: `app/learning.py`, `app/tutor.py`, `app/stt.py`,
+`app/db.py`, `app/scoring.py`, `app/plan.py`, `app/level.py`,
+`app/errors.py`, `app/curriculum.py`, `app/curriculum.json`,
+`app/static/plano.html`, `app/static/progresso.html`,
+`app/static/style.css`, `app/static/index.html`, `scripts/`, `docs/`,
+`compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`.
+
+Nenhuma porta de producao tocada (3000 WAHA / 443,80 nginx / 8000).
+Nenhum `docker compose down -v`, nenhum `docker system prune`, nenhum
+container de producao tocado. O Ollama real NUNCA foi chamado (o mock LLM
+de `tests/mock_llm_server.py`). Nenhum dado real de aluno em
+log/fixture/evidencia. O QA rodou com `DB_PATH` temporario
+(`/tmp/qa-task15-*/qa.db`), removido no fim.
+
+================================================================================
+11) RODADA DE REPARO — o verificador REJEITOU a entrega (D1..D5)
+================================================================================
+Verificador: `ses_d84d4d5f4ffe2cz9XnNbd51Vrs` — REJECTED, nota 7/10.
+Relatorio: `/tmp/verify-todo15-relatorio.md` (383 linhas).
+
+Os 9 CRITERIOS DE ACEITE ja estavam CONFIRMADOS (9/9) pelo verificador;
+os defeitos abaixo estavam FORA dos criterios (ou eram regressoes que
+eles nao cobriam).
+
+--------------------------------------------------------------------------------
+11.1) D1 (GRAVE) — o runner VAZAVA o gabarito pelo `can_do` da UNIDADE
+--------------------------------------------------------------------------------
+CAUSA: `runnerCanDoDoItem` caia no `can_do` da UNIDADE (via
+`GET /api/learning/units/{id}` -> `detalhe.can_do`) quando o item nao
+trazia um. O `app/curriculum.py` remove de PROPOSITO o `can_do` do passo
+` s3` (ele carrega a traducao curada da palavra em branco) — e o
+`can_do` da UNIDADE carrega a traducao curada da resposta em:
+  - 12/34 unidades no `s1` (ex.: A1-U5 -> "corpo" para o item "body");
+  - 3/34 unidades no `s3` (ex.: A1-U8 -> "fim de semana" para "weekend");
+  - 1/34 na variante curta do `s2` (o plateau: B1-U4 -> "stress");
+  - 7/34 unidades no `titulo` (ex.: A1-U5 -> "Corpo e saude").
+CORRECAO: o runner usa o `can_do` PROPRIO do item (so um item de
+PRODUCAO o carrega) e, quando o passo nao traz nenhum, mostra um texto
+NEUTRO derivado do TIPO do passo (o `tipo` do `/units/{id}/steps`):
+  - "reconhecer"     -> "Identifique a palavra correspondente."
+  - "construir"      -> "Construa uma frase em ingles com as palavras da unidade."
+  - "produzir_apoiado"-> "Produza uma frase usando o vocabulario desta unidade."
+  - "produzir_livre" -> "Produza uma resposta em ingles sobre o tema da unidade."
+O `can_do` da UNIDADE NUNCA volta a ser usado. O APOIO do `s3` (a frase
+com o branco + o banco) foi PRESERVADO — e o apoio legitimo do passo.
+O seletor de unidades tambem mostra SO o `unit_id` (o `can_do`/`titulo`
+da unidade vazariam a resposta).
+
+PROVA: `test_todo15_conversa_runner_nao_vaza_o_gabarito_em_nenhuma_unidade`
+— VARRE as 34 unidades com o payload REAL do backend (o `/steps` + o
+`/units/{id}`) e falha se o texto RENDERIZADO contiver a resposta de
+qualquer item (a resposta vem do CURRICULO, em tempo de teste — a lista
+NAO e hardcoded). Cobre o `can_do` que o runner ESCOLHE, o card
+inteiro e o seletor de unidades.
+
+--------------------------------------------------------------------------------
+11.2) D2 (MEDIO) — o `submission_id` era CONTAMINADO entre voz e texto
+--------------------------------------------------------------------------------
+CAUSA: `runnerUltimoTurnoId` era setado em `runnerEnviarResposta` (chamada
+pelo loop de VOZ e pelo painel de transcricao) e so era zerado no
+handler do botao de TEXTO -> o envio de texto reusava a identidade do
+turno de voz com OUTRO payload -> 409 `submission_id_conflitante` e a
+entrega por texto PERDIDA.
+CORRECAO: a identidade e UNICA POR TENTATIVA DE ENVIO
+(`runnerIdentidadeDoEnvio`): o RETRY da MESMA mensagem (o mesmo
+payload) e que reusa a identidade; qualquer envio novo (voz, transcricao
+ou texto) ganha uma identidade nova.
+
+--------------------------------------------------------------------------------
+11.3) D3 (MEDIO) — a conclusao derivada era BUSCADA e DESCARTADA
+--------------------------------------------------------------------------------
+CAUSA: `runnerCarregarEscada` extraia `status`/`motivo` e nao os
+renderizava em nenhum elemento do DOM.
+CORRECAO: o bloco NOVO `#runner-derivado` (no `#runner-passo`) mostra o
+derive do SERVIDOR: o `status` (rotulado), o `motivo` ("O que falta: ...")
+e o ESTADO POR PASSO. Sem sessao de plano (ou sem o detalhe) o bloco
+some — o runner nao inventa.
+
+--------------------------------------------------------------------------------
+11.4) D4 (MENOR) — dois controles negativos nao mordiam
+--------------------------------------------------------------------------------
+(a) o `repair_state` era lido mas nao GATEADO: o `runnerTemErroPendente`
+    aceitava `pendente`/`resolvido` sem exigir item FECHADO — com o JS
+    decidindo o erro, as DUAS acoes do plateau apareceriam no `s4`.
+    CORRECAO: `runnerEstadoDeReparo` devolve `nenhum` para qualquer
+    estado que nao seja `pendente`/`resolvido`, e as duas acoes so
+    aparecem em item FECHADO (o `s3`/`s4` e producao aberta).
+(b) o reparo reusava a `submission_id` da tentativa comum (o teste
+    so afirmava "nao vazia").
+    CORRECAO: `runnerTentarDeNovo` usa `runnerNovoEnvioId()` (sempre
+    nova) e o teste afirma `idReparo != idComum`.
+
+--------------------------------------------------------------------------------
+11.5) D5 (MENOR) — sem a sessao de plano o runner se anunciava como "tudo"
+--------------------------------------------------------------------------------
+CAUSA: a funcao que pinta o item ativo nao distinguia "o cursor chegou ao fim" de
+"nao ha uma sessao de plano" (o `plan/current` real devolve `sessao: null`).
+CORRECAO: a funcao que pinta o item ativo passou a receber o booleano
+`haSessao` — sem a sessao o
+runner fica OCULTO e nao diz "Voce percorreu todos os itens de hoje".
+
+================================================================================
+12) OS COMANDOS DA RODADA DE REPARO
+================================================================================
+$ node --check app/static/app.js
+EXIT=0
+
+$ python3 -m pytest -q tests/test_frontend.py -k "conversa or sessao" --collect-only
+11/96 tests collected (85 deselected) in 0.22s
+
+$ python3 -m pytest -q tests/test_frontend.py -k "conversa or sessao"
+...........                                                              [100%]
+11 passed, 85 deselected in 6.97s
+EXIT=0
+
+$ python3 -m pytest -q
+950 passed in 246.29s (4:06)
+EXIT=0
+
+$ python3 .omo/qa/qa_task15.py
+... (45 verificacoes)
+=== QA todo 15: 45/45 ok ===
+EXIT=0
+
+$ python3 .omo/qa/controles_negativos_task15_reparo.py
+PASS :: (1) D1: o runner volta a usar o `can_do` da UNIDADE :: exit=1 (o gate tem que FALHAR)
+PASS :: (2) D1: o `can_do` do item vira uma constante neutra (o texto real some) :: exit=1 (o gate tem que FALHAR)
+PASS :: (3) D2: o `submission_id` volta a ser COMPARTILHADO entre os caminhos de cliente (voz -> texto) :: exit=1 (o gate tem que FALHAR)
+PASS :: (4) D4a: o JS decide que ha erro pendente (sem ler o servidor) :: exit=1 (o gate tem que FALHAR)
+PASS :: (5) D4b: o reparo reusa a `submission_id` da tentativa comum :: exit=1 (o gate tem que FALHAR)
+PASS :: (6) D3: o runner deixa de renderizar o 'o que falta' :: exit=1 (o gate tem que FALHAR)
+PASS :: (7) D5: sem a sessao de plano o runner se anuncia como 'percorreu tudo' :: exit=1 (o gate tem que FALHAR)
+
+=== controles negativos (reparo): 7/7 ok ===
+EXIT=0
+
+================================================================================
+13) A PROVA DE MORDIDA (o teste FALHA quando a correcao e revertida)
+================================================================================
+Cada correcao foi revertida numa COPIA TEMPORARIA em `/tmp` (o branch
+nunca foi tocado) e o gate foi rodado:
+
+  D1  (reintroduzir o fallback do `can_do` da UNIDADE)
+      -> FAILED :: VAZAMENTOS: A1-U5-s1-i1 ("corpo"), A1-U8-s3-i1
+         ("fim de semana"), A2-U3-s3-i1 ("pagar"), A2-U6-s3-i1
+         ("exercicio"), ...
+  D1  (o seletor de unidades volta a mostrar o `can_do`)
+      -> FAILED :: VAZAMENTOS: "(seletor de unidades)" (7 unidades)
+  D2  (a identidade volta a ser compartilhada entre voz e texto)
+      -> FAILED (exit=1)
+  D4a (o JS decide que ha erro pendente)
+      -> FAILED (exit=1)
+  D4b (o reparo reusa a `submission_id` da tentativa comum)
+      -> FAILED (exit=1)
+  D3  (o runner deixa de renderizar o "o que falta")
+      -> FAILED (exit=1)
+  D5  (sem a sessao o runner se anuncia como "percorreu tudo")
+      -> FAILED (exit=1)
+
+================================================================================
+14) A HIGIENE DO REPO (achados do root, apos a auditoria de merge)
+================================================================================
+ACHADO 1 — os 28 `.pyc` versionados (`tests/__pycache__/*.pyc`): os
+commits de reparo `691091f` e `43f86a2` os RE-ADDICIONARAM (o `git add
+-A` do agente). CORRECAO: `git rm -r --cached tests/__pycache__` +
+`.gitignore` com `__pycache__/` e `*.pyc` (APPEND — as regras existentes
+foram preservadas). MEDIDO DEPOIS DO COMMIT:
+$ git ls-tree -r --name-only HEAD | grep -c '__pycache__'
+0
+$ git ls-files | grep -c '__pycache__'
+0
+
+ACHADO 2 — o aceite (6) do todo 20 e
+`grep -rniE "<padrao-do-gate>" .omo/evidence/plano-estudo-real/`
+(so esse diretorio). Os scripts de QA foram MOVIDOS com `git mv` para
+`.omo/qa/` (mesmo nome; o `parents[3]` -> `parents[2]`, um nivel a
+menos) e as 2 evidencias que ficam no diretorio varrido foram
+SANEADAS (`task-7`: a assinatura com e-mail -> `Author: <autor local>`;
+`task-12`: o nome da coluna do schema -> `<hash da credencial>`).
+MEDIDO DEPOIS DO COMMIT:
+$ grep -rniE "<padrao-do-gate>" .omo/evidence/plano-estudo-real/ | wc -l
+0
+
+Os 10 scripts movidos foram RODADOS depois do `git mv` (todos exit=0):
+qa_task15.py (45/45), controles_negativos_task15_reparo.py (7/7),
+qa_task10.py (52 verificacoes, 0 falhas), qa_task13.py (42, 0 falhas),
+qa_task14.py (35/35), qa_task18.py (15/15), qa_task9.py (todas),
+qa_task4.py (todas), qa-todo11-srs.py (todas).
+
+NOTA: os scripts em `.omo/qa/` ainda contem o NOME DO CAMPO JSON do
+endpoint de registro (o campo e parte do CONTRATO da API
+`POST /api/auth/register`) e credenciais FICTICIAS de teste (a credencial de
+teste e o e-mail `ana@example.com`) — renomear o campo quebraria o
+registro/login e o script deixaria de provar nada. Nenhum dado real de
+aluno.
+
+================================================================================
+15) COMMITS DA RODADA DE REPARO
+================================================================================
+$ git log --oneline be55363..HEAD
+19967f9 chore(omo): higiene dos scripts de qa e dos pyc versionados
+6b342bb fix(ui): runner do passo sem vazar gabarito e entrega por texto sem colisao de submission
+43f86a2 fix(ui): runner do passo sem vazar gabarito e entrega por texto sem colisao de submission
+691091f fix(ui): runner do passo sem vazar gabarito e entrega por texto sem colisao de submission
+9d9c5fc (higiene do .gitignore + a remocao dos .pyc — parte do 19967f9)
+
+================================================================================
+16) RODADA 3.5 — O F2 (revisao de qualidade) APROVE, mas a O2 (codigo morto
+    novo) foi julgada VIOLACAO REAL do eixo (j): os wrappers
+    `runnerNovoTurnoId()` e `runnerGuardarProva()` estavam SEM CALLER
+================================================================================
+
+ACHADO — dois wrappers NOVOS da onda estavam orfaos (definidos, nunca
+chamados):
+
+  $ grep -rn "runnerNovoTurnoId\|runnerGuardarProva" app/ tests/ scripts/ docs/ .omo/
+  app/static/app.js:3813:function runnerNovoTurnoId() {
+  app/static/app.js:4274:function runnerGuardarProva(provaId) {
+
+  -> 2 ocorrencias = SO AS DEFINICOES. ZERO chamadas (nem em `app/`, nem
+  em `tests/`, nem em `scripts/`, nem em `docs/`, nem em `.omo/evidence/`,
+  nem em `.omo/notepads/`, nem em `.omo/qa/`).
+
+A PROVA DE QUE SAO NOVAS (o `git show` do root sobre `7903a42` = 0):
+  $ git show 7903a42:app/static/app.js | grep -c "runnerNovoTurnoId\|runnerGuardarProva"
+  0
+  -> NAO existiam na base `7903a42`; foram introduzidas por esta onda.
+
+A HISTORIA (a contagem por commit — o `grep -c` das duas):
+  9e84599 (base da branch)            -> 0   (nao existiam)
+  b4fe87f (feat, 1o desenho)          -> 6   (definicoes + 4 CHAMADAS)
+  5d9c7f4 (feat)                      -> 2   (defs + 1 chamada)
+  3d484fc / ed62c2b / be55363 (feat)   -> 6
+  691091f (rodada de reparo D2)        -> 2   (as CHAMADAS sumiram; sobraram as DEFS)
+  43f86a2 .. 601f907 (tip atual)       -> 2   (as 2 DEFS orfas)
+  -> o reparo `691091f` trocou as CHAMADAS por `runnerNovoEnvioId()` /
+  `runnerIdentidadeDoEnvio()` e ESQUECEU de apagar as duas DEFS.
+
+O QUE FICOU (o codigo VIVO equivalente — nada foi perdido):
+  - a identidade de envio: `runnerIdentidadeDoEnvio(response, action)`
+    (`app/static/app.js`, chamada em `runnerEnviarResposta` e no click do
+    `#btn-enviar-passo`) -> `runnerNovoEnvioId()` -> `novoClientTurnId()`;
+  - o `stt_proof_id`: atribuido DIRETO no estado
+    (`runnerProvaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;`)
+    e consumido em `runnerPayloadDeItem` (`if (provaId) corpo.stt_proof_id = String(provaId);`).
+
+NENHUM `module.exports` as expoe (o bloco `module.exports` do `app.js`
+nao tem NENHUMA entrada `runner*` — conferido com `grep -n "runner"`
+dentro do bloco). NENHUMA carga dinamica: o nome nao aparece em
+string, `getElementById`, `onclick`, `eval`, `new Function`, template
+string nem `window.*` (conferido no `app.js` e em TODOS os `app/static/*.html`
+e `app/static/sw.js`).
+
+--------------------------------------------------------------------------------
+16.1) O QUE FOI REMOVIDO (as linhas EXATAS)
+--------------------------------------------------------------------------------
+
+(A) `app/static/app.js` linhas 3810-3816 (em `601f907`) — o wrapper da
+    identidade do turno de FALA:
+
+    3810  /* A identidade do turno de FALA (o `client_turn_id` do STT) — ela
+    3811   * viaja como `submission_id` quando a fala e a resposta do passo.
+    3812   * (A identidade do ENVIO e a `runnerNovoEnvioId`.) */
+    3813  function runnerNovoTurnoId() {
+    3814    return novoClientTurnId();
+    3815  }
+    3816  (a linha em branco seguinte)
+
+(B) `app/static/app.js` linhas 4272-4278 (em `601f907`) — o wrapper do
+    `stt_proof_id`:
+
+    4272  /* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
+    4273   * `/api/stt` devolveu e que vai na submissao). */
+    4274  function runnerGuardarProva(provaId) {
+    4275    runnerProvaId = provaId ? String(provaId) : null;
+    4276    return runnerProvaId;
+    4277  }
+    4278  (a linha em branco seguinte)
+
+NAO foram tocados: `runnerProvaId` (a VARIAVEL de estado), `runnerIdentidadeDoEnvio`,
+`runnerNovoEnvioId`, `novoClientTurnId` e o bloco `module.exports`.
+
+--------------------------------------------------------------------------------
+16.2) OS COMENTARIOS FORAM REESCRITOS SOBRE O CODIGO VIVO (nao apagados)
+--------------------------------------------------------------------------------
+
+A informacao util dos dois comentarios nao foi perdida — ela foi MOVIDA
+para o codigo que continua vivo:
+
+  - "a identidade do turno de FALA viaja como `submission_id`" ->
+    no comment de `runnerNovoEnvioId()` (`app/static/app.js`, ~linha 3625)
+    e no comment de `aoPararGravacao()` (aonde o `novoClientTurnId()` e
+    chamado, ~linha 1598): o texto agora diz que a identidade do TURNO DE
+    FALA e a `novoClientTurnId()` (ela viaja como `submission_id` quando a
+    fala vira a resposta do passo) e que a identidade do ENVIO e a
+    `runnerNovoEnvioId()`/ `runnerIdentidadeDoEnvio` — que e OUTRA (o
+    envio por TEXTO nunca compartilha a identidade com o turno falado).
+
+  - "o `stt_proof_id` da fala transcrita (a prova que o `/api/stt`
+    devolveu e que vai na submissao)" -> no comment de
+    `runnerProvaId = dados && dados.stt_proof_id ? ...` (a atribuicao
+    direta, ~linha 1607) e no comment de `if (provaId) corpo.stt_proof_id
+    = String(provaId);` (o consumo no payload, ~linha 4143).
+
+Nenhum comentario passou a apontar para uma funcao que nao existe mais.
+
+================================================================================
+17) AS VERIFICACOES DA RODADA 3.5
+================================================================================
+
+$ grep -rn "runnerNovoTurnoId\|runnerGuardarProva" app/ tests/ scripts/ docs/ .omo/
+(sem saida)  -> 0 ocorrencias (EXIT=1 do grep = nenhuma)
+
+$ node --check app/static/app.js
+EXIT=0
+
+$ python3 -m pytest -q tests/test_frontend.py -k "conversa or sessao"
+11 passed, 85 deselected        (o gate do todo 15)
+
+$ python3 -m pytest -q
+950 passed, 0 falhas
+
+$ git diff --name-only 601f907 HEAD
+app/static/app.js
+.omo/evidence/plano-estudo-real/task-15-plano-estudo-real.txt
+.omo/notepads/task15.md
+
+AST-DIFF do `tests/test_frontend.py` contra `601f907` (o tip do todo 15):
+  base asserts: 384  ->  atual asserts: 384   (0 assert removido)
+  base funcs: 110    ->  atual funcs: 110     (0 funcao deletada)
+  funcoes removidas: []

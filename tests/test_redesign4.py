@@ -14,6 +14,7 @@
 
 import ast
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -117,7 +118,11 @@ def test_sw_rota_escopo_e_guardas(client):
     assert "javascript" in resp.headers["content-type"]
     assert resp.headers.get("service-worker-allowed") == "/"
     sw = resp.text
-    assert 'CACHE_NAME = "mia-shell-v1"' in sw
+    # (todo 18 (g)) o bump do CACHE_NAME e' defensavel; o assert nao
+    # fixa a tag literal — exige a NOVA tag (a de hoje) ou a serie
+    # versionada. As demais guardas do SW continuam travadas abaixo.
+    assert re.search(r'CACHE_NAME = "mia-shell-v\d+"', sw), sw[:400]
+    assert 'CACHE_NAME = "mia-shell-v2"' in sw
     assert 'caches.match("/offline.html")' in sw          # fallback offline
     assert "caches.delete" in sw                           # limpa versoes antigas
     assert 'url.pathname.indexOf("/api/") === 0' in sw     # nunca intercepta API

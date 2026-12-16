@@ -1,0 +1,405 @@
+todo 16 — UI do ladder de reparo e cartao de correcao tolerante
+branch: feature/w3-todo16 (worktree /opt/odddi-wt/w3-todo16)
+data: 2026-12-15T16:32:22Z
+
+================================================================
+1) node --check app/static/app.js  (criterio de aceite 1)
+================================================================
+$ node --check app/static/app.js
+(sem saida: exit 0 — OK)
+exit code: 0
+
+================================================================
+2) pytest -q tests/test_frontend.py -k "correcao or ladder"
+   (QA do briefing: a contagem de testes coletados tem de ser >= 1)
+================================================================
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"
+............                                                             [100%]
+12 passed, 57 deselected in 2.07s
+
+--- coleta (--collect-only) ---
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder" --collect-only
+tests/test_frontend.py::test_ladder_correcao_tolerante_renderiza_explicacao_pt_br_sem_json_cru
+tests/test_frontend.py::test_ladder_correcao_com_explicacao_do_servidor_e_preservada
+tests/test_frontend.py::test_ladder_sem_correcao_a_conversa_segue_sem_cartao_e_sem_erro
+tests/test_frontend.py::test_ladder_os_quatro_degraus_tem_rotulo_pt_br_e_o_atual_e_visivel
+tests/test_frontend.py::test_ladder_uma_intervencao_por_turno_com_dois_erros
+tests/test_frontend.py::test_ladder_uma_familia_por_sessao_a_primeira_vence
+tests/test_frontend.py::test_ladder_o_reparo_chega_como_sugestao_e_o_degrau_e_o_do_servidor
+tests/test_frontend.py::test_ladder_a_correcao_ensinavel_mostra_original_corrigido_razao_e_proximo
+tests/test_frontend.py::test_ladder_a_transcricao_nao_vaza_nem_duplica_no_cartao_de_correcao
+tests/test_frontend.py::test_ladder_o_text_content_do_chat_nao_contem_chaves_internas
+tests/test_frontend.py::test_ladder_no_fluxo_integrado_o_degrau_exibido_e_o_do_servidor
+tests/test_frontend.py::test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm
+
+12/69 tests collected (57 deselected) in 0.21s
+
+================================================================
+3) QA Playwright 390x844 (o fluxo visual)
+   O ambiente TEM playwright (host, fora da imagem):
+   python3 -c 'import playwright' -> OK; chromium 148.0.7778.96
+================================================================
+$ python3 .omo/evidence/plano-estudo-real/qa_task16.py
+mock LLM em http://127.0.0.1:40323
+backend em http://127.0.0.1:56189
+PASS :: QA registro do aluno :: HTTP 201
+PASS :: QA onboarding concluido :: HTTP 200
+PASS :: QA plano de hoje responde :: HTTP 200
+PASS :: QA plan/start :: HTTP 200
+PASS :: QA erro na ocorrencia ativa :: HTTP 200
+PASS :: QA reparo falho :: HTTP 200
+PASS :: QA degrau do SERVIDOR avancou para 1 :: rung=1
+PASS :: QA (a) o cartao de correcao aparece
+PASS :: QA (a) o DOM nao contem '{' :: I go yesterday
+PASS :: QA (a) o DOM nao contem '}' :: I go yesterday
+PASS :: QA (a) o DOM nao contem 'null' :: I go yesterday
+PASS :: QA (a) o DOM nao contem 'undefined' :: I go yesterday
+PASS :: QA (a) o DOM nao contem '[object Object]' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'corrected' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'explanation_pt' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'rung_achieved' :: I go yesterday
+PASS :: QA (a) a explicacao esta em pt-BR :: I go yesterday
+PASS :: QA (b) os 4 degraus estao na tela :: 4 degraus
+PASS :: QA (b) os rotulos estao em pt-BR (sem nome tecnico) :: ['1\nReformulação', '2\nPergunta de esclarecimento', '3\nPista sobre a frase', '4\nExplicação da regra']
+PASS :: QA (b) o degrau ATUAL e visivel :: Agora: Pergunta de esclarecimento (degrau 2 de 4). Há um reparo esperando por você.
+PASS :: QA (f) o degrau EXIBIDO e o do SERVIDOR (1), nao a sugestao do LLM (3) :: Agora: Pergunta de esclarecimento (degrau 2 de 4). Há um reparo esperando por você.
+PASS :: QA (b) o degrau atual e o marcado na lista :: ['1']
+PASS :: QA (e) o cartao mostra o ORIGINAL :: Correção
+PASS :: QA (e) o cartao mostra o CORRIGIDO :: Correção
+PASS :: QA (e) o cartao mostra a RAZAO em pt-BR :: Correção
+PASS :: QA (e) o cartao mostra O QUE FAZER AGORA :: Correção
+PASS :: QA (f) o reparo chega como SUGESTAO (aceitar/tentar de novo) :: ['aceitar', 'tentar-de-novo']
+PASS :: QA (f) o clique nao move o degrau (so o servidor move) :: rung=1
+PASS :: QA (6) sem `correction`: sem erro na tela :: ''
+PASS :: QA (6) sem `correction`: a conversa segue :: ool." O que você estudou ontem?
+PASS :: QA (6) sem `correction`: nao nasce um cartao de correcao novo :: 1 -> 1 cartoes
+PASS :: QA (g) o cartao de correcao do turno de VOZ nao traz a transcricao :: 'I go yesterday to school' em 'Correção\n\nNível do reparo agora: Pergunta de esclarecimento.\n\nAssim em inglês: “I went yesterday to school.”\n\nPor quê: No passado, o verbo go vira went.\n\nO que '
+PASS :: QA (g) a transcricao aparece UMA vez no chat (nao duplicada) :: 1 bolhas com a transcricao
+PASS :: QA (g) o cartao do turno de TEXTO mostra o original (item (e))
+=== QA todo 16: 34/34 ok ===
+exit code: 
+
+================================================================
+4) SUITE COMPLETA (a sui��e tem que passar com 0 falhas)
+================================================================
+$ python3 -m pytest -q
+........................................................................ [ 70%]
+........................................................................ [ 78%]
+........................................................................ [ 85%]
+........................................................................ [ 93%]
+...........................................................              [100%]
+923 passed in 207.54s (0:03:27)
+
+================================================================
+5) git diff --stat (o escopo do todo 16)
+================================================================
+$ git diff --stat 16a7a03..HEAD
+ app/static/app.js        | 479 ++++++++++++++++++++++++++++-----
+ app/static/conversa.html |   6 +
+ app/static/style.css     |  51 ++++
+ tests/test_frontend.py   | 675 ++++++++++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 1143 insertions(+), 68 deletions(-)
+
+--- os arquivos do commit (nada fora do escopo) ---
+app/static/app.js
+app/static/conversa.html
+app/static/style.css
+tests/test_frontend.py
+
+================================================================
+6) RE-VERIFICACAO (apos o ajuste de ORDEM: o degrau do servidor e
+   lido ANTES de montar o cartao, para o cartao mostrar o degrau
+   vigente)
+================================================================
+$ node --check app/static/app.js
+(sem saida: exit 0 — OK)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"
+.............                                                            [100%]
+13 passed, 57 deselected in 1.89s
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder" --collect-only
+tests/test_frontend.py::test_ladder_correcao_tolerante_renderiza_explicacao_pt_br_sem_json_cru
+tests/test_frontend.py::test_ladder_correcao_com_explicacao_do_servidor_e_preservada
+tests/test_frontend.py::test_ladder_sem_correcao_a_conversa_segue_sem_cartao_e_sem_erro
+tests/test_frontend.py::test_ladder_os_quatro_degraus_tem_rotulo_pt_br_e_o_atual_e_visivel
+tests/test_frontend.py::test_ladder_uma_intervencao_por_turno_com_dois_erros
+tests/test_frontend.py::test_ladder_uma_familia_por_sessao_a_primeira_vence
+tests/test_frontend.py::test_ladder_o_reparo_chega_como_sugestao_e_o_degrau_e_o_do_servidor
+tests/test_frontend.py::test_ladder_a_correcao_ensinavel_mostra_original_corrigido_razao_e_proximo
+tests/test_frontend.py::test_ladder_a_transcricao_nao_vaza_nem_duplica_no_cartao_de_correcao
+tests/test_frontend.py::test_ladder_o_text_content_do_chat_nao_contem_chaves_internas
+tests/test_frontend.py::test_ladder_no_fluxo_integrado_o_degrau_exibido_e_o_do_servidor
+tests/test_frontend.py::test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm
+tests/test_frontend.py::test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor
+
+13/70 tests collected (57 deselected) in 0.27s
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task16.py (Playwright 390x844)
+=== QA todo 16: 34/34 ok ===
+
+$ python3 -m pytest -q   (suite completa)
+........................................................................ [ 93%]
+............................................................             [100%]
+924 passed in 237.30s (0:03:57)
+
+$ git diff --stat 16a7a03..HEAD
+ .omo/evidence/plano-estudo-real/qa_task16.py       | 403 ++++++++++++
+ .../task-16-plano-estudo-real.txt                  | 107 ++++
+ .omo/notepads/task16.md                            | 175 ++++++
+ app/static/app.js                                  | 479 +++++++++++++--
+ app/static/conversa.html                           |   6 +
+ app/static/style.css                               |  51 ++
+ tests/test_frontend.py                             | 675 ++++++++++++++++++++-
+ 7 files changed, 1828 insertions(+), 68 deletions(-)
+
+================================================================
+zsh:4: command not found: explanation_pt
+7) VERIFICACAO FINAL (apos incluir o payload SEM 
+   no QA — AC(2) do briefing)
+================================================================
+$ node --check app/static/app.js
+(sem saida: exit 0 — OK)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"
+.............                                                            [100%]
+13 passed, 57 deselected in 1.81s
+
+--- coleta ---
+tests/test_frontend.py::test_ladder_correcao_tolerante_renderiza_explicacao_pt_br_sem_json_cru
+tests/test_frontend.py::test_ladder_correcao_com_explicacao_do_servidor_e_preservada
+tests/test_frontend.py::test_ladder_sem_correcao_a_conversa_segue_sem_cartao_e_sem_erro
+tests/test_frontend.py::test_ladder_os_quatro_degraus_tem_rotulo_pt_br_e_o_atual_e_visivel
+tests/test_frontend.py::test_ladder_uma_intervencao_por_turno_com_dois_erros
+tests/test_frontend.py::test_ladder_uma_familia_por_sessao_a_primeira_vence
+tests/test_frontend.py::test_ladder_o_reparo_chega_como_sugestao_e_o_degrau_e_o_do_servidor
+tests/test_frontend.py::test_ladder_a_correcao_ensinavel_mostra_original_corrigido_razao_e_proximo
+tests/test_frontend.py::test_ladder_a_transcricao_nao_vaza_nem_duplica_no_cartao_de_correcao
+tests/test_frontend.py::test_ladder_o_text_content_do_chat_nao_contem_chaves_internas
+tests/test_frontend.py::test_ladder_no_fluxo_integrado_o_degrau_exibido_e_o_do_servidor
+tests/test_frontend.py::test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm
+tests/test_frontend.py::test_ladder_o_cartao_mostra_o_degrau_vigente_do_servidor
+
+13/70 tests collected (57 deselected) in 0.22s
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task16.py (Playwright 390x844)
+PASS :: QA registro do aluno :: HTTP 201
+PASS :: QA onboarding concluido :: HTTP 200
+PASS :: QA plano de hoje responde :: HTTP 200
+PASS :: QA plan/start :: HTTP 200
+PASS :: QA erro na ocorrencia ativa :: HTTP 200
+PASS :: QA reparo falho :: HTTP 200
+PASS :: QA degrau do SERVIDOR avancou para 1 :: rung=1
+PASS :: QA (2) o cartao aparece com o payload SEM `explanation_pt`
+PASS :: QA (2) o DOM nao contem '{' (payload sem explicacao) :: I go yesterday
+PASS :: QA (2) o DOM nao contem '}' (payload sem explicacao) :: I go yesterday
+PASS :: QA (2) o DOM nao contem 'null' (payload sem explicacao) :: I go yesterday
+PASS :: QA (2) o DOM nao contem 'undefined' (payload sem explicacao) :: I go yesterday
+PASS :: QA (2) o DOM nao contem '[object Object]' (payload sem explicacao) :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'corrected' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'explanation_pt' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'rung_achieved' :: I go yesterday
+PASS :: QA (2) a explicacao de FALLBACK esta em pt-BR (nao vazia) :: Por quê: Revise esta parte da frase: ajuste o uso das palavras e a ordem para deixar a frase mais natural em inglês.
+PASS :: QA (2) a explicacao de fallback e texto em portugues :: Por quê: Revise esta parte da frase: ajuste o uso das palavras e a ordem para deixar a frase mais natural em inglês.
+PASS :: QA (a) o cartao de correcao aparece
+PASS :: QA (a) o DOM nao contem '{' :: I go yesterday
+PASS :: QA (a) o DOM nao contem '}' :: I go yesterday
+PASS :: QA (a) o DOM nao contem 'null' :: I go yesterday
+PASS :: QA (a) o DOM nao contem 'undefined' :: I go yesterday
+PASS :: QA (a) o DOM nao contem '[object Object]' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'corrected' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'explanation_pt' :: I go yesterday
+PASS :: QA (7) o DOM nao contem a chave interna 'rung_achieved' :: I go yesterday
+PASS :: QA (a) a explicacao esta em pt-BR :: I go yesterday
+PASS :: QA (b) os 4 degraus estao na tela :: 4 degraus
+PASS :: QA (b) os rotulos estao em pt-BR (sem nome tecnico) :: ['1\nReformulação', '2\nPergunta de esclarecimento', '3\nPista sobre a frase', '4\nExplicação da regra']
+PASS :: QA (b) o degrau ATUAL e visivel :: Agora: Pergunta de esclarecimento (degrau 2 de 4). Há um reparo esperando por você.
+PASS :: QA (f) o degrau EXIBIDO e o do SERVIDOR (1), nao a sugestao do LLM (3) :: Agora: Pergunta de esclarecimento (degrau 2 de 4). Há um reparo esperando por você.
+PASS :: QA (b) o degrau atual e o marcado na lista :: ['1']
+PASS :: QA (e) o cartao mostra o ORIGINAL :: Correção
+PASS :: QA (e) o cartao mostra o CORRIGIDO :: Correção
+PASS :: QA (e) o cartao mostra a RAZAO em pt-BR :: Correção
+PASS :: QA (e) o cartao mostra O QUE FAZER AGORA :: Correção
+PASS :: QA (f) o reparo chega como SUGESTAO (aceitar/tentar de novo) :: ['aceitar', 'tentar-de-novo']
+PASS :: QA (f) o clique nao move o degrau (so o servidor move) :: rung=1
+PASS :: QA (6) sem `correction`: sem erro na tela :: ''
+PASS :: QA (6) sem `correction`: a conversa segue :: ool." O que você estudou ontem?
+PASS :: QA (6) sem `correction`: nao nasce um cartao de correcao novo :: 1 -> 1 cartoes
+PASS :: QA (g) o cartao de correcao do turno de VOZ nao traz a transcricao :: 'I go yesterday to school' em 'Correção\n\nNível do reparo agora: Pergunta de esclarecimento.\n\nAssim em inglês: “I went yesterday to school.”\n\nPor quê: No passado, o verbo go vira went.\n\nO que '
+PASS :: QA (g) a transcricao aparece UMA vez no chat (nao duplicada) :: 1 bolhas com a transcricao
+PASS :: QA (g) o cartao do turno de TEXTO mostra o original (item (e))
+=== QA todo 16: 45/45 ok ===
+
+$ python3 -m pytest -q   (suite completa)
+........................................................................ [ 93%]
+............................................................             [100%]
+924 passed in 231.90s (0:03:51)
+
+$ git diff --stat 16a7a03..HEAD
+ .omo/evidence/plano-estudo-real/qa_task16.py       | 403 ++++++++++++
+ .../task-16-plano-estudo-real.txt                  | 154 +++++
+ .omo/notepads/task16.md                            | 187 ++++++
+ app/static/app.js                                  | 483 ++++++++++++--
+ app/static/conversa.html                           |   6 +
+ app/static/style.css                               |  51 ++
+ tests/test_frontend.py                             | 705 ++++++++++++++++++++-
+ 7 files changed, 1921 insertions(+), 68 deletions(-)
+
+################################################################
+# RETRY — correcao do D1 (regressao) e do D3 (cobertura)
+#
+# Veredito do verificador independente: CONFIRMED 8,5/10
+# (relatorio: /tmp/verify-todo16-relatorio.md, alvo 3045986).
+#
+# D1 (MEDIO — regressao, viola MUST NOT (g)): o caminho da HISTORIA
+#   renderizava `correction.original` no cartao -> o texto do aluno
+#   aparecia 2x no DOM (bolha + cartao). Na base 16a7a03 o original
+#   NAO era renderizado.
+# D2 (BAIXO): o caminho da `correction` como LISTA e o
+#   `renderizarRespostaTutora` sem `mostrarOriginal` perdiam o
+#   "original" (criterio (e) incompleto).
+# D3 (BAIXO): o 13o teste nao mordia a mutacao da ORDEM do degrau
+#   (ele chamava `renderizarTurno` direto, nunca passava por
+#   `enviarParaChat`).
+################################################################
+
+================================================================
+1) D1 — A CONTAGEM DE OCORRENCIAS DO TEXTO DO ALUNO NO DOM
+   (a MESMA medicao do verificador: probe_d1.js)
+================================================================
+--- ANTES da correcao (o app.js do commit 3045986) ---
+$ node probe_d1.js app_antes.js
+HISTORIA: OCORRENCIAS_NO_DOM=2 NO_CARTAO=1
+TEXTO: OCORRENCIAS_NO_DOM=2 NO_CARTAO=1
+VOZ: OCORRENCIAS_NO_DOM=1 NO_CARTAO=0
+FALHAS: HISTORIA (2), TEXTO (2)
+exit=1
+
+--- DEPOIS da correcao (o app.js do branch) ---
+$ node probe_d1.js app/static/app.js
+HISTORIA: OCORRENCIAS_NO_DOM=1 NO_CARTAO=0
+TEXTO: OCORRENCIAS_NO_DOM=1 NO_CARTAO=1
+VOZ: OCORRENCIAS_NO_DOM=1 NO_CARTAO=0
+PROBE_D1_OK
+exit=0
+
+Tabela (ocorrencias do texto do aluno no DOM):
+  caminho    | ANTES (3045986) | DEPOIS
+  -----------+----------------+--------
+  HISTORIA   |      2         |    1
+  TEXTO      |      2         |    1
+  VOZ        |      1         |    1
+
+================================================================
+2) D2 — O "original" (criterio (e)) EM TODOS OS CAMINHOS
+================================================================
+--- ANTES da correcao (o app.js do commit 3045986) ---
+$ node probe_d2.js app_antes.js
+[D2a] cartoes=1 | tem 'correcao-original' = false
+[D2b] cartao tem 'correcao-original' = false
+/tmp/opencode/probe_d2.js:132
+  m.renderizarAberturaTutora({
+    ^
+
+TypeError: m.renderizarAberturaTutora is not a function
+    at Object.<anonymous> (/tmp/opencode/probe_d2.js:132:5)
+    at Module._compile (node:internal/modules/cjs/loader:1781:14)
+    at Object..js (node:internal/modules/cjs/loader:1913:10)
+    at Module.load (node:internal/modules/cjs/loader:1505:32)
+    at Function._load (node:internal/modules/cjs/loader:1309:12)
+    at wrapModuleLoad (node:internal/modules/cjs/loader:254:19)
+    at Function.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:171:5)
+    at node:internal/main/run_main_module:36:49
+
+Node.js v22.23.1
+exit=1
+
+--- DEPOIS da correcao (o app.js do branch) ---
+$ node probe_d2.js app/static/app.js
+[D2a] cartoes=1 | tem 'correcao-original' = true
+[D2b] cartao tem 'correcao-original' = true
+[D2b2] abertura: cartao tem 'correcao-original' = true
+[D2c] historico: original no cartao = false (a bolha do aluno ja tem o texto -> NAO pode duplicar)
+[D2d] historico (original diferente da bolha): tem 'correcao-original' = true
+PROBE_D2_OK
+exit=0
+
+  (no app.js ANTES a funcao `renderizarAberturaTutora` nao existia —
+   ela e NOVA; por isso a sonda D2 aborta nela depois de provar o
+   defeito D2a/D2b: `[D2a] tem 'correcao-original' = false` e
+   `[D2b] ... = false`.)
+
+================================================================
+3) D3 — CONTROLE NEGATIVO DA ORDEM (as 3 mutacoes tem que FALHAR)
+   As mutacoes sao aplicadas numa COPIA (nunca no branch):
+   /tmp/opencode/mut-todo16/repo
+================================================================
+$ bash run_m8_check.sh
+MUTACAO M8 (a ordem do degrau revertida)
+M8 aplicada
+FAILED tests/test_frontend.py::test_ladder_a_ordem_do_degrau_e_travada_pelo_caminho_real
+1 failed, 16 passed, 57 deselected in 2.11s
+---- exit da suite: 1 ----
+MUTACAO M8b (a ordem do degrau revertida)
+M8b aplicada
+FAILED tests/test_frontend.py::test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_voz
+1 failed, 16 passed, 57 deselected in 2.16s
+---- exit da suite: 1 ----
+MUTACAO M8c (a ordem do degrau revertida)
+M8c aplicada
+FAILED tests/test_frontend.py::test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_abertura
+1 failed, 16 passed, 57 deselected in 2.20s
+---- exit da suite: 1 ----
+
+================================================================
+4) VERIFICACAO FINAL
+================================================================
+$ node --check app/static/app.js
+(sem saida: exit 0 — OK)
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"
+.................                                                        [100%]
+17 passed, 57 deselected in 1.99s
+
+--- coleta ---
+tests/test_frontend.py::test_ladder_correcao_tolerante_renderiza_explicacao_pt_br_sem_json_cru
+tests/test_frontend.py::test_ladder_correcao_com_explicacao_do_servidor_e_preservada
+tests/test_frontend.py::test_ladder_sem_correcao_a_conversa_segue_sem_cartao_e_sem_erro
+tests/test_frontend.py::test_ladder_os_quatro_degraus_tem_rotulo_pt_br_e_o_atual_e_visivel
+tests/test_frontend.py::test_ladder_uma_intervencao_por_turno_com_dois_erros
+tests/test_frontend.py::test_ladder_uma_familia_por_sessao_a_primeira_vence
+tests/test_frontend.py::test_ladder_o_reparo_chega_como_sugestao_e_o_degrau_e_o_do_servidor
+tests/test_frontend.py::test_ladder_a_correcao_ensinavel_mostra_original_corrigido_razao_e_proximo
+tests/test_frontend.py::test_ladder_a_transcricao_nao_vaza_nem_duplica_no_cartao_de_correcao
+tests/test_frontend.py::test_ladder_o_text_content_do_chat_nao_contem_chaves_internas
+tests/test_frontend.py::test_ladder_no_fluxo_integrado_o_degrau_exibido_e_o_do_servidor
+tests/test_frontend.py::test_ladder_o_degrau_do_servidor_ignora_a_sugestao_do_llm
+tests/test_frontend.py::test_ladder_a_ordem_do_degrau_e_travada_pelo_caminho_real
+tests/test_frontend.py::test_ladder_o_texto_do_aluno_aparece_uma_vez_no_dom_em_cada_caminho
+tests/test_frontend.py::test_ladder_o_original_do_aluno_e_ensinavel_em_todos_os_caminhos
+tests/test_frontend.py::test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_voz
+tests/test_frontend.py::test_ladder_a_ordem_do_degrau_e_travada_no_caminho_real_da_abertura
+
+17/74 tests collected (57 deselected) in 0.25s
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task16.py (Playwright 390x844)
+=== QA todo 16: 48/48 ok ===
+
+$ python3 -m pytest -q   (suite completa)
+........................................................................ [ 93%]
+................................................................         [100%]
+928 passed in 230.27s (0:03:50)
+
+$ git diff --stat 3045986..HEAD
+ app/static/app.js      | 118 ++++++++++++---
+ tests/test_frontend.py | 380 ++++++++++++++++++++++++++++++++++++++++++++++---
+ 2 files changed, 459 insertions(+), 39 deletions(-)
+
+$ git diff --name-only 16a7a03..HEAD
+.omo/evidence/plano-estudo-real/qa_task16.py
+.omo/evidence/plano-estudo-real/task-16-plano-estudo-real.txt
+.omo/notepads/task16.md
+app/static/app.js
+app/static/conversa.html
+app/static/style.css
+tests/test_frontend.py

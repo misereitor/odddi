@@ -123,6 +123,57 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
 }
 .cartao-correcao h3 { margin: 0 0 6px; font-size: 1rem; }
 .cartao-correcao .acoes { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.cartao-correcao .ladder-atual { margin: 0 0 6px; font-weight: 600; color: #1f3a5f; }
+.cartao-correcao .correcao-original { margin: 4px 0; color: #55647a; }
+.cartao-correcao .correcao-corrigido { margin: 4px 0; font-weight: 600; }
+.cartao-correcao .correcao-razao { margin: 4px 0; }
+.cartao-correcao .correcao-proximo { margin: 4px 0; color: #1f3a5f; }
+.cartao-correcao .reparo-acoes { margin-top: 10px; padding-top: 8px; border-top: 1px solid #cfe3c9; }
+.cartao-palavras { align-self: stretch; background: #eef3fc; border: 1px solid #2b5aa6;
+  border-radius: 14px; padding: 10px 14px; }
+.cartao-palavras ul { margin: 4px 0 0; padding-left: 20px; }
+
+/* Todo 16: o ladder de reparo visivel (4 degraus + o degrau atual). */
+#ladder-painel { flex: 0 0 auto; padding: 10px 14px; }
+#ladder-painel h2 { margin: 0 0 4px; font-size: 1.05rem; }
+#ladder-estado { margin: 0 0 8px; font-weight: 600; color: #1f3a5f; }
+.ladder-degraus {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ladder-degrau {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #d5dde8;
+  background: #fff;
+  color: #55647a;
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: .9rem;
+}
+.ladder-degrau .ladder-numero {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: #e8eefc;
+  font-size: .8rem;
+  font-weight: 700;
+}
+.ladder-degrau.degrau-atual {
+  background: #1f3a5f;
+  border-color: #1f3a5f;
+  color: #fff;
+  font-weight: 700;
+}
+.ladder-degrau.degrau-atual .ladder-numero { background: #fff; color: #1f3a5f; }
 .composer {
   display: flex;
   flex-direction: column;
@@ -176,7 +227,10 @@ input[type="text"], input[type="email"], input[type="password"], textarea, selec
 .status { font-weight: 700; }
 .status-concluida { color: #2e7d32; }
 .status-em_andamento { color: #1f3a5f; }
-.status-bloqueada { color: #8a97a8; }
+/* Todo 17 (a11y): o "bloqueada" era #8a97a8 = 2.97:1 sobre o branco do
+ * card (ABAIXO de 4.5:1). Subiu para #5c6a7d = 5.51:1 — o texto
+ * alterado e conferido por script (evidencia do todo 17). */
+.status-bloqueada { color: #5c6a7d; }
 .progresso-grade { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
 .progresso-grade button { flex: 1 1 44px; }
 #srs-pt { font-size: 1.3rem; font-weight: 700; }

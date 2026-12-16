@@ -28,6 +28,8 @@
   <section class="cartao" aria-labelledby="titulo-nivel">
     <h2 id="titulo-nivel">Nível atual</h2>
     <p>Nível: <strong id="nivel-atual">Carregando...</strong></p>
+    <p id="nivel-motivo" class="aviso"></p>
+    <p id="nivel-ajuste" class="aviso"></p>
     <p id="plano-erro" class="erro" role="alert"></p>
     <button type="button" id="plano-retry-btn" class="secundario oculto">Tentar de novo</button>
     <div class="linha-acoes">
@@ -43,9 +45,55 @@
       </label>
       <button type="button" id="btn-salvar-nivel" class="secundario">Salvar nível</button>
     </div>
+    <div class="linha-acoes">
+      <label for="meta-dia-min">Meta de estudo por dia (minutos):
+        <input type="number" id="meta-dia-min" name="meta-dia-min" min="1" max="240" step="1" value="15">
+      </label>
+      <button type="button" id="btn-salvar-meta" class="secundario">Salvar meta</button>
+      <span id="meta-status" class="aviso" aria-live="polite"></span>
+    </div>
   </section>
 
-  <section class="cartao oculto" id="secao-placement" aria-labelledby="titulo-placement">
+  <section class="cartao" aria-labelledby="titulo-sessao">
+    <h2 id="titulo-sessao">Sessão de hoje</h2>
+    <p id="plano-motivo"></p>
+    <p id="plano-resumo" class="aviso"></p>
+    <ol id="plano-itens"></ol>
+    <div class="linha-acoes">
+      <button type="button" id="btn-encerrar-sessao">Encerrar sessão</button>
+      <span id="sessao-status" class="aviso" aria-live="polite"></span>
+    </div>
+    <p class="aviso">“Encerrar sessão” fecha o dia de estudo. Não marca a unidade como dominada: o que domina a unidade é a evidência verificada dos passos.</p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-unidade-atual">
+    <h2 id="titulo-unidade-atual">Unidade atual</h2>
+    <p id="unidade-atual-objetivo">Carregando...</p>
+    <p id="unidade-atual-passo" class="aviso"></p>
+    <p id="unidade-atual-status" class="aviso"></p>
+    <button type="button" id="btn-unidade-atual">Começar unidade</button>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-escada">
+    <h2 id="titulo-escada">Escada de passos</h2>
+    <p id="escada-unidade">Escolha uma unidade na trilha para ver os 4 passos.</p>
+    <p id="escada-status"></p>
+    <p id="escada-motivo" class="aviso"></p>
+    <ol id="escada-passos"></ol>
+    <p id="escada-erro" class="erro" role="alert"></p>
+    <div class="linha-acoes">
+      <button type="button" id="btn-iniciar-passo" class="oculto">Começar esta unidade</button>
+      <button type="button" id="btn-encerrar-tarefa" class="secundario oculto">Encerrar esta tarefa</button>
+    </div>
+    <p class="aviso">“Encerrar esta tarefa” registra só a sua entrega desta tarefa (sem nota). É diferente de “Encerrar sessão”, que fecha o dia.</p>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-trilha">
+    <h2 id="titulo-trilha">Trilha de unidades</h2>
+    <ul id="trilha-unidades" class="trilha"><li class="vazio">Carregando...</li></ul>
+  </section>
+
+  <section class="cartao" aria-labelledby="titulo-placement">
     <h2 id="placement">Teste de nível</h2>
     <p>Responda a todas as perguntas. Você pode refazer quando quiser.</p>
     <form id="form-placement" class="autenticacao"></form>
@@ -69,17 +117,6 @@
       </div>
       <p class="aviso">Você pode refazer quando quiser.</p>
     </div>
-  </section>
-
-  <section class="cartao" aria-labelledby="titulo-unidade-atual">
-    <h2 id="titulo-unidade-atual">Unidade atual</h2>
-    <p id="unidade-atual-objetivo">Carregando...</p>
-    <button type="button" id="btn-unidade-atual">Começar unidade</button>
-  </section>
-
-  <section class="cartao" aria-labelledby="titulo-trilha">
-    <h2 id="titulo-trilha">Trilha de unidades</h2>
-    <ul id="trilha-unidades" class="trilha"><li class="vazio">Carregando...</li></ul>
   </section>
 
   <section class="cartao" id="pratica" aria-labelledby="titulo-pratica">
@@ -106,20 +143,34 @@
 
   <section class="cartao" id="revisao" aria-labelledby="titulo-vocab-hoje">
     <h2 id="titulo-vocab-hoje">Vocabulário de hoje</h2>
+    <p class="aviso">Dois canais separados: o <strong>autoteste</strong> mostra só a palavra em inglês (você digita a tradução e o servidor confere com a tradução curada); o <strong>auto-relato</strong> mostra a tradução e você julga a sua própria lembrança (esta nota não vira evidência verificada).</p>
     <button type="button" id="btn-estudar-vocab">Estudar vocabulário de hoje</button>
     <div id="srs-painel" class="oculto">
-      <p id="srs-en"></p>
-      <p id="srs-pt" class="oculto"></p>
-      <p id="srs-exemplo" class="oculto"></p>
-      <p id="srs-contador"></p>
-      <button type="button" id="btn-virar-carta">Virar e ver em português</button>
-      <div class="progresso-grade" id="srs-notas" role="group" aria-label="Nota da revisão">
-        <button type="button" data-grade="0">0 — Não lembrei</button>
-        <button type="button" data-grade="1">1</button>
-        <button type="button" data-grade="2">2</button>
-        <button type="button" data-grade="3">3 — Mais ou menos</button>
-        <button type="button" data-grade="4">4</button>
-        <button type="button" data-grade="5">5 — Fácil</button>
+      <div class="linha-acoes" id="srs-modo-botoes" role="group" aria-label="Canal de revisão">
+        <button type="button" id="btn-modo-autoteste" aria-pressed="true">Autoteste</button>
+        <button type="button" id="btn-modo-auto-relato" aria-pressed="false">Auto-relato</button>
+      </div>
+      <div id="srs-cartao">
+        <p id="srs-en"></p>
+        <p id="srs-pt" class="oculto"></p>
+        <p id="srs-exemplo" class="oculto"></p>
+        <p id="srs-contador"></p>
+        <p id="srs-aviso" class="aviso"></p>
+        <div class="linha-acoes oculto" id="srs-resposta-linha">
+          <label for="srs-resposta">Tradução em português:
+            <input type="text" id="srs-resposta" name="srs-resposta" autocomplete="off">
+          </label>
+          <button type="button" id="btn-enviar-autoteste">Enviar resposta</button>
+        </div>
+        <div class="progresso-grade oculto" id="srs-notas" role="group" aria-label="Nota da revisão">
+          <button type="button" data-grade="0">0 — Não lembrei</button>
+          <button type="button" data-grade="1">1</button>
+          <button type="button" data-grade="2">2</button>
+          <button type="button" data-grade="3">3 — Mais ou menos</button>
+          <button type="button" data-grade="4">4</button>
+          <button type="button" data-grade="5">5 — Fácil</button>
+        </div>
+        <p id="srs-feedback" role="status" aria-live="polite"></p>
       </div>
     </div>
     <p id="srs-vazio" class="oculto">Nada vencido por hoje. Volte depois de conversar — palavras novas entram aqui.</p>
@@ -133,9 +184,9 @@
       <dt>Sequência de dias (streak)</dt><dd data-campo="streak">Carregando...</dd>
       <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
       <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
-      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
       <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
-      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
       <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
     </dl>
     <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>

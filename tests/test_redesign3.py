@@ -353,13 +353,17 @@ def test_progress_new_real_fields(client):
     _register(client)
     p = client.get("/api/progress").json()
     assert p["sessoes_total"] == 0
+    # Todo 17: `frases_revisadas` = ITENS VERIFICADOS (nao mais
+    # `COUNT(attempts)`) — o autodeclarado (`desconhecida`) nao conta.
     assert p["frases_revisadas"] == 0
     assert p["ultima_atividade"] is None
     client.post("/api/chat", json={"message_en": "I go yesterday to school"})
     client.post("/api/learning/attempts", json={"unit_id": "A1-U1", "status": "completed"})
     p = client.get("/api/progress").json()
     assert p["sessoes_total"] == 1
-    assert p["frases_revisadas"] == 1
+    # A rota LEGADA grava `evidence_state='desconhecida'` (todo 8): nao
+    # e um item verificado, logo NAO conta como "item verificado".
+    assert p["frases_revisadas"] == 0
     assert p["ultima_atividade"]  # ISO derivada das tabelas
 
 
@@ -442,9 +446,14 @@ def test_r3_conversa_static_contracts():
         "topico-personalizado", "Começar a conversar",
         'id="estado-pill"', "Pronta para ouvir", "Interromper",
         "Encerrar conversa", 'id="resumo-sessao"', "Revisar frases corrigidas",
-        "Marcar unidade como concluída",
+        # (todo 15 (c)) O botao autodeclarado ("Marcar unidade como
+        # concluida") SAIU: a conclusao e derivada (o `plan/finish`) e o
+        # rotulo novo e "Encerrar sessao".
+        "Encerrar sessão",
     ):
         assert marcador in html, marcador
+    # (todo 15 (c)/(5)) O rotulo antigo NAO existe mais na pagina.
+    assert "Marcar unidade como concluída" not in html
     for valor in ('value="entrevista"', 'value="restaurante"', 'value="viagem"',
                   'value="apresentacao"', 'value="compras"', 'value="hotel"'):
         assert valor in html, valor
@@ -468,7 +477,7 @@ def test_r3_plano_progresso_home_static_contracts():
     for marcador in ("pratica-ouvir", "pratica-gravar", "pratica-diff",
                      "pratica-repetir", "pratica-concluir", "Gravar resposta"):
         assert marcador in plano or marcador in js, marcador
-    for marcador in ('data-campo="sessoes_total"', 'data-campo="frases_revisadas"',
+    for marcador in ('data-campo="sessoes_total"', 'data-campo="itens_verificados"',
                      'data-campo="ultima_atividade"', "Como calculamos",
                      'id="config-nome"', 'id="config-objetivo"', 'id="config-apoio-pt"',
                      'id="config-estilo"', 'id="config-voz-en"', 'id="config-voz-pt"',
@@ -505,10 +514,18 @@ assert.deepStrictEqual(comp.esperado.map(w => w.ok), [true, true, false, true, t
 assert.deepStrictEqual(comp.transcrito.map(w => w.texto), ["i", "went", "school", "yesterday"]);
 assert.deepStrictEqual(m.normalizarPalavras("Hello, WORLD!"), ["hello", "world"]);
 // pickProgress R3: campos novos reais, ultima null preservada.
-const p = m.pickProgress({sessoes_total: 3, frases_revisadas: 5, ultima_atividade: null});
+// Todo 17: o `pickProgress` aceita os DOIS nomes (`itens_verificados` e
+// `frases_revisadas`) e devolve os DOIS com o MESMO numero.
+const p = m.pickProgress({sessoes_total: 3, itens_verificados: 5, ultima_atividade: null});
 assert.strictEqual(p.sessoes_total, 3);
+assert.strictEqual(p.itens_verificados, 5);
 assert.strictEqual(p.frases_revisadas, 5);
 assert.strictEqual(p.ultima_atividade, null);
+// O nome legado (o `/plano` ainda usa `data-campo="frases_revisadas"`)
+// continua lido e devolvido com o mesmo numero.
+const pLegado = m.pickProgress({frases_revisadas: 7});
+assert.strictEqual(pLegado.itens_verificados, 7);
+assert.strictEqual(pLegado.frases_revisadas, 7);
 console.log("NODE_R3_OK");
 """
     run = subprocess.run([node, "-e", script, app_js], capture_output=True, text=True, timeout=60)

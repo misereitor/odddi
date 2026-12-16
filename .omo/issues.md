@@ -59,3 +59,86 @@
   compartilhado com qualquer outro processo (um `stt-in-*` de uma
   execucao concorrente basta). Passa isolado. Nao mexer no teste sem
   um pedido explicito.
+
+## Todo 18 (single-source do placement) — 2026-12-15
+- O `grep -c PLACEMENT_TASKS app/static/app.js` do aceite (2) conta **TODAS** as
+  ocorrencias, inclusive a do `module.exports` — por isso a chave morta do
+  export tambem precisou sair (nenhum teste referencia `m.PLACEMENT_TASKS`).
+- `app/static/app.js` nao tem mais nenhuma lista local do placement: a lista vem
+  de `GET /api/learning/placement/tasks`. Se alguem reintroduzir enunciado/opcao
+  no JS, o drift de CONTEUDO com `app/curriculum.json` volta (o teste
+  `test_todo18_js_nao_duplica_as_tarefas_do_placement` trava isso).
+- O gloss do placement vem do `curriculum.json` (todo 2), mas o JSON **nao tem**
+  `gloss_pt` curado por item: `_gloss_pt()` cai no gloss GENERICO por tipo
+  (`choice`/`written`). O gloss aparece visivel nas 8 perguntas, mas nao e
+  item-a-item ate o JSON ganhar `gloss_pt` (fora do escopo do todo 18).
+- O `CACHE_NAME` do service worker foi bumpara de `mia-shell-v1` para
+  `mia-shell-v2`: o assert `tests/test_redesign4.py` fixava a tag LITERAL e
+  foi trocado por um regex tolerante a versao **no mesmo commit** — sem isso a
+  suite inteira quebraria a cada bump.
+- O autoplay OFF na voz continua e' decidido em `falarPayloadVoz` (gate
+  `registrarDecisaoAutoplay` ANTES do `tocarTutor`): com OFF nao ha sintese
+  nenhuma, mas o botao "Ouvir tutora" do balao continua chamando TTS (clique
+  explicito). Contar requisicoes em `/api/tts` (e nao so `/api/tts/reply`): o
+  `tocarTutor` usa `/api/tts` (audio direto), e `fetchTtsReply` usa
+  `/api/tts/reply`.
+## Todo 13 (CTA do plano de hoje na home) — 2026-12-15
+- O `detail` de um 409 do `plan/start` e um OBJETO
+  (`{reason, message}`), nao uma string: `String(dados.detail)` no
+  `apiFetch` produzia "[object Object]" na tela do aluno. O `apiFetch`
+  agora expoe o corpo no erro (`erro.dados`) e traduz o `detail` com
+  `textoDoDetalhe`.
+- O `plan/today` do servidor NAO devolve a "meta" como um campo `meta`:
+  sao `meta_dia_min` (alvo do aluno), `meta_efetiva` e `total_min`. O
+  titulo do CTA usa `meta_dia_min` (fallback: `meta_efetiva`/`total_min`).
+- A "razao" do dia (`reason` do plano) e a "razao" de cada item (`reason`
+  do item) sao campos DIFERENTES: a do dia diz quantas palavras e por que
+  o alvo cedeu; a do item diz por que o item esta ali.
+- O `plan/current` so devolve a sessao ABERTA (`status='em_andamento'`);
+  uma sessao `stale=true` (de ontem) NAO pode ser retomada — o CTA tem de
+  chamar o `plan/start` (o rollover e do servidor, todo 7 (i)).
+- O Playwright `page.route` NAO substitui a rota ja registrada: a
+  segunda chamada com o MESMO padrao `**/api/learning/plan/**` nao
+  intercepta. O QA usa UM interceptor com estado mutavel + valores
+  callable (para a resposta que depende da contagem de chamadas).
+
+
+## Todo 15 (runner de passo do `/conversa`) — 2026-12-15
+- O `rsplit` do PYTHON **nao existe em JS**: a primeira versao do
+  `runnerPassoDoItem` usava `stepId.rsplit("-", 1)[-1]` e o
+  `node --check` NAO pegou (o `node --check` so valida a SINTAXE) — o
+  QUEBRAOU em runtime (`TypeError: stepId.rsplit is not a function`),
+  e foi o HARNESS do node (o `app.js` de verdade rodando com DOM e
+  `fetch` falsos) que pegou. O `runnerRotuloDoPasso()` faz o corte no
+  ULTIMO `-`.
+- O `GET /api/learning/units/{unit_id}` (o detalhe) NAO devolve o
+  `kind` do passo (ele vem do `/units/{id}/steps`) e o passo `s3` nao
+  carrega o `can_do` (o gabarito esta escondido no branco): o runner
+  COMBINA as DUAS rotas (o `kind`/`prompt_pt` do `/steps`, o
+  `estado`/`can_do` do detalhe).
+- O item SRS do plano NAO tem `item_id` de CURRICULO (o `item_id` dele
+  e o `vocab_id`) -> o `attempts/v2` recusaria com 422
+  `item_invalido`. Daí o BRANCH PROPRIO (`vocab/{id}/review`), com o
+  `session_id` SEMPRE no payload (sem ele o servidor trata como
+  revisao EXTRA e o cursor do plano NAO avanca).
+- O `POST /api/stt` so emite o COMPROVANTE quando recebe o
+  `session_id` (o `app/stt.py` e' o dono): sem ele a prova nao nasce e
+  o `attempts/v2` degrada para `desconhecida` — mas com a prova
+  INFORMADA e o `client_turn_id` DIVERGENTE o servidor responde 422.
+  Por isso o `POST /api/stt` tem de carregar o `client_turn_id` E o
+  `session_id` (antes mandava SO o arquivo: a prova nasceria com
+  `client_turn_id` NULL -> 422 -> a VOZ QUEBRARIA).
+- O `tests/test_frontend.py::test_todo14_steps_html_do_plano_tem_os_ids_novos`
+  (do todo 14) afirmava que o "Marcar unidade como concluida" FICAVA
+  intacto ("a remocao e do todo 15"): o todo 15 manda remove-lo, entao
+  o assert foi invertido. O mesmo vale para o
+  `tests/test_redesign3.py::test_r3_conversa_static_contracts` (marcador
+  trocado + assert de AUSENCIA) — os dois no MESMO commit da remocao.
+- O `git add -A` versionou o `__pycache__` (o `.gitignore` do repo nao
+  o lista): teve de ser removido do indice (`git rm -r --cached`) num
+  commit a parte.
+- Um CONTROLE NEGATIVO que PASSA e um teste que nao prova nada: a
+  primeira versao do harness tinha o item `s4` SEM o bloco `support` no
+  payload — sem ele a frase-modelo nao tinha de onde "vazar" e a
+  mutacao (c) passava. Com o `support` no payload (o servidor o manda
+  no envelope) o controle passa a FALHAR como deve.

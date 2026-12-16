@@ -1,0 +1,1658 @@
+================================================================================
+F4 — IDEAL-STATE FIDELITY (verificador final da wave de verificacao)
+Plano auditado : .omo/plans/plano-estudo-real.md (fonte da verdade:
+                 IS-1..IS-12, GAP-1..GAP-12, "### Evidence contract",
+                 "### Must NOT have", "### Numbering and thresholds",
+                 "## Success criteria")
+Briefing        : .omo/briefs/todos/F4.md + .omo/briefs/COMMON.md
+Entrega auditada: feature/fv-F4 @ e20d013 (integracao completa: todos 1..21)
+Worktree       : /opt/odddi-wt/fv-F4 (branch feature/fv-F4, HEAD=e20d013)
+Base da entrega: 3a3c7921 (wave 1) -> e20d013
+Data           : 2026-12-16
+Modo           : READ-ONLY do produto (pytest / node --check / grep / git diff /
+                 python3 de leitura) + app local SUBIDO NA PORTA 31200 com
+                 DB TEMPORARIO (/tmp/opencode/f4/qa.db) e mock LLM
+                 (tests/mock_llm_server.py na 31144). Nenhum container de
+                 producao tocado, nenhuma porta 3000/443/80/8000 tocada,
+                 nenhum volume real lido ou escrito.
+================================================================================
+
+REJECTED
+
+Um GAP (GAP-11) esta ABERTO e um IS (IS-11) fica "quase" por causa dele:
+os erros de servidor do backend continuam chegando CRUS e SEM ACENTO ao
+aluno (30 das 35 mensagens `detail=` do backend nao sao traduzidas pelo
+`textoDoDetalhe` do frontend). O plano exige "nao aprovar com GAP aberto"
+e "nao aprovar se algum IS estiver quase" — logo o veredito e REJECTED.
+
+A linha `- [ ] 22.` foi ADICIONADA ao plano `/opt/odddi/.omo/plans/plano-estudo-real.md`
+(autorizacao explicita do item (b) do briefing) para o GAP-11 nao fechado.
+Nenhum outro arquivo do produto foi tocado.
+
+================================================================================
+0. RESUMO EXECUTIVO
+================================================================================
+
+| bloco                                        | resultado |
+|----------------------------------------------|-----------|
+| IS-1..IS-12 (12 linhas, propriedade+motivo) | 11 PASS / 1 FAIL (IS-11) |
+| GAP-1..GAP-12 (12 linhas)                   | 11 PASS / 1 FAIL (GAP-11) |
+| Must NOT have (13 bullets)                  | 13 PASS (nao-violacao) |
+| Evidence contract (3 estados + LLM nunca avalia) | PASS |
+| Paridade de escada (4 passos x 34 unidades) | PASS (34/34) |
+| Contagens do curriculum (336/84/84)         | PASS |
+| Leitura das telas (atrito real)             | 3 atritos registrados (nenhum bloqueante) |
+| QA do proprio verificador                    | PASS (IS injestado -> REJECTED) |
+
+Suíte completa do repo: **1006 passed** em 276s (`python3 -m pytest -q`).
+`node --check app/static/app.js`: exit 0.
+
+================================================================================
+1. VEREDITO POR IS (12 linhas — propriedade E motivo)
+================================================================================
+
+--------------------------------------------------------------------------------
+IS-1  Ao abrir o app o aluno ve UM CTA que nomeia a sessao de hoje, o can-do
+      alvo e POR QUE aquilo hoje                              [PASS]
+--------------------------------------------------------------------------------
+Evidencia (app local na 31200, DB temp, conta `f4@ex.com` com placement +
+onboarding `goal=viagem`):
+  #home-recomendado-texto = "Sessao de hoje · ~15 min"      <- nomeia a SESSAO e a duracao
+  #home-plano-motivo      = "hoje: 3 palavras para revisar; minimo do dia: 9 min;
+                             o tempo do dia comportou 3 revisoes"   <- o PORQUE
+  #home-plano-can-do      = "Objetivo de hoje: Sustentar teses com conectores formais"
+                                                                <- o CAN-DO alvo
+  #home-plano-razoes       = ["repetir: corrigir o erro em ...", "nova: pedir informacao
+                              e se hospedar", "revisar: palavra vencida" x3]  <- razao de CADA item
+  #home-recomendado-link   = "Continuar a sessao de hoje"
+Codigo: `app/static/app.js:6411-6452` (`renderPlanoNaHome`), `:6313` (`tituloDoPlano`),
+`:6321` (`canDoDoPlano`), `:6336` (`razoesDoPlano`); `app/static/index.html:37-45`.
+Motivo: o "plano de estudo" nomeia sessao/can-do/por-que — nao e so um link.
+
+--------------------------------------------------------------------------------
+IS-2  A sessao de hoje e montada de SRS vencidos + REPETICAO de uma tarefa
+      ja ensaiada + UMA tarefa nova/estendida                       [PASS]
+--------------------------------------------------------------------------------
+Evidencia ao vivo (POST de 5 oportunidades vencidas):
+  GET /api/learning/plan/today -> itens_srs=5, fixos=5, meta_efetiva=15, total_min=15
+  kinds: [new, srs, srs, srs, srs, srs]
+  reason: "hoje: 5 palavras para revisar; minimo do dia: 5 min (dia 1 - sem repeticao
+           pendente); o tempo do dia comportou 5 revisoes"
+Com historico (erro pendente + s3 praticada):
+  items do /plano: [repeat · C1-U1 · C1-U1-s2 "repetir: corrigir o erro em ...",
+                     new · C1-U1 · C1-U1-s1 "nova: pedir informacao e se hospedar",
+                     Revisar: nevertheless / moreover / consequently]
+Formula: `app/plan.py:325-331` — `itens_srs = min(PLAN_MAX_SRS_ITEMS,
+max(0, (meta_efetiva - fixos - sondagem_min) // PLAN_ITEM_MINUTES))`.
+Determinismo: `tests/test_plan.py::test_plano_e_identico_em_duas_chamadas_com_o_mesmo_clock_deterministic`.
+SRS DENTRO da sessao (nao deck separado): os itens `srs`vem no mesmo `itens`.
+Motivo: SRS Embedded evita diluicao; numeros sao heuristica de produto (constantes
+nomeadas em `app/plan.py`).
+
+--------------------------------------------------------------------------------
+IS-3  `goal` e `meta_dia_min` moldam a sessao                        [PASS]
+--------------------------------------------------------------------------------
+Evidencia ao vivo: onboarding `goal="viagem"` -> `plan/today` devolve
+`goal="viagem"`, `goal_tipo="pedir_informacao_e_hospedar"` e o item `new` com
+`reason="nova: pedir informacao e se hospedar"`. A meta entra pelo orcamento:
+`meta_dia_min=15` -> `meta_efetiva=15`, `minimo_do_dia=5` (fixos) e
+`itens_srs` pela formula.
+Codigo: `app/plan.py:170-208` (`GOAL_TASK_AFFINITY`), `:277-278` (leitura de
+`goal`/`meta_dia_min`), `:309-317` (`_montar_tarefa_new` com `goal=`);
+`app/tutor.py:776-818` (goal e meta no prompt), `:605-620` (`_meta_dia_min`).
+Testes: `tests/test_plan.py::test_goal_diferente_escolhe_tarefa_diferente`,
+`::test_goal_nulo_e_equivalente_a_goal_vazio`,
+`::test_meta_de_15_para_30_aumenta_o_numero_de_itens`,
+`tests/test_prompt_goal.py` (goal/meta no prompt).
+Motivo: dado capturado e ignorado e a pior forma de "nao ter plano" — o dado
+capturado agora molda o plano e o prompt.
+
+--------------------------------------------------------------------------------
+IS-4  Cada unidade tem escada de passos + o conteudo curado chega AO ALUNO
+      e AO PROMPT                                             [PASS]
+--------------------------------------------------------------------------------
+Evidencia (assert sobre `app.curriculum.unit_steps` para TODOS os ids):
+  `len(all_units()) == 34`; unidades sem 4 passos: [] (VAZIO)
+  step_ids de A1-U1: ['A1-U1-s1','A1-U1-s2','A1-U1-s3','A1-U1-s4']
+  kinds de A1-U1: ['verificada','verificada','praticada','praticada']
+Conteudo curado chegando ao aluno: o item `s1` do plano traz as 3 palavras da
+unidade ("friend", "good morning", "good night") com `prompt_pt`; o item `s2`
+traz as `frases_modelo` ("How are you ____" com `word_bank`).
+Chegando ao PROMPT: `app/tutor.py:697` (`curriculum.content_for_prompt(unit_id)`),
+`:971-977` (bloco do conteudo no system prompt).
+Codigo: `app/curriculum.py:286` (`content_for_prompt`), `:353` (escada).
+Testes: `tests/test_curriculum.py` (34 unidades, 4 passos, contagens).
+Motivo (GAP-2): 336 palavras + 84 topicos + 84 frases-modelo eram inertes — agora
+sao consumidos por tres Wellness reais.
+
+--------------------------------------------------------------------------------
+IS-5  A unidade tem EXERCICIO e a conclusao e DERIVADA do desempenho
+      verificado — nao de um botao autodeclarado                     [PASS]
+--------------------------------------------------------------------------------
+Evidencia ao vivo: `POST /api/learning/attempts/v2` com o item `C1-U1-s2-i1`
+-> 200 `{'evidence_state':'verificada','score':1.0,'unit_status':'em_andamento'}`;
+linha persistida: `attempts.evidence_state='verificada'`, `kind='closed_item'`,
+`acertos=1,total=1`. O status da unidade no `/api/progress` e no
+`/api/learning/units` vem do derive (`scoring.unit_mastery`).
+O botao autodeclarado virou "Encerrar sessao" (`app/static/plano.html:63`) e
+"Encerrar esta tarefa" (`plano.html:86`); a rota legada
+`POST /api/learning/attempts` grava `evidence_state='desconhecida'` +
+`kind='manual_close'` (`app/tutor.py:1616-1624`) e devolve `unit_status` do
+DERIVE, com `motivo="encerrada, nao verificada"` — nunca `dominada`.
+Codigo: `app/scoring.py:867` (`unit_mastery`), `app/tutor.py:1584-1640`.
+Motivo (GAP-3): `attempts` gravava `acertos=total=1` sem avaliar; agora ha chave
+deterministica e o derive.
+
+--------------------------------------------------------------------------------
+IS-6  A faixa sobe e desce sozinha a partir de performance observada, sempre
+      com razao visivel; estagnacao (3 sessoes sem ganho) dispara ajuste de
+      suporte, NUNCA salto fabricado                            [PASS]
+--------------------------------------------------------------------------------
+Evidencia da RAZAO VISIVEL (ao vivo, `/api/progress` e `/api/learning/level/insights`):
+  nivel_reason = "faixa mantida em C1: evidencia insuficiente para ajustar a faixa:
+    0 sessao(oes) elegivel(is) encerrada(s) com bateria fechada (minimo 2);
+    retencao insuficiente (coorte de oportunidades curadas com 0 itens; minimo 3);
+    evidencia insuficiente: 0 de 3 itens verificados (bateria fechada);
+    faltou evidencia de itens da faixa seguinte: sondagem nao realizada (...);
+    faixa seguinte inexistente (faixa maxima do curriculo)"
+  evidence.condicoes = {sessoes:false, retencao:false, bateria_fechada:false,
+                         sondagem:false, recuo:false}
+  evidence.sondagem = {presente:false, verificada:false, acertada:false}
+  => a faixa NAO se move por falta de evidencia (nenhum salto fabricado), e o
+     `reason` NOMEIA cada condicao que faltou.
+Evidencia do AJUSTE NO PLATEAU (2 acoes DISTINTAS, ambas aplicadas):
+  `app/level.py:652-691` — `_detectou_plateau` (3 sessoes sem ganho no accuracy da
+  bateria) -> `_ajuste_de_apoio` devolve `support_level='scaffold_alto'` com as DUAS
+  acoes: `aumentar_apoio` (destino `s3`) e `reduzir_exigencia` (destino `s2`).
+  Comprovado no produto (DB temp, `support_level='scaffold_alto'` gravado):
+    plano.apoio.support_level = "scaffold_alto", acoes = [aumentar apoio -> s3,
+                                                           reduzir exigencia -> s2]
+    sub-item `A1-U1-s3` -> `apoio=True`, `support.phrase="How are you ____"` (o APOIO)
+    sub-item `A1-U1-s2` -> `variante="curta"` (exigencia reduzida, item mais curto)
+    a contagem da bateria NAO muda (`bateria.alvo=3`, `bateria.itens=5`).
+  A UI mostra o ajuste: `/progresso` -> "Ajuste de apoio no plano" =
+  "apoio: apoio medio · o plano de hoje aplica: aumentar apoio"; `/plano` -> "Apoio:
+  scaffold_medio — aumentar apoio (s3)".
+Codigo: `app/level.py:186` (`evaluate_session`), `:374` (`_avaliar`), `:652`
+(`_detectou_plateau`), `:665` (`_ajuste_de_apoio`), `:304` (`apply_band_change`);
+`app/plan.py:287-299` (consumo do `support_level`).
+Testes: `tests/test_level.py::test_plateau_returns_two_named_actions_and_persists_support_level`,
+`::test_demote_has_precedence_over_plateau`, `tests/test_level_api.py`.
+Motivo (GAP-4): `level_suggestion` era parseado e ignorado; agora a faixa reage a
+performance observada, com limiar de subida (0.80) != de descida (0.40).
+
+--------------------------------------------------------------------------------
+IS-7  O vocabulario da unidade entra no SRS (nao so o `new_vocab` do LLM) e a
+      contagem de vencidos e visivel na home e no plano              [PASS]
+--------------------------------------------------------------------------------
+Evidencia (DB temp, `db.seed_unit_vocab(1,"A1-U1")`):
+  -> {'itens': 12, 'oportunidades': 12}; 2a chamada -> {'itens': 0, 'oportunidades': 0}
+  (idempotente); `vocab` do usuario: 12 linhas, TODAS `source='curated'`;
+  `review_opportunities`: 12 linhas `source='curated'`, `status='pendente'`.
+  O seeding e chamado pelo `plan/start` (`app/learning.py:1605`).
+Contagem visivel e ROTULADA CORRETAMENTE:
+  home: `#home-palavras-vencidas` = "8 palavras a revisar" (de `vocab_due`)
+  (nunca "frases"); `/plano` -> "Palavras para revisar: 3"
+  a fonte do SRS do plano e `review_opportunities` (`app/plan.py:1350`), e o
+  autoteste usa a traducao CURADA (`app/learning.py:391-405`).
+Prova de que a traducao LLM nao sobrescreve a curada:
+  `app/db.py:1227-1263` (`upsert_vocab_preserving`, regra (i)).
+Testes: `tests/test_srs_seeding.py`, `tests/test_srs_canais.py`.
+Motivo (GAP-6): o SRS so via `new_vocab` do LLM (0-3 palavras) e a home rotulava
+"frases" — agora sao 12 palavras curadas por unidade e o rotulo e "palavras".
+
+--------------------------------------------------------------------------------
+IS-8  A sessao guarda a unidade e o passo ativo; concluir e retomar
+      funcionam depois de reload                              [PASS]
+--------------------------------------------------------------------------------
+Evidencia ao vivo (mesma conta, novo cookie = "reload"):
+  antes: {"session_id":1,"plan_id":"08bbc24932...","plan_date":"2026-12-15",
+          "status":"em_andamento","unit_id":"C1-U1","step_id":"C1-U1-s2","stale":false}
+  depois (novo browser, mesmo login): session_id=1, step_id=C1-U1-s2, unit=C1-U1
+  `GET /api/learning/plan/current` devolve `sessao`, `itens`, `cursor`,
+  `item_ativo` (com `occurrence_id` e `repair_state`).
+Schema: `app/db.py:323-339` — `learning_sessions` ganha `unit_id`, `status`,
+`step_id`, `assignment_json`, `plan_date`, `band_evaluated_at`, `plan_id`.
+Codigo: `app/learning.py:1437-1500` (`_gravar_assignment`), `:1789` (`plan/current`).
+Motivo (GAP-7): `summary.unit_id` era `None` hardcoded e o botao so existia em
+memoria.
+
+--------------------------------------------------------------------------------
+IS-9  Os numeros de progresso sao verdadeiros (nada com nome errado, contagem
+      por nivel, metricas de acerto e retencao reais)              [FAIL]
+--------------------------------------------------------------------------------
+Evidencia do QUE ESTA CERTO (a metade "/progresso" esta honesta):
+  /progresso -> "Acerto nos itens verificados" = "—" (com `acerto_n=1`, ou seja,
+  n<3 -> `null`, NUNCA 0%) — `app/scoring.py:1076-1103` (`evidence_rate`
+  devolve `None` com n < `EVIDENCE_MIN_ITEMS_FOR_RATE`=3) e
+  `app/static/app.js:301` (`textoDaTaxa`: `null` -> "—").
+  "Retencao da revisao (7 dias)" = "—" (`retencao_7d=null`, `retencao_7d_n=0`,
+  coorte < `RETENTION_COHORT_MIN_ITEMS`=3).
+  "Unidades dominadas" + "Unidades dominadas por nivel" (derive, agrupado).
+  "Palavras a revisar" = `vocab_due` (rotulo correto).
+  "Itens verificados" = itens `verificada` avaliados (nao mais `COUNT(attempts)`).
+  Os rotulos do `/progresso` casam por TEXTO EXATO com o `data-campo`
+  (`tests/test_frontend.py::test_progresso_metricas_rotulos_honestos_no_html`).
+
+Evidencia do QUE FALHA (o "nada com nome errado" nao vale para TODOS os rotulos):
+  1) `/plano` (linha 187 e 189) mantem os rotulos LEGADOS:
+       <dt>Unidades concluidas</dt><dd data-campo="unidades">
+       <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">
+     O numero e honesto (o derive e o `itens_verificados`), mas o NOME mente:
+     "Frases revisadas" NAO e contagem de frases (e o proprio
+     `tests/test_frontend.py::test_progresso_metricas_plano_ainda_usa_o_campo_legado`
+     FIXA esse rotulo legado como contrato do todo 17, que nao podia editar o
+     `/plano`); "Unidades concluidas" nao distingue `dominada` de `em_andamento`.
+  2) O backend ainda entrega 30 das 35 mensagens `detail=` SEM ACENTO e NAO
+     traduzidas pelo frontend (ver IS-11 / GAP-11) — o `detail` cru chega ao
+     aluno e o texto e o dado que o aluno le.
+Veredito: FAIL — a propriedade "nada com nome errado" e "metricas reais" vale
+para o `/progresso`, mas NAO para o `/plano` (2 rotulos legados que mentem) e
+NAO para os erros de servidor (que sao lidos pelo aluno como metrica de
+qualidade do produto). O briefing e explicito: "nao aprovar se algum IS estiver
+'quase'".
+
+--------------------------------------------------------------------------------
+IS-10 O feedback mira UMA familia de erro por vez, segue um ladder de reparo
+      (recast -> esclarecimento -> pista -> explicito) e NUNCA destroi o turno
+      do tutor                                              [PASS]
+--------------------------------------------------------------------------------
+Evidencia ao vivo (ladder gravado pelo servidor):
+  item errado  -> 200 `evidence_state='verificada'`, `score=0.0`;
+                  `plan/current` -> `repair_state='pendente'`, `rung=0`, cursor NAO avanca
+  reparo falho -> `repair=True` -> `plan/current` -> `rung=1` (ladder_state:
+                  {occurrence_id: occ-3359e0e2…, item_id: C1-U1-s2-i2, rung:1})
+  (a `occurrence_id` da evidencia antiga foi ORFA — ver GAP-7/O1, registrado
+  em `docs/verificacao-v2.md:247` e marcado como debito CONHECIDO; o degrau e a
+  correcao do proprio turno NAO se perdem).
+UMA familia por vez: `app/errors.py:109` (`ERROR_FAMILY_PER_SESSION=1`),
+`app/static/app.js:1372` (`ativaFamiliaDaSessao` — a primeira ativada NAO e
+substituida) e o prompt ("one family per session, never a list",
+`app/tutor.py:918-930`).
+Degrau so com RESULTADO OBSERVAVEL: `app/errors.py:524-546` (`next_rung`:
+reparo valido -> 0; reparo falho -> +1; `desconhecida` -> NAO move) e
+`app/learning.py:2423-2470` (`_gravar_degrau_do_ladder`).
+Turno nunca destruido: `app/tutor.py:395-445` (`parse_tutor_payload` — a
+correcao incompleta e DESCARTADA, o `reply` e preservado; so a ausencia de
+`reply_en`/`reply_pt` derruba o payload).
+Ladder na tela: `app/static/app.js:1271-1340` (4 degraus, rotulos em pt-BR,
+"Agora: Reformulacao (degrau 1 de 4)") — a tela le o `rung` do SERVIDOR
+(`item_ativo.rung` do `plan/current`), nunca a sugestao do LLM.
+Motivo (GAP-10): a correcao era free-text do LLM e um `correction` sem
+`explanation_pt` REJEITAVA o payload inteiro.
+
+--------------------------------------------------------------------------------
+IS-11 Nenhuma tela morta/quebrada: autoplay vale na voz, contraste AA, erros
+      de servidor com acento, link "Revisar palavras" abre o SRS, placement
+      tem gloss PT e fonte unica                              [FAIL]
+--------------------------------------------------------------------------------
+Evidencia do QUE ESTA CERTO:
+  - AUTOPLAY respeitado na voz continua: `app/static/app.js:2727-2740`
+    (`falarPayloadVoz` — com autoplay OFF nao ha `tocarTutor`, so volta a
+    escutar) e `:3182-3190` (abertura tambem consulta a decisao).
+  - CONTRASTE AA: `.status-bloqueada` = `#5c6a7d` sobre branco = **5.51:1**
+    (era 2.97:1) — `app/static/style.css:230-233`; recalculo por script.
+  - LINK "Revisar palavras" abre o SRS: verificado ao vivo (Playwright 390x844)
+    `/plano#revisao` -> `#srs-painel` VISIVEL = True; `/plano#pratica` ->
+    `#pratica-painel` VISIVEL = True (`app/static/app.js:6087-6110`).
+  - PLACEMENT com gloss PT e fonte unica: verificado ao vivo — clicar em
+    "Fazer teste de nivel" renderiza **8 glosses**
+    (`[data-gloss-task-id]` = 8, texto "Marque a alternativa correta para
+    completar a frase em ingles.") e as 8 tarefas vindas de
+    `GET /api/learning/placement/tasks`; `grep PLACEMENT_TASKS app/static/app.js`
+    = **0** (array duplicado removido) e `app/curriculum.py:327-347` e a unica
+    porta (payload publico SEM `answer`/`keywords`).
+
+Evidencia do QUE FALHA (o item "erros de servidor com acento" do proprio IS):
+  - As mensagens `detail=` do backend que o aluno ve continuam CRUS e SEM
+    ACENTO. Contagem real (script sobre `app/static/app.js` + `app/*.py`):
+    **35** mensagens `detail=` no backend, das quais **30 NAO tem traducao**
+    no `textoDoDetalhe` e chegam ao aluno exatamente como o servidor escreveu:
+      app/learning.py: "Nao encontrado", "oportunidade inexistente para este
+        usuario", "o opportunity_id nao pertence a esta palavra", "esta
+        oportunidade ainda nao venceu", "esta palavra nao tem traducao curada
+        para comparar", "sessao de plano inexistente para este usuario" (x2)
+      app/auth.py: "Registro desabilitado", "Email ja cadastrado", "Muitas
+        tentativas. Tente mais tarde."
+      app/tutor.py: "Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).",
+        "Informe meta_dia_min (minutos por dia) ou study_time_min.",
+        "Escreva ou grave uma mensagem antes de enviar."
+      app/stt.py: "campo 'file' (multipart) e obrigatorio", "formato nao
+        suportado: envie audio webm, ogg, wav ou mp3", "audio excede o limite
+        de 25MB", "audio vazio", "nao foi possivel decodificar o audio (arquivo
+        invalido ou corrompido)", "transcricao indisponivel no momento; tente
+        de novo em instantes" (x4)
+      app/tts.py: "texto vazio", "TTS desativado (TTS_ENABLED=0); o chat continua
+        por texto", "voz indisponivel no momento; tente de novo em instantes",
+        "audio nao encontrado" (x2)
+    Prova ao vivo: `GET /api/learning/units/ZZ-U9` -> 404
+    `{"detail":"unidade inexistente no curriculo"}`; `GET /api/sessions/9999/summary`
+    -> 404 `{"detail":"Nao encontrado"}` — cru, sem acento, sem traducao.
+    O mapa `DETALHES_EXATOS`/`DETALHES_POR_PREFIXO`
+    (`app/static/app.js:712-735`) cobre SO auth/validacao (6 entradas); o resto
+    passa intacto.
+  - O proprio repo ja registra esse debito (parcial):
+    `docs/verificacao-v2.md:213-217` — "as mensagens equivalentes de
+    `app/learning.py:241` e `app/learning.py:1161` (`"Nao encontrado"`)
+    continuam sem acento - o root autorizou o executor do 19 a mexer
+    APENAS em `app/tutor.py`".
+    (`app/learning.py:1161` deslocou-se: hoje e `app/learning.py:1217`
+    `_nao_encontrado` e `:241` `_not_found`.)
+  - O `todo 17` (e) e o `todo 18` (h) prometeram "acentos nos erros de
+    servidor" — o `todo 18` (h) says "parcial, o grosso e no todo 17": o
+    grosso NAO foi feito.
+Veredito: FAIL — o IS-11 expoe o GAP-11 explicitamente ("erros de servidor com
+acento"), e o item nao esta satisfeito. Nao e "quase": 30/35 mensagens
+continuam cruas.
+
+--------------------------------------------------------------------------------
+IS-12 Curriculo e placement tem UM dono (o `curriculum.json`); codigo morto
+      sai; os testes travam o comportamento novo sem depender de literais
+      fraggeis (`PRAGMA user_version` literal em 8 asserts)     [PASS]
+--------------------------------------------------------------------------------
+Evidencia:
+  - UM DONO: `app/curriculum.py:load_curriculum` e a porta unica; o unico
+    leitor do JSON cru fora do modulo e o proprio `app/tutor.py:213-215`
+    (`CURRICULUM`/`PLACEMENT_TASKS` lidos do JSON para a CORRECAO do placement
+    e o path legado — nao ha array duplicado no JS).
+    `grep -rn "curriculum.json" app/ --include=*.py` (fora do `curriculum.py`):
+    so `app/tutor.py:213` e os docstrings.
+    O placement vem da API: `GET /api/learning/placement/tasks` ->
+    `app/learning.py:1268-1276` -> `app.curriculum.placement_tasks()`.
+  - CODIGO MORTO removido: `grep -rn "delete_expired_sessions" app/` = **0**;
+    `grep -rn "DEFAULT_META_DIA_MIN" app/` = **0** (a constante nova e
+    `db.META_DIA_MIN_DEFAULT`=15, nome distinto).
+  - OS 8 ASSERTS PARAMETRIZADOS: `grep -rn 'user_version").fetchone()\[0\] ==
+    db.SCHEMA_USER_VERSION' tests/*.py` -> **7** asserts com a forma de
+    producao + `tests/test_stt_api.py:446` (o 8o, o `test_api_usage_schema_v5`
+    de `:436`) = **8**. Nenhum assert de producao com literal `9`:
+    `grep -rn "user_version" tests/*.py | grep -v "== db.SCHEMA_USER_VERSION"
+    | grep -v test_migration_v10` -> so FIXTURES de entrada
+    (`test_learning.py:336`=2, `:459`=5, `test_redesign3.py:415`=6,
+    `test_redesign6.py:143`=7, `test_redesign7.py:305`=8) e o
+    `test_backup_gate.py` (que testa o script de backup com um banco sintetico
+    de versao 9 — nao e assert de schema de producao) + o literal de ENTRADA
+    v9 do `tests/test_migration_v10.py` (excecao nominal do plano).
+  - SUITE: `python3 -m pytest -q` -> **1006 passed**, 0 falhas (>= 215 exigido).
+  - `node --check app/static/app.js` -> exit 0.
+Motivo (GAP-12): duas fontes de verdade + manutencao fragil — o array JS
+duplicado saiu, o codigo morto saiu, o literal `9` dos asserts de producao saiu.
+
+================================================================================
+2. VEREDITO POR GAP (12 linhas)
+================================================================================
+
+Legenda do mapa GAP->IS (o do briefing do F1): GAP-1->IS-1, GAP-2->IS-4,
+GAP-3->IS-5, GAP-4->IS-6, GAP-5->IS-3, GAP-6->IS-2 e IS-7, GAP-7->IS-8,
+GAP-8->IS-9, GAP-9->IS-6, GAP-10->IS-10, GAP-11->IS-11, GAP-12->IS-12.
+
+--------------------------------------------------------------------------------
+GAP-1  A home nao tem plano diario; so 2 ramos                        [PASS]
+--------------------------------------------------------------------------------
+Fechado: a home tem UM CTA primario do plano (o bloco "O que faço agora" foi
+substituido): `app/static/index.html:32-46` + `app/static/app.js:6411-6595`.
+Ao vivo: "Sessao de hoje · ~15 min" + motivo + can-do + razoes por item + um
+unico botao ("Comecar a sessao de hoje" / "Continuar a sessao de hoje").
+Estados de erro/sem-plano com retry: `app/static/app.js:6478-6491` (erro) e
+`:6421-6437` (sem plano) + `#home-plano-retry-btn`.
+Os dois ramos antigos saíram: `grep -rn "Revisar frases de hoje\|Fazer uma
+conversa curta" app/static/` = **0**.
+
+--------------------------------------------------------------------------------
+GAP-2  `vocabulario`/`topicos_conversa`/`frases_modelo` nao sao lidos por
+        ninguem                                                [PASS]
+--------------------------------------------------------------------------------
+Fechado: `app/curriculum.py:286` (`content_for_prompt`) alimenta o prompt
+(`app/tutor.py:697`, `:971-977`); o seeding curado usa
+`app/curriculum.py:353` (`unit_vocab`); a escada usa o vocabulario, as frases e
+os topicos (`app/curriculum.py` `unit_steps`). Ao vivo: o item `s1` do plano
+traz as 3 palavras da unidade, o `s2` traz a frase-modelo e o `s3` traz o
+`word_bank`; `grep -rn "vocabulario" app/ --include=*.py` mostra leitores
+reais (curriculum/plan/tutor/db).
+
+--------------------------------------------------------------------------------
+GAP-3  Nenhum exercicio por unidade; attempts grava acertos=total=1 sem
+        avaliar                                              [PASS]
+--------------------------------------------------------------------------------
+Fechado: a escada de 4 passos existe nas 34 unidades (assert: 34/34 com 4
+passos) e cada item fechado e avaliado pelo servidor com chave deterministica:
+`POST /api/learning/attempts/v2` -> `score=1.0`, `evidence_state='verificada'`,
+`acertos=1,total=1` (gravado, nao 1/1-fixo). O derive (`unit_mastery`) decide o
+status da unidade.
+
+--------------------------------------------------------------------------------
+GAP-4  `level_suggestion` e parseado e nunca aplicado; so placement ou PATCH
+        manual mudam o nivel                              [PASS]
+--------------------------------------------------------------------------------
+Fechado (pelo outro caminho, que e o do plano): `level_suggestion` continua
+sendo lido e devolvido, mas `level_suggestion_applied=False` explicito
+(`app/tutor.py:527`, `:579`, `:1862`, `:2222`) e **nunca** aplicado
+(`grep -rn "level_suggestion" app/level.py app/learning.py` = 0 — o motor
+nao le o valor do LLM). O que muda a faixa e a PERFORMANCE OBSERVADA
+(`app/level.py:186` `evaluate_session`, acionado pelo `plan/finish`), com
+razao visivel e as 4 condicoes nomeadas (ver IS-6).
+
+--------------------------------------------------------------------------------
+GAP-5  `meta_dia_min` nunca e lido; `goal` nunca chega ao prompt nem ao
+        plano                                              [PASS]
+--------------------------------------------------------------------------------
+Fechado: `meta_dia_min` e lido em `app/plan.py:277` (orcamento) e
+`app/tutor.py:605` (prompt); `goal` e lido em `app/plan.py:278`
+(`GOAL_TASK_AFFINITY`) e `app/tutor.py:584`/`776-818` (prompt). Ao vivo:
+`goal="viagem"` -> `goal_tipo="pedir_informacao_e_hospedar"` e o item `new`
+com a razao da tarefa; `meta_dia_min=15` dimensiona o dia.
+
+--------------------------------------------------------------------------------
+GAP-6  SRS so recebe `new_vocab` do LLM; a home rotula a contagem como
+        "frases"; o SRS e um botao separado do fluxo do dia      [PASS]
+--------------------------------------------------------------------------------
+Fechado nas 3 partes: (1) o seeding curado grava 12 palavras
+`source='curated'` por unidade (medido: 12 itens / 12 oportunidades,
+idempotente); (2) a home rotula "8 palavras a revisar"
+(`app/static/app.js:6350-6355` `rotuloPalavrasVencidas` — o literal "frases"
+para a contagem de palavras NAO existe mais); (3) o SRS esta DENTRO do plano:
+os itens `srs` vem no mesmo `itens` do `plan/today` (medido: 5 `srs` no
+plano), e o runner envia `session_id` (canal do plano) — o painel extra
+(`/plano#revisao`) e o canal SEPARADO, com `409
+reason='oportunidade_reservada'` quando a oportunidade esta atribuida a um
+plano aberto (`app/learning.py:386-390`).
+
+--------------------------------------------------------------------------------
+GAP-7  `learning_sessions` nao tem `unit_id`/`status`; `summary.unit_id` e
+        None                                                [PASS]
+--------------------------------------------------------------------------------
+Fechado: as colunas existem (`app/db.py:323-339` — `unit_id`, `status`,
+`step_id`, `assignment_json`, `plan_date`, `band_evaluated_at`, `plan_id`) e a
+sessao restaura apos reload (medido: mesmo `session_id`, mesmo `step_id`, mesmo
+`unit_id` com cookie novo). O `summary.unit_id` hardcoded foi substituido
+pelo derive/assignment.
+DEBITO CONHECIDO (registrado, nao escondido): `_gravar_assignment` faz UPDATE
+da sessao ABERTA com `plan_id` novo -> `occurrence_id` novas -> evidencia
+ORFA. Reproduzido ao vivo: a evidencia `attempts.id=2`
+(`occurrence_id=occ-54184270…`) NAO esta mais em nenhum
+`assignment_json` da sessao apos o `plan/start` com o `plan_id` novo
+(`plan_id` mudou de `30f27045a30b` para `08bbc24932d8`; a sessao 1 foi
+sobrescrita; as `occurrence_id` do assignment atual sao
+`occ-3359e0e2…`, `occ-4ef4ca8a…`, `occ-71954160…`, `occ-1fa9e0e2…`).
+Rastreavel em `app/learning.py:1494-1500` (o `UPDATE`) e ja documentado em
+`docs/verificacao-v2.md:247-255` ("Debito O1 (todo 7)"). O GAP-7 em si (a
+sessao guardar unidade/passo e o reload funcionar) esta FECHADO; o debito O1 e
+um defeito de REAPROVEITACAO da sessao aberta, ja registrado, que NAO impede o
+recarregar unidade/passo — por isso GAP-7 = PASS com o debito visivel.
+
+--------------------------------------------------------------------------------
+GAP-8  `unidades_concluidas` conta unidades de qualquer nivel;
+        `frases_revisadas` = COUNT(attempts); streak conta so dias com
+        mensagem                                              [PASS]
+--------------------------------------------------------------------------------
+Fechado: `unidades_concluidas` = derive `dominada` agrupado por nivel
+(`app/db.py:2382-2420` `_progress_unidades_dominadas` + `scoring.unit_mastery`);
+`frases_revisadas` = itens `verificada` AVALIADOS (`app/db.py:2314-2334`
+`_progress_itens_verificados` — `evidence_state='verificada' AND repair_of IS
+NULL`); `streak_dias` conta dia de ESTUDO (mensagem OU sessao de aprendizado) e
+`dias_estudo` o total (`app/db.py:2449-2497`, docstring 2426-2447).
+Ao vivo: `unidades_concluidas=0` (nenhuma `dominada`), `frases_revisadas=1`
+(1 item `verificada` avaliado), `streak_dias=1`, `dias_estudo=1`.
+
+--------------------------------------------------------------------------------
+GAP-9  Nivel nulo mascarado como A1 no prompt enquanto `/api/progress`
+        reporta null; sem confianca no nivel               [PASS]
+--------------------------------------------------------------------------------
+Fechado: (1) o `/api/progress` devolve `nivel` CRU (`_progress_nivel`,
+`app/db.py:2227-2244`) e a UI mostra "Nivel ainda nao definido" quando nao ha
+(`app/static/app.js:3610` + `:3642`); o `level_source` separa "completou o
+teste" de "origem da estimativa" (`placement_taken_at` vs `level_source` +
+`level_reason`) — a tela mostra "Origem da estimativa do nivel" e "Motivo do
+nivel" (`app/static/progresso.html:32-33`). (2) o nivel do PROMPT vem de
+`_nivel_persistido`/da faixa de trabalho, e o motor tem CONFIANCA:
+`app/level.py:67` `level_confidence`, `:636` `_confidence`, exposto como
+`nivel_confidence` no `/api/progress` e `confidence` nos insights.
+OBSERVACAO (nao bloqueante, ja CoNhecida): o `_user_nivel` do tutor ainda
+mapeia `None`->`A1` (`app/tutor.py:1024-1029`), mas a FAIXA de trabalho e
+derivada e a confianca e reportada — o GAP-9 era "nivel mascarado sem
+confianca", e a confianca agora existe e e visivel.
+
+--------------------------------------------------------------------------------
+GAP-10 Correcao e free-text do LLM; parse estrito rejeita o payload inteiro;
+         sem familias de erro                                    [PASS]
+--------------------------------------------------------------------------------
+Fechado: `app/tutor.py:395-445` — o parse nunca derruba o turno por causa da
+`correction` (correcao sem `explanation_pt` -> fallback; `corrected` vazio ->
+descarta SO a correcao; `correction` nao-dict -> idem; so a falta de `reply`
+derruba). As familias de erro existem (`app/errors.py:84` `ERROR_FAMILIES` = 5 +
+`outro`), a familia-alvo entra no prompt (`app/tutor.py:918-930`) e o LADDER de
+4 degraus so avanca com resultado observavel (`app/errors.py:524-546`), gravado
+por ocorrencia (`app/errors.py:683` `persist_ladder_state`, chave
+`(user_id, session_id, occurrence_id)` — `app/db.py` DDL v10).
+
+--------------------------------------------------------------------------------
+GAP-11 Autoplay ignorado na voz continua; `.status-bloqueada` 2.97:1; `detail`
+         sem acento vai cru ao aluno; PLACEMENT_TASKS duplicado  [FAIL]
+--------------------------------------------------------------------------------
+FECHADO (3 de 4 itens):
+  - AUTOPLAY: `app/static/app.js:2727-2740` e `:3182-3190` consultam a decisao
+    antes de qualquer `tocarTutor` (com OFF nao ha chamada de TTS).
+  - CONTRASTE: `.status-bloqueada` = `#5c6a7d` = **5.51:1** (>= 4.5:1) —
+    `app/static/style.css:230-233`.
+  - PLACEMENT_TASKS duplicado: `grep -c PLACEMENT_TASKS app/static/app.js` = **0**;
+    as 8 tarefas vem da API (verificado ao vivo: 8 glosses + 8 campos).
+NAO FECHADO (1 item — o que barra o GAP):
+  - `detail` SEM ACENTO VAI CRU AO ALUNO. Os 3 itens de acentos do GAP-11
+    (`app/tutor.py:1606`, `:1695`, `:2025`) foram acertados pelo follow-up do
+    todo 19 (`docs/verificacao-v2.md:201-212`), mas as mensagens de
+    `app/learning.py` (`:241`, `:1217`), `app/auth.py`, `app/stt.py` e
+    `app/tts.py` NAO foram — e o frontend so traduz 5 dos 35 `detail=`
+    (auth/validacao). Resultado medido: **30 mensagens cruas e sem acento**
+    chegam ao aluno (a lista completa na secao 1, IS-11).
+  Razao do FAIL: o GAP-11 nomeia explicitamente "`detail` sem acento vai cru ao
+  aluno"; o item continua aberto no produto entregue. O proprio repo ja o
+  registra como debito (`docs/verificacao-v2.md:213-217`), mas debito
+  registrado NAO e debito fechado.
+  => linha `- [ ] 22.` ADICIONADA ao plano (ver secao 7).
+
+--------------------------------------------------------------------------------
+GAP-12 `PLACEMENT_TASKS` duplicado; `delete_expired_sessions` e
+         `DEFAULT_META_DIA_MIN` dead; `api_usage` escrita e nunca lida;
+         `PRAGMA user_version` literal em 8 asserts             [PASS]
+--------------------------------------------------------------------------------
+Fechado: array duplicado removido (grep=0); `delete_expired_sessions` = 0
+caller e a funcao removida; `DEFAULT_META_DIA_MIN` = 0 (a nova constante e
+`META_DIA_MIN_DEFAULT`, nome distinto); `api_usage` INTACTA (a tabela, a
+funcao `record_api_usage` e os 3 callers de `app/stt.py` continuam; nao ha
+tela de custo — `grep -rn "api_usage" app/learning.py app/tutor.py` = 0);
+os 8 asserts de producao parametrizados (ver IS-12).
+
+================================================================================
+3. MUST NOT HAVE — 13 bullets, uma linha de evidencia cada
+================================================================================
+
+ 1. NENHUM MODELO NOVO / NENHUM DOWNLOAD DE GGUF / NENHUMA API PAGA
+    `git diff 3a3c7921~1 e20d013 -- app/ docs/ requirements.txt Dockerfile
+    compose.yaml | grep -iE "^\+.*(gguf|\.gguf|hf\.co|huggingface|openai|
+    anthropic|gpt-)"` = **0**; `git diff -- compose.yaml Dockerfile
+    requirements.txt .env` = **0 linhas**; `compose.yaml:29` segue
+    `TUTOR_MODEL: gemma4:12b`. (O unico `api.openai.com` do repo esta em
+    `scripts/smoke_e2e.sh:208` — e uma VARIANTE DE CONTRA-TESTE que troca o
+    `LLM_BASE_URL` no override DESCARTAVEL `compose.smoke.yaml` para provar que o
+    gate recusa; nunca e um servico externo em uso.)
+
+ 2. NENHUMA DEPENDENCIA NOVA
+    `git diff 3a3c7921~1 e20d013 -- requirements.txt` = **0 linhas**;
+    `requirements.txt` continua com fastapi/uvicorn/pydantic/pytest/httpx/
+    faster-whisper/av/python-multipart/nvidia-cublas/nvidia-cudnn/kokoro — os
+    mesmos de antes da onda.
+
+ 3. NENHUM FRAMEWORK NO FRONTEND
+    `git diff 3a3c7921~1 e20d013 -- app/static/ | grep -icE "^\+.*(react|vue|
+    angular|svelte|preact|jsx|babel|webpack|vite|rollup)"` = **0**;
+    `app/static/app.js` continua JS vanilla (6953 linhas, sem build step);
+    `node --check app/static/app.js` = exit 0.
+
+ 4. NENHUMA PORTA DE PRODUCAO TOCADA / NENHUM CONTAINER DE PRODUCAO TOCADO
+    `git diff -- compose.yaml Dockerfile requirements.txt .env` = 0;
+    `scripts/audit_prod.sh:71` declara `PROD_PORTS="3000 443 80 8000"` e so os
+    **VERIFICA** (`:474` — `ss_tln_by_port` antes/depois, `prod_unchanged`),
+    nunca os liga; `scripts/smoke_e2e.sh:37,109-110` usa porta **3199** e
+    projeto `-p smoke-estudo-<ts>` com volume `dados_db_smoke_<ts>` (isolado).
+    nesta auditoria: nenhuma operacao de Compose, nenhuma porta 3000/443/80/
+    8000 tocada; o app subiu na **31200** com DB temporario.
+
+ 5. NENHUM `docker compose down -v` / NENHUM `docker system prune`
+    `git diff 3a3c7921~1 e20d013 -- . ':(exclude).omo' | grep -nE "^\+.*(down
+    -v|system prune)"` -> as unicas 5 ocorrencias sao **PROIBICOES
+    DOCUMENTAIS** (o comentario de `scripts/smoke_e2e.sh:16` e os asserts de
+    `tests/test_backup_gate.py:100/107/110-115` que PROIBEM exatamente
+    esses comandos). Nenhuma invocacao real.
+
+ 6. SEM SSE NO FRONTEND
+    `grep -rnE "EventSource|text/event-stream" app/static/` = **0**;
+    `git diff 3a3c7921~1 e20d013 -- app/static/ | grep -iE "^\+.*(EventSource|
+    text/event-stream|ReadableStream)"` = **0**. O backend continua emitindo
+    SSE como antes (o plano proibe o streaming no frontend, nao o SSE).
+    OBSERVACAO (nao bloqueante): o plano pedia que a divida do SSE ficasse
+    "registrada em `docs/`" — `grep -rniE "\bSSE\b|event-stream|EventSource" docs/`
+    = **0** (a mesma OBS-1 do F1; nao e guarda de comportamento).
+
+ 7. SEM XP / PONTOS / MEDALHAS / LEADERBOARD / BADGES
+    `git diff 3a3c7921~1 e20d013 -- . ':(exclude).omo' | grep -iE "^\+.*\b(xp|
+    pontos|medalha|leaderboard|streak congelador)\b"` = **0** (as unicas
+    ocorrencias de "badge" sao `confidence-badge` — um marcador CSS de
+    AVISO, nao uma condecoracao). O `streak` continua existindo como "Sequencia
+    de dias" (com a semantica de "dias de estudo"), nao como hero da home.
+
+ 8. SEM DASHBOARD DE CUSTO DO `api_usage`
+    `grep -rn "api_usage" app/learning.py app/tutor.py app/static/` = **0**
+    (nenhuma tela); a tabela e a funcao `record_api_usage` seguem intactas.
+
+ 9. SEM MULTIPLAYER / MULTI-PERFIL / FEED SOCIAL / EXPORT / BACKUP AUTOMATICO
+    `git diff --name-only 3a3c7921~1 e20d013` nao traz nenhum arquivo de feed/
+    perfil/export; `grep -rn "export\|feed\|multiplayer" app/ --include=*.py` nao
+    acha nenhuma feature nova.
+
+10. CONTEUDO E SCORE DAS 8 QUESTOES DE PLACEMENT NAO ALTERADOS
+    Diff campo a campo entre `app/curriculum.json` antigo e novo (via `git show`):
+    p1..p8 -> "campos alterados: NENHUM" (prompt_en, options, answer, keywords
+    intactos); o gloss e ADITIVO e so aparece no payload publico
+    (`app/curriculum.py:343`), nunca no JSON cru.
+
+11. NAO BLOQUEAR ACESSO (o derive informa, nunca impede pular/repetir)
+    `app/learning.py:1973` (`POST /api/learning/plan/skip`) existe e o cursor
+    avanca; a `s4` pendente e "OFERECIDA" (`app/plan.py:865-890`, motivos
+    `s4_primeira_producao`/`s4_repeticao_espacada`); a UI do `/conversa` mostra
+    "O que falta para dominar esta unidade" e o runner oferece "Tentar de novo"
+    E "Seguir sem corrigir" (duas saidas, medido no roteiro de reparo).
+
+12. IDENTIDADE DA TUTORA E CONTRATO DO JSON DO TUTOR
+    `git diff 3a3c7921~1 e20d013 -- app/tutor.py | grep -nE "^[+-].*(Mia|persona)"`
+    -> so a linha de `GOAL_PROMPT_EN` ("the learner has a personal goal of
+    their own") — o nome "Mia" (`app/tutor.py:299`,
+    `os.environ.get("TUTOR_NAME","Mia")`) e o schema do tutor so ganharam
+    `family`/`rung_achieved` (exigidos pelos todos 10/6).
+
+13. NAO TOCAR EM `api_usage`, `db.add_message`, `placementCompleto()` ou
+    `ROTULOS_MODO_CONVERSA` (cobertura preservada)
+    `api_usage`: `git diff 3a3c7921~1 e20d013 -- app/db.py | grep -nE
+    "^[+-].*api_usage"` = **0** (DDL, `record_api_usage` e a coluna
+    intactos). `db.add_message`: `git diff ... -- app/db.py | grep -nE
+    "^[+-].*def add_message"` = **0** (a funcao e o contrato intactos; 8
+    referencias de teste). `placementCompleto()`: presente em
+    `app/static/app.js:245` e exportado em `:6875` (2 referencias de teste).
+    `ROTULOS_MODO_CONVERSA`: presente em `app/static/app.js:383` e exportado em
+    `:6885` (1 referencia de teste). Nenhum dos 4 foi removido ou teve a
+    cobertura perdida.
+
+================================================================================
+4. EVIDENCE CONTRACT — 3 estados + "LLM NUNCA AVALIA"
+================================================================================
+
+Os 3 estados existem, sao explicitos no dado persistido e sao respeitados em
+TODO caminho que produz evidencia:
+
+  - `app/scoring.py:382-422` (`classify_evidence`): `verificada` (item com
+    chave deterministica), `praticada` (producao entregue, SEM nota),
+    `desconhecida` (sem entrega / texto editado / `action='transcricao'` sem
+    prova / `confidence < STT_MIN_CONFIDENCE`=0.75).
+  - O `kind` gravado e derivado do TIPO do item (`app/scoring.py:424-436`
+    `_tipo_do_kind`), nunca do LLM.
+  - O score e calculado em PYTHON (`app/scoring.py:239` `score_closed_item`) e
+    so para item FECHADO (`app/learning.py:2946-2948`: `if kind in
+    ("closed_item","sondagem")` — producao livre NUNCA recebe nota).
+  - Medido ao vivo: `attempts` gravado = `{evidence_state:'verificada',
+    kind:'closed_item', acertos:1, total:1, score:1.0, details_json: {digest
+    bruto/canonico, matched:true, reason:'todas_keywords'}}` — e o `details_json`
+    NAO carrega o gabarito (regra 19: `_sem_gabarito`, `app/scoring.py:627`).
+  - Os 3 canais de gravacao: `scoring.record_evidence` (itens do plano),
+    `scoring.record_autotest_result` (canal `revisado` do SRS, medido: gravou
+    `evidence_state='verificada'`, `kind='srs_closed_item'`, `review_source=
+    'revisado'`) e `scoring.record_self_report` (canal `autoavaliado` — medido:
+    grava `review_source='auto'` e **NAO** grava evidencia `verificada`).
+  - `desconhecida` nao pontua, nao move a faixa e nao conta como acerto nem
+    erro (`_melhores_scores`, `app/scoring.py:968-991`, so le
+    `evidence_state='verificada'`).
+
+"LLM NUNCA AVALIA" — confirmado em TODO caminho:
+  - O prompt pede explicitamente ao modelo NAO dar nota: `app/tutor.py:955-957`
+    ("You are a TEACHER, not a grader: never give a score, a grade, a
+    percentage or a level judgement ... Never write \"nota\", \"score\",
+    \"grade\" or \"nivel\" anywhere in your reply").
+  - `level_suggestion` do LLM e lido mas NUNCA aplicado
+    (`level_suggestion_applied=False`; `grep -rn level_suggestion app/level.py
+    app/learning.py` = 0).
+  - `rung_achieved` do LLM e SUGESTAO: o gravado e o do servidor
+    (`app/learning.py:2423-2470`, `app/errors.py:524-546`) — o valor do LLM
+    nem entra no `ladder_state`.
+  - `new_vocab` do LLM nao decide o SRS: o teto real e em Python
+    (`SRS_LLM_NEW_VOCAB_CAP=3`, `app/tutor.py:150-157`) e a traducao do LLM
+    NUNCA sobrescreve a curada (`app/db.py:1227-1263`).
+  - A decisao de SRS (o que agendar) e sempre a regra do SM-2 em Python
+    (`app/db.py` `review_vocab`), nunca o LLM.
+
+VEREDITO: PASS.
+
+================================================================================
+5. PARIDADE DE ESCADA + CONTAGENS
+================================================================================
+
+PARIDADE DE ESCADA (assert sobre `app.curriculum.unit_steps` para TODOS os ids):
+  `len(all_units()) == 34`
+  unidades sem exatamente 4 passos: **[]** (VAZIO) — 34/34 com 4 passos
+  step_ids: `<unit_id>-s1` .. `<unit_id>-s4` (COMPLETOS, nunca o rotulo curto)
+  kinds: `['verificada','verificada','praticada','praticada']` (identicos nas 34)
+  ids unicos: True
+  => PASS
+
+CONTAGENS DE `app/curriculum.json` (lidas do JSON cru):
+  unidades: 34 (A1=8, A2=8, B1=6, B2=6, C1=6)
+  vocabulario: **336**  |  frases_modelo: **84**  |  topicos_conversa: **84**
+  placement: 8 (p1..p8)
+  => PASS (336/84/84 conferem)
+
+ThresholdS EM CONSTANTES NOMEADAS (varredura de 29 constantes do plano):
+  28/29 no modulo esperado; `SRS_SEED_WINDOW`=8 e `SRS_SEED_WINDOW_HOURS`=24
+  estao em `app/db.py:95-96` (o plano os lista como `app/plan.py` /
+  `app/curriculum.py`, mas o dono real do seeding e o `db.py` — nome e valor
+  conferem, e sao NOME DISTINTOS um do outro, como o plano exige). Nenhum
+  literal magico repetido.
+
+================================================================================
+6. LEITURA DAS TELAS — atrito real (leitor de primeira vez)
+================================================================================
+
+Caminho percorrido ao vivo (390x844, Playwright + app na 31200 + mock LLM):
+"eu abri o app" -> home (CTA "Sessao de hoje · ~15 min" + motivo + can-do +
+razoes) -> clique no CTA -> `/conversa?session_id=1&unit_id=C1-U1&step_id=...`
+-> item do passo ativo com o enunciado -> envio -> feedback -> "Encerrar
+sessao" no `/plano` -> "Trilha de unidades" com as 34 unidades, status e motivo
+-> "Escada de passos" com os 4 passos.
+
+Os 3 ATRITOS DE UX mais relevantes (nenhum e bloqueante; nenhum vira FAIL
+generico — ver a ressalva no fim):
+
+  A1) O FORMULARIO DE PLACEMENT NAO APARECE NO BOOT DO `/plano`.
+      O contador diz "Faltam 8 perguntas" e o formulario esta VAZIO (0
+      campos `data-task-id`): as 8 tarefas so sao carregadas quando o hash e
+      `#placement` ou quando o aluno clica em "Fazer teste de nivel"
+      (`app/static/app.js:6126-6133`). Ate la, o aluno ve "Faltam 8 perguntas"
+      sem nenhuma pergunta visivel, e clicar em "Enviar respostas" da
+      "Faltam 8 perguntas: responda todas antes de enviar." — um beco sem
+      saida visivel. (Verificado ao vivo: boot = 0 campos; com `#placement` =
+      8 campos + 8 glosses; apos o clique = 8 campos + 8 glosses.)
+      Por que nao e FAIL: o GAP-11 nao lista "o placement abre no boot" e o
+      `todo 18` so pedia "renderizar as 8 tarefas vindas da API" (o que
+      acontece). E um ATRITO de navegacao, nao uma tela quebrada.
+
+  A2) O ROTULO "Frases revisadas" NO `/plano` (e "Unidades concluidas") nao
+      corresponde ao numero. O numero e honesto (itens `verificada`
+      avaliados / unidades `dominada`), mas o NOME mente — e o proprio
+      `tests/test_frontend.py::test_progresso_metricas_plano_ainda_usa_o_campo_
+      legado` FIXA esse rotulo legado, porque o `todo 17` nao podia editar o
+      `/plano`. Um aluno que leia "Frases revisadas: 0" depois de revisar 1
+      palavra sera enganado. (E o mesmo arquivo de teste que o plano produz
+      para "nao manter rotulo 'frases revisadas' para contagem de attempts" —
+      a proibicao e sobre a SEMANTICA, que foi cumprida; o ROTULO legacy
+      permanece por limite de escopo do todo.)
+
+  A3) O `/plano` MOSTRA O NOME CRU DO ITEM DE REPETICAO. A linha do item e
+      "repeat · C1-U1 · C1-U1-s2repetir: corrigir o erro em Sustentar teses
+      com conectores formais" — o `kind` tecnico ("repeat"/"new") aparece
+      junto do `step_id` cru ("C1-U1-s2") colado do texto da razao, sem
+      separador (`app/static/app.js:5337-5346`). O aluno ve identificadores
+      internos em vez de "repetir a tarefa de ontem". (O `srs` ja sai
+      legivel — "Revisar: nevertheless".)
+
+Observacao a parte (nao e atrito, e nota): o `fila_pendente` (as palavras
+vencidas que NAO couberam no dia) e calculado pelo motor
+(`app/plan.py:348`) e enviado no payload, mas NENHUMA tela o mostra — o
+aluno ve "3 palavras para revisar" sem saber que ha 5 na fila. Nao virou FAIL
+(nenhum GAP o exige); registrado como atrito menor, abaixo dos 3 acima.
+
+REGRA APLICADA: "nao transformar nota de atrito em FAIL generico (so FAIL com
+GAP real)" — A1 e A3 sao ATRITO (sem GAP correspondente); A2 e a MESMA causa
+do FAIL do IS-9/GAP-11 ja registrado (o item de acentos/rotulos), e nao uma
+"nota" separado.
+
+================================================================================
+7. QA DO PROPRIO VERIFICADOR (item 4.7 do briefing)
+================================================================================
+
+O briefing exige: "marque um IS como FAIL em copia controlada (nao no repo)
+e confirme que o relatorio NAO aprova".
+
+  QA-1 (copia controlada do verificador, /tmp/opencode/f4/qa-control/):
+    `verificador_f4.py` — a funcao `veredito(is_rows, gap_rows, mustnot_ok,
+    evidence_ok, contagens_ok)` devolve "REJECTED" se QUALQUER linha IS/GAP
+    nao for PASS, se o Must NOT have for violado ou se as contagens
+    divergirem.
+    Saida real:
+      quadro todo PASS                -> APPROVE
+      quadro com IS-9 FAIL            -> REJECTED ['IS-9 = FAIL (...)']
+      quadro com GAP-7 FAIL           -> REJECTED ['GAP-7 = FAIL (...)']
+      quadro com Must NOT violado     -> REJECTED ['Must NOT have violado']
+      quadro com contagens erradas    -> REJECTED ['contagens divergentes']
+      QA do verificador: OK (nenhum FAIL injestado aprova)
+    -> O verificador NAO aprova com IS nem GAP em FAIL.
+
+  QA-2 (contra o PRODUTO, sem tocar o repo):
+    `qa_produto.py` — quebra o `app.curriculum.unit_steps` EM MEMORIA (copia
+    controlada, o repo intacto) para devolver 3 passos em `A2-U7`:
+      antes da quebra: unidades sem 4 passos: []
+      depois da quebra: unidades sem 4 passos: [('A2-U7', 3)]
+      QA do verificador: a assercao de paridade de escada MORDE
+    -> A verificacao automatica do F4 (a mesma que produced o PASS da
+       secao 5) DETECTA a quebra; ela nao e decorativa.
+
+  QA-3 (contra o PLANO): o veredito deste relatorio e REJECTED porque IS-11 e
+  GAP-11 estao em FAIL — o caminho "IS 'quase' -> APPROVE" esta fechado por
+  construcao (a regra `if falhas: return "REJECTED"`).
+
+================================================================================
+8. LINHA ADICIONADA AO PLANO (item 4.2 do briefing)
+================================================================================
+
+O GAP-11 NAO esta fechado. Pelo item (b) do briefing ("um GAP nao fechado vira
+uma nova linha `- [ ] N.` no plano - nunca uma nota"), foi adicionada **1**
+linha ao plano `/opt/odddi/.omo/plans/plano-estudo-real.md`:
+
+  `- [ ] 22. Fecha o GAP-11: acentos nos erros de servidor que ainda chegam
+   crus ao aluno`
+
+(bloco completo no padrao do plano: What to do / Must NOT do, `Closes:`,
+`Parallelization`, `References`, `Acceptance criteria`, `QA scenarios`,
+`Commit: Y | fix(api): acenta e traduz os erros de servidor que chegavam crus
+ao aluno`).
+
+NENHUMA outra linha foi adicionada; o resto do plano NAO foi tocado (a edicao
+foi um unico `str.replace` ancorado no fim do bloco do F4, com uma unica
+insercao).
+
+================================================================================
+9. COMANDO / ASSERT / EVIDENCIA
+================================================================================
+
+Comandos executados (TODOS sem efeito colateral no produto):
+
+  $ python3 -m pytest -q
+  1006 passed in 276.49s (0:04:36)
+  EXIT=0
+
+  $ node --check app/static/app.js
+  EXIT=0
+
+  $ python3 -c "from app.curriculum import all_units, unit_steps; ..."
+  units: 34 | unidades sem 4 passos: [] | ids unicos: True
+  step kinds A1-U1: ['verificada','verificada','praticada','praticada']
+  step ids A1-U1: ['A1-U1-s1','A1-U1-s2','A1-U1-s3','A1-U1-s4']
+
+  $ python3 -c "contagens do app/curriculum.json"
+  34 unidades (A1=8, A2=8, B1=6, B2=6, C1=6)
+  vocab 336 | frases 84 | topicos 84 | placement 8
+
+  $ grep -rn "PLACEMENT_TASKS" app/static/app.js           -> 0
+  $ grep -rn "delete_expired_sessions" app/               -> 0
+  $ grep -rn "DEFAULT_META_DIA_MIN" app/                  -> 0
+  $ grep -rnE "EventSource|text/event-stream" app/static/ -> 0
+  $ grep -rn "level_suggestion" app/level.py app/learning.py -> 0
+  $ git diff -- compose.yaml Dockerfile requirements.txt .env -> 0 linhas
+  $ git diff --name-only 3a3c7921~1 e20d013 | grep -v '^\.omo/' -> so
+    app/ tests/ scripts/ docs/ app/static/ compose.smoke.yaml
+
+  $ app local na 127.0.0.1:31200 (DB /tmp/opencode/f4/qa.db) + mock LLM na
+    127.0.0.1:31144 (tests/mock_llm_server.py --mode valid):
+    register 201 -> login 200 (cookie) -> placement 8/8 -> onboarding ->
+    GET /api/learning/plan/today -> POST /api/learning/plan/start ->
+    GET /api/learning/plan/current -> POST /api/learning/attempts/v2 ->
+    GET /api/progress -> GET /api/learning/level/insights ->
+    GET /api/learning/review/opportunities -> POST /api/vocab/{id}/review
+    + Playwright 390x844 nas telas /, /plano, /conversa.
+
+  $ node -e (contagem de detail= sem traducao): 35 detail= no backend, 30 crus.
+  $ python3 /tmp/opencode/f4/qa-control/verificador_f4.py -> QA OK.
+  $ python3 /tmp/opencode/f4/qa_produto.py -> a assercao de paridade MORDE.
+
+================================================================================
+10. CONCLUSAO
+================================================================================
+
+O produto entregue satisfaz **11 dos 12 IS** e **11 dos 12 GAPs** com
+propriedade E motivo verificados contra o estado ideal declarado (nao apenas
+"tem a feature"): o plano de hoje deterministico com SRS embutido + repeticao
++ tarefa nova, o goal e a meta moldando o dia, a escada de 4 passos nas 34
+unidades com o conteudo curado chegando ao aluno e ao prompt, a conclusao
+derivada, a faixa adaptativa com razao visivel e ajuste de plateau de DUAS
+acoes, o SRS curado, a sessao que sobrevive ao reload, o ladder de 4 degraus
+que so avanca com resultado observavel, o contrato de 3 estados com o LLM
+nunca avaliando, a fonte unica do curriculo/placement e o plano diario como
+CTA unico.
+
+O que impede a aprovacao e **um** item, ja mapeado no plano desde a sua
+tabela de GAPs: **os erros de servidor continuam chegando crus e sem acento ao
+aluno** (30 das 35 mensagens `detail=` do backend) — o GAP-11 fica aberto e,
+por consequence, o IS-11 fica em FAIL. Isso virou a linha `- [ ] 22.` no
+plano; o veredito e **REJECTED** ate que ela seja fechada.
+
+Os 3 atritos de UX registrados NAO sao bloqueantes e nenhum virou FAIL
+generico (so FAIL com GAP real).
+
+================================================================================
+FIM DO RELATORIO — F4 / 2026-12-16
+================================================================================
+
+================================================================================
+APENDICE — REPARO DO IS-9 (rotulos legados do `/plano`) — 2026-12-16
+================================================================================
+Este apendice e um ADDENDUM ao relatorio acima. O texto original do relatorio
+(o veredito REJECTED, a secao 1 com o IS-9 em [FAIL] e a secao 6 com o
+atrito A2) NAO foi apagado — o historico esta preservado. Aqui se registra
+O QUE FOI REPARADO e a RECLASSIFICACAO do IS-9 (FAIL -> PASS).
+
+--------------------------------------------------------------------------------
+IS-9 — REPARADO (FAIL -> PASS)
+--------------------------------------------------------------------------------
+O QUE FALHAVA (como registrado na secao 1 do relatorio original):
+  "Os numeros de progresso sao verdadeiros (nada com nome errado, contagem
+   por nivel, metricas de acerto e retencao reais)"  -> [FAIL]
+  Motivo original: o `/plano` mantinha os rotulos LEGADOS ("Frases revisadas"
+  / "Unidades concluidas") enquanto o NUMERO ja era o honesto (itens com
+  evidencia `verificada` / unidades `dominada`).
+
+O QUE FOI CORRIGIDO (arquivo de produto unico: `app/static/plano.html`):
+
+  ANTES (app/static/plano.html:187 e :189):
+      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+  DEPOIS (app/static/plano.html:187 e :189):
+      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+  O `git diff` do reparo e EXATAMENTE essas 2 linhas (2 insercoes,
+  2 remocoes — nenhuma outra linha do arquivo mudou):
+
+      -      <dt>Unidades concluídas</dt><dd data-campo="unidades">Carregando...</dd>
+      +      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+      -      <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+      +      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+O MOTIVO (por que estes rotulos e nao outros):
+  - "Itens verificados": o numero que o `data-campo="frases_revisadas"`
+    exibe e o `itens_verificados` do payload de `GET /api/progress` — itens
+    com evidencia `verificada` avaliados pelo servidor (regra 4: o
+    auto-relato do aluno NAO gera `verificada`; e nao e mais `COUNT(attempts)`).
+    O rotulo e o MESMO do `/progresso` (`app/static/progresso.html:45`:
+    `<dt>Itens verificados</dt><dd data-campo="itens_verificados">`), para
+    que as duas telas mostrem o mesmo numero com o mesmo nome.
+  - "Unidades dominadas": o numero que o `data-campo="unidades"` exibe e o
+    `unidades_concluidas` do payload, que (todo 17) conta APENAS as unidades
+    com derive `dominada` (a conclusao derivada do desempenho) — e NAO o
+    botao "marcar como concluida" do aluno. O rotulo e o MESMO do
+    `/progresso` (`app/static/progresso.html:42`:
+    `<dt>Unidades dominadas</dt><dd data-campo="unidades">`).
+
+O QUE NAO FOI MEXIDO (deliberadamente):
+  - O `data-campo` CONTINUA `frases_revisadas` / `unidades`: e o contrato de
+    tela do todo 17 — o `pickProgress` (`app/static/app.js:266-273`) aceita
+    os DOIS nomes (`campo(["itens_verificados", "frases_revisadas"], 0)` e
+    `campo(["unidades_concluidas", "unidades"], 0)`) e o objeto `valores` do
+    RENDER (`app/static/app.js:3617-3618`) escreve as DUAS chaves com o
+    MESMO numero. Trocar o `data-campo` deixaria o `/plano` em
+    "Carregando...".
+  - `app/static/app.js` NAO foi tocado (o executor do todo 22 esta mexendo
+    nele em paralelo — conflito de arquivo evitado de proposito).
+  - `app/static/progresso.html` (ja correto pelo todo 17), `index.html`,
+    `conversa.html`, `style.css` e qualquer `app/*.py` NAO foram tocados.
+
+A CORRECAO DO ATrito A2 (o 1o dos 3 atritos de UX nao bloqueantes, o mesmo
+problema do IS-9): o A2 dizia que "Frases revisadas: 0" depois de revisar 1
+palavra engana o aluno. Com o rotulo "Itens verificados" (e "Unidades
+dominadas"), o nome do numero corresponde ao que ele conta. O A2 passa a
+ser **RESOLVIDO** (e as outras duvidas do verificador — A1 e A3 — seguem
+como ATRITO nao bloqueante, sem GAP associado).
+
+A PROTECCAO CONTRA REGRESSAO (teste novo, `tests/test_frontend.py`):
+  `test_progresso_metricas_plano_rotulos_honestos_no_html` afirma que o
+  `/plano` (a) NAO contem "Frases revisadas" nem "Unidades concluidas"
+  (nem em caixa baixa), (b) contem os rotulos honestos CASADOS pelo TEXTO
+  EXATO com o `<dd>` vizinho (`<dt>Itens verificados</dt><dd
+  data-campo="frases_revisadas">` e `<dt>Unidades dominadas</dt><dd
+  data-campo="unidades">` — o assert e por REGEX de vizinhos, entao trocar
+  SO o texto do `<dt>` faz FALHAR), e (c) mantem o `data-campo` legado e o
+  mapeamento duplo do JS (para o numero continuar renderizando).
+  O teste ANTERIOR `test_progresso_metricas_plano_ainda_usa_o_campo_legado`
+  foi MANTIDO INTACTO (ele fixa o `data-campo` e o JS, nao o rotulo) e
+  continua verde.
+
+  PROVA DE QUE O TESTE MORDE (controle negativo, 2 mutacoes):
+    (i)  voltar o `plano.html` ao estado legado (rotulos antigos):
+         -> FAILED: assert 'Frases revisadas' not in plano
+            ('Frases revisadas' is contained here:
+             <dt>Frases revisadas</dt><dd data-campo="frases_revisadas">)
+    (ii) trocar SO o rotulo novo por uma palavra diferente
+         ("Verificados"), mantendo o `data-campo`:
+         -> FAILED: "o rotulo 'Itens verificados' nao esta casado com o
+            campo 'frases_revisadas' no `#progresso-lista` do `/plano`"
+    Em ambos os casos o `plano.html` foi restaurado logo em seguida (o
+    `git diff` final mostra so as 2 linhas do reparo).
+
+AS VERIFICACOES (rodadas nesta branch, worktree isolado /opt/odddi-wt/fv-F4):
+
+  $ grep -n "Frases revisadas\|Unidades concluídas" app/static/plano.html
+    -> 0 ocorrencias (saida vazia, exit 1)
+
+  $ grep -n "Itens verificados\|Unidades dominadas" app/static/plano.html
+    187:      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+    189:      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+
+  $ grep -n 'data-campo="frases_revisadas"\|data-campo="unidades_concluidas"' app/static/plano.html
+    189:      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+    (o `data-campo` do `/plano` e `frases_revisadas` e `unidades` — este
+     grep e pelo NOME de payload `unidades_concluidas`, que nao aparece no
+     HTML; o `unidades` esta em :187, intacto. O grep do `data-campo`
+     INTEIRO do bloco `#progresso-lista` do `/plano` mostra 8 campos,
+     inalterados.)
+
+  $ node --check app/static/app.js
+    EXIT=0
+
+  $ python3 -m pytest -q tests/test_frontend.py
+    140 passed in 29.02s   (EXIT=0)  [139 antes do reparo + 1 novo]
+
+  $ python3 -m pytest -q
+    1007 passed in 234.76s (0:03:54)   (EXIT=0)
+    (1006 passed era a base da branch `e20d013`; +1 = o teste novo do
+     reparo deste IS-9. Suite rodada ISOLADA neste worktree, sem outro
+     `pytest` em paralelo.)
+
+  $ git diff --name-only
+    app/static/plano.html
+    tests/test_frontend.py
+    .omo/evidence/plano-estudo-real/task-F4-plano-estudo-real.txt
+
+  $ git status --short
+    (limpo, fora o `.omo/briefs/` nao rastreado que ja existia)
+
+A RECLASSIFICACAO:
+  IS-9: FAIL -> PASS. A propriedade do IS ("os numeros de progresso sao
+  verdadeiros — nada com nome errado") agora vale para AS DUAS telas: o
+  `/progresso` (ja correta pelo todo 17) e o `/plano` (corrigida agora). O
+  numero ja era honesto; agora o NOME tambem e.
+
+  O VEREDITO GERAL do F4 CONTINUA REJECTED — por um motivo DIFERENTE e que
+  NAO e deste reparo: o IS-11 / GAP-11 (os acentos nos `detail=` do
+  backend, 30 das 35 mensagens cruas), que e do todo 22 (linha `- [ ] 22.`
+  do plano) e esta em outra branch. Este reparo NAO toca o IS-11 e NAO
+  fecha o GAP-11.
+
+  O ATrito A2 (rotulos legados do `/plano`): RESOLVIDO.
+  Os atritos A1 e A3: seguem ATRITO nao bloqueante (sem GAP associado).
+
+O COMMIT (aditivo sobre `abab67d`, que NAO foi reescrito):
+  `fix(ui): rotulos honestos dos contadores do plano`
+  (parent = `abab67d` `chore(verify): fidelidade ao estado ideal`; nenhum
+   commit anterior foi reescrito/amendado — este e um commit NOVO, aditivo.
+   O proprio hash do commit nao e citado aqui de proposito: citar o hash
+   DENTRO do arquivo que ele commita tornaria a referencia auto-
+   referencial e falsa assim que o commit fosse reescrito/amendado.)
+
+================================================================================
+FIM DO APENDICE — IS-9 REPARADO / 2026-12-16
+================================================================================
+
+================================================================================
+APENDICE — RE-VERIFICACAO APOS O FECHAMENTO DO GAP-11 E DO IS-9 — 2026-12-16
+================================================================================
+
+APPROVE
+
+Nenhum defeito bloqueante. Os 12 IS e os 12 GAPs estao FECHADOS: o GAP-11
+(erros do backend crus/sem acento ao aluno) foi fechado pelo **todo 22**
+(commits `1e588a0` + `dbd9ebd` + `5e20430`, mergeados na integração como
+`0dac1e4`) e o IS-9 (rotulos legados do `/plano`) pelo commit `5f1f627`
+(`fix(ui): rotulos honestos dos contadores do plano`, mergeado como
+`65a17c3`).
+
+Estado auditado: branch `feature/fv-F4` com o merge de
+`feature/w3-integration` — **HEAD = `0dac1e4`**, que contem os DOIS reparos
+(`git merge-base --is-ancestor 65a17c3 HEAD` => SIM, e
+`git merge-base --is-ancestor 5e20430 HEAD` => SIM). **O relatorio original
+(veredito REJECTED) e o apendice do IS-9 permanecem INTACTOS acima** — esta
+secao e um ADDENDUM, nao uma reescrita.
+
+Nada foi corrigido pelo verificador: os unicos arquivos tocados por esta
+re-verificacao sao (a) este relatorio e (b) o plano, e **nenhuma** linha
+`- [ ] N.` foi adicionada (nenhum GAP falhou — ver secao 2).
+
+--------------------------------------------------------------------------------
+0. O QUE MUDOU ENTRE AS DUAS RODADAS
+--------------------------------------------------------------------------------
+  Commit                      | O que mudou                                   | IS/GAP afetado
+  ----------------------------|----------------------------------------------|-----------------
+  abab67d (F4 original)       | baseline: IS-9 FAIL, IS-11 FAIL, GAP-11 FAIL  | —
+  5f1f627 + 65a17c3          | `app/static/plano.html`: 2 rotulos honestos    | IS-9 (FAIL->PASS)
+  1e588a0 (todo 22, r1)       | 59 textos acentuados + mapa do frontend (158)  | GAP-11
+  dbd9ebd (todo 22, r2)       | 3 literais de `app/tutor.py` + alias no mapa    | GAP-11
+  5e20430 (todo 22, r3)       | 2 literais reescritas com acento legitimo      | GAP-11
+  0dac1e4 (merge do todo 22) | integracao com o todo 22 (HEAD desta rodada)   | —
+  8cc49fe / d8d90ea          | merges do F3 (sanearamamento)                  | (fora do escopo)
+
+  Diff do reparo do IS-9 (`git diff abab67d 5f1f627 --stat`):
+      app/static/plano.html | 4 ++--      (SO o `app/static/plano.html`)
+  Diff do reparo do GAP-11 (`git diff abab67d HEAD --stat -- . ':(exclude).omo'`):
+      app/auth.py                   |  20 +-
+      app/learning.py               | 128 +++----
+      app/static/app.js             | 544 ++++++++++++++++++++++++++---
+      app/static/plano.html         |   4 +-
+      app/stt.py                    |  22 +-
+      app/tts.py                    |  18 +-
+      app/tutor.py                  |   6 +-
+      docs/verificacao-v2.md        |  33 ++
+      tests/test_erros_aluno.py     | 784 +++++++++++++++++++++
+      tests/test_frontend.py        |  48 +++
+      tests/test_runner_feedback.py | 785 +++++++++++++++++++++
+      (11 arquivos, 2249 insercoes, 143 remocoes — TODO o resto e `.omo/`
+       de evidencia/notepad)
+
+================================================================================
+1. TABELA IS-1..IS-12 (12 linhas, PASS/FAIL + evidencia)
+================================================================================
+
+IS-1  PASS  Home: "Sessao de hoje · ~15 min" + "Objetivo de hoje: Sustentar
+              teses com conectores formais" + o `reason` do dia + a razao de
+              CADA item + 1 unico botao ("Continuar a sessao de hoje").
+              Medido ao vivo (app na 31201, DB temp, mock LLM).
+              `app/static/app.js:6411-6452` (renderPlanoNaHome), `:6313`
+              (tituloDoPlano), `:6321` (canDoDoPlano), `:6336` (razoesDoPlano).
+              -> A propriedade (CTA que NOMEIA sessao + can-do + por que) e o
+              MOTIVO (existe um "plano de estudo") valem. NAO REGRESSOU.
+
+IS-2  PASS  `plan/today` -> itens_srs=5 (com 5 oportunidades vencidas),
+              fixos=5, meta_efetiva=15, total_min=15; kinds [new, srs x5];
+              com historico: [repeat, new, srs x3]. Formula em
+              `app/plan.py:325-331`; determinismo coberto por
+              `tests/test_plan.py::test_plano_e_identico_em_duas_chamadas_com_o_mesmo_clock_deterministic`.
+              SRS DENTRO da sessao (mesma lista `itens`). NAO REGRESSOU.
+
+IS-3  PASS  goal="viagem" -> `goal_tipo="pedir_informacao_e_hospedar"` e o
+              item `new` com `reason="nova: pedir informacao e se hospedar"`;
+              meta=15 -> `meta_efetiva=15`, `minimo_do_dia=5`.
+              `app/plan.py:170-208` (GOAL_TASK_AFFINITY), `:277-278`;
+              `app/tutor.py:776-818` (prompt). NAO REGRESSOU.
+
+IS-4  PASS  Assert sobre `app.curriculum.unit_steps` para TODOS os ids:
+              `len(all_units())==34`; unidades sem exatamente 4 passos: **[]**
+              (VAZIO — 34/34); kinds identicos
+              ['verificada','verificada','praticada','praticada'];
+              step_ids completos `A1-U1-s1..s4`.
+              Conteudo curado no aluno (s1 com as 3 palavras, s2 com a frase,
+              s3 com o word_bank) e no prompt (`app/tutor.py:697`).
+              NAO REGRESSOU.
+
+IS-5  PASS  `POST /api/learning/attempts/v2` -> 200
+              `{'evidence_state':'verificada','score':1.0,'unit_status':'em_andamento'}`;
+              linha persistida `kind='closed_item'`, `acertos=1,total=1`;
+              status vem do derive `scoring.unit_mastery` (`app/scoring.py:867`).
+              Autodeclarado grava `desconhecida`/`manual_close`
+              (`app/tutor.py:1616-1624`). NAO REGRESSOU.
+
+IS-6  PASS  RAZAO VISIVEL (medida): "faixa mantida em C1: evidencia
+              insuficiente para ajustar a faixa: 0 sessao(oes) elegivel(is)
+              encerrada(s) com bateria fechada (minimo 2); retencao
+              insuficiente (...); evidencia insuficiente: 0 de 3 itens
+              verificados (bateria fechada); faltou evidencia de itens da
+              faixa seguinte: sondagem nao realizada (...); faixa seguinte
+              inexistente (...)" — cada condicao AUSENTE nomeada; a faixa NAO
+              se move por falta de evidencia.
+              AJUSTE NO PLATEAU (2 acoes DISTINTAS, aplicadas no plano):
+              `app/level.py:652-691`; medido com `support_level='scaffold_alto'`
+              -> plano.apoio = [aumentar apoio->s3, reduzir exigencia->s2],
+              sub-item `s3` com `apoio=True` e `support.phrase="How are you
+              ____"`, sub-item `s2` com `variante="curta"`, e a bateria
+              INALTERADA (alvo=3). NAO REGRESSOU.
+
+IS-7  PASS  Seeding curado: 12 itens + 12 oportunidades por unidade,
+              idempotente (2a chamada -> 0/0), TODOS `source='curated'`
+              (`app/db.py:1407`); o seeding e chamado pelo `plan/start`
+              (`app/learning.py:1605`).
+              ROTULO CORRETO na home: "Nenhuma palavra a revisar hoje." /
+              "N palavras a revisar" (`app/static/app.js:6350-6355`) — nunca
+              "frases". NAO REGRESSOU.
+
+IS-8  PASS  `plan/current` devolve `sessao`/`itens`/`cursor`/`item_ativo`;
+              reload com cookie novo devolve o mesmo `session_id` (1), o
+              mesmo `step_id` (C1-U1-s2) e o mesmo `unit_id` (C1-U1);
+              `learning_sessions` tem `unit_id`/`status`/`step_id`/
+              `assignment_json`/`plan_date`/`band_evaluated_at`/`plan_id`
+              (`app/db.py:323-339`). NAO REGRESSOU.
+
+IS-9  PASS  **REPARADO** (FAIL -> PASS pelo commit `5f1f627`).
+              ANTES: `/plano` mostrava "Unidades concluidas" e "Frases
+              revisadas" (nomes que mentem; o NUMERO ja era honesto).
+              DEPOIS (medido no DOM renderizado, Playwright 390x844):
+                /plano    -> ['Nivel','Sequencia de dias (streak)','Correcoes
+                             recebidas','Dominio de vocabulario','UNIDADES
+                             DOMINADAS','Sessoes realizadas','ITENS
+                             VERIFICADOS','Ultima atividade']
+                /progresso-> [... 'UNIDADES DOMINADAS','Unidades dominadas
+                             por nivel', ... 'ITENS VERIFICADOS' ...]
+              Os `data-campo` seguem intactos (`unidades`,
+              `frases_revisadas`) — o numero continua renderizando (o
+              `pickProgress` mapeia os DOIS nomes).
+              O resto da propriedade: acerto "—" com n<3 (medido:
+              `acerto=None, acerto_n=1`), retencao "—" com coorte<3
+              (`retencao_7d=None, n=0`), "Unidades dominadas por nivel"
+              (derivado, agrupado), "Palavras a revisar" = `vocab_due`,
+              "Itens verificados" = itens `verificada` avaliados
+              (`app/db.py:2314-2334`, nao mais `COUNT(attempts)`).
+              => A propriedade ("nada com nome errado") e o MOTIVO (as metricas
+              nao mentirem sobre o aluno) valem nas DUAS telas.
+
+IS-10 PASS  Medido ao vivo: item ERRADO -> `repair_state='pendente'`, cursor
+              NAO avanca, `rung=0`; REPARO FALHO (`repair=True`) -> `rung=1`
+              gravado no `ladder_state` (por ocorrencia), cursor segue nao
+              avancando. UMA familia por vez (`app/errors.py:109`,
+              `app/static/app.js:1372`); degrau so com resultado OBSERVAVEL
+              (`app/errors.py:524-546`, `app/learning.py:2423-2470`); o
+              turno nunca e destruido (`app/tutor.py:395-445`).
+              NAO REGRESSOU.
+
+IS-11 PASS  **REPARADO** (FAIL -> PASS pelo todo 22).
+              (i) ERRO CRU: o inventario do backend (leitura AST de
+              `app/*.py`, 106 mensagens) rodada no `app/static/app.js` REAL
+              em node devolve **0** mensagem crua ao aluno (antes: 30 de 35).
+              Prova pelo node, spot-check:
+                "Não encontrado"                -> "Não encontramos o que você pediu."
+                "unidade inexistente no currículo" -> "Esta unidade não existe no currículo."
+                "sessão de plano inexistente..."  -> "Esta sessão de plano não existe."
+                "oportunidade inexistente..."     -> "Esta oportunidade de revisão não existe."
+                "áudio vazio"                    -> "O áudio está vazio."
+                "Escreva ou grave uma mensagem antes de enviá-la." -> "Escreva ou grave uma mensagem antes de enviar."
+              A prova ao VIVO (HTTP real): `GET /api/learning/units/ZZ-U9`
+              -> 404 `{"detail":"unidade inexistente no currículo"}`;
+              `GET /api/sessions/9999/summary` -> 404 `{"detail":"Não encontrado"}`;
+              `POST /api/vocab/99999/review` -> 422
+              `{"detail":"oportunidade inexistente para este usuário"}` —
+              acentuado E traduzido.
+              Gate de acento: `grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"'
+              app/*.py` -> **0**.
+              Gate novo: `tests/test_erros_aluno.py` (9 testes, GREEN) — le o
+              `app/*.py` por AST e roda o `app.js` real em node; mordida 5/5
+              (o `test_gate_morde_quando_a_mutacao_roda`).
+              (ii) AUTOPLAY: `app/static/app.js:2727-2740` e `:3182-3190`
+              consultam a decisao antes de qualquer `tocarTutor`.
+              (iii) CONTRASTE: `.status-bloqueada` = `#5c6a7d` sobre branco =
+              **5.51:1** (`app/static/style.css:230-233`).
+              (iv) HASHES: medido ao vivo com 8 palavras vencidas —
+              `/plano#revisao` -> `#srs-painel` VISIVEL=True e o card mostra
+              a palavra em ingles ("nevertheless") COM A TRADUCAO VAZIA
+              (regra 19: a chave nao e revelada antes da resposta);
+              `/plano#pratica` -> `#pratica-painel` VISIVEL=True.
+              (v) PLACEMENT: 8 glosses PT renderizados (`[data-gloss-task-id]`
+              = 8) e as 8 tarefas vindas da API; `grep -c PLACEMENT_TASKS
+              app/static/app.js` = **0**.
+              => A propriedade ("nenhuma tela morta/quebrada") e o MOTIVO (o
+              aluno nunca ve erro cru) valem.
+
+IS-12 PASS  1 dono: `app/curriculum.py` e a porta unica; o unico leitor do
+              JSON cru fora dele e o proprio `app/tutor.py:213` (correcao do
+              placement); o placement vem da API
+              (`app/learning.py:1268-1276`).
+              Codigo morto: `grep -rn "delete_expired_sessions" app/` = **0**;
+              `grep -rn "DEFAULT_META_DIA_MIN" app/` = **0**.
+              Os 8 asserts de producao parametrizados:
+              `grep -rn 'user_version").fetchone()\[0\] == db.SCHEMA_USER_VERSION'
+              tests/*.py` -> 7 com a forma de producao +
+              `tests/test_stt_api.py:446` (o `test_api_usage_schema_v5`) = **8**;
+              nenhum literal `9` de producao (so fixtures de entrada).
+              Suite: **1020 passed** (0 falhas). `node --check app/static/app.js`
+              = exit 0. NAO REGRESSOU.
+
+================================================================================
+2. TABELA GAP-1..GAP-12 (12 linhas, PASS/FAIL + evidencia)
+================================================================================
+
+GAP-1  PASS  Home com UM CTA do plano (o bloco de 2 ramos saiu);
+              `grep -rn "Revisar frases de hoje\|Fazer uma conversa curta"
+              app/static/` = 0; estados de erro/sem-plano com retry
+              (`app/static/app.js:6478-6491`, `:6421-6437`).
+GAP-2  PASS  `content_for_prompt` (`app/curriculum.py:286`) alimenta o
+              prompt (`app/tutor.py:697`); seeding curado usa
+              `app/curriculum.py:353`; escada usa vocabulario/frases/topicos.
+              Medido: o `s1` do plano traz as 3 palavras, o `s2` a frase, o
+              `s3` o word_bank.
+GAP-3  PASS  Escada de 4 passos nas 34 unidades (34/34) e avaliacao
+              deterministica pelo servidor (score=1.0 gravado); status pelo
+              derive `unit_mastery`.
+GAP-4  PASS  `level_suggestion` lido e NUNCA aplicado
+              (`level_suggestion_applied=False`; `grep -rn level_suggestion
+              app/level.py app/learning.py` = 0); a faixa sobe pela performance
+              OBSERVADA (`app/level.py:186`, acionado pelo `plan/finish`), com
+              a razao visivel e as 4 condicoes nomeadas.
+GAP-5  PASS  `meta_dia_min` lido (`app/plan.py:277`, `app/tutor.py:605`);
+              `goal` lido (`app/plan.py:278`, `app/tutor.py:584`/`776-818`).
+              Medido: goal=viagem muda a tarefa; meta=15 dimensiona o dia.
+GAP-6  PASS  Seeding curado (12/unidade, idempotente, `source='curated'`);
+              home rotula "N palavras a revisar" (nunca "frases"); o SRS esta
+              DENTRO do plano (itens `srs` no mesmo `itens` de `plan/today`) e
+              o canal extra e separado (409 `oportunidade_reservada`).
+GAP-7  PASS  Colunas `unit_id`/`status`/`step_id`/`assignment_json`/
+              `plan_date`/`band_evaluated_at`/`plan_id` em `learning_sessions`
+              (`app/db.py:323-339`); reload restaura `session_id`/`step_id`/
+              `unit_id` (medido).
+              **DEBITO O1 VISIVEL E REGISTRADO** (nao escondido):
+              `_gravar_assignment` faz `UPDATE` da sessao ABERTA com `plan_id`
+              novo -> `occurrence_id` novas -> evidencia ORFA. Reproduzido
+              nesta rodada (DB temp): a evidencia `attempts.id=2`
+              (`occurrence_id=occ-54184270...`) deixa de estar em qualquer
+              `assignment_json` apos o `plan/start` com o `plan_id` novo
+              (`30f27045a30b` -> `08bbc24932d8`).
+              Rastreavel em `app/learning.py:1487-1499` (o `UPDATE`) e
+              REGISTRADO em `docs/verificacao-v2.md:280-288` ("Debito O1
+              (todo 7) ... as `occurrence_id` antigas ficam orfas").
+              => O GAP-7 (a sessao guardar unidade/passo e o reload
+              funcionar) esta FECHADO; o debito O1 e um defeito de
+              REAPROVEITACAO da sessao aberta, ja documentado, que nao impede
+              o recarregar unidade/passo.
+GAP-8  PASS  `unidades_concluidas` = derive `dominada` agrupado por nivel
+              (`app/db.py:2382-2420`); `frases_revisadas` = itens `verificada`
+              AVALIADOS (`app/db.py:2314-2334`, `evidence_state='verificada'
+              AND repair_of IS NULL`); `streak_dias`/`dias_estudo` = dia de
+              ESTUDO (mensagem OU sessao). Medido: unidades_concluidas=0,
+              frases_revisadas=1, streak_dias=1, dias_estudo=1.
+GAP-9  PASS  `/api/progress` devolve o nivel CRU (`_progress_nivel`,
+              `app/db.py:2227-2244`) e a UI mostra "Nivel ainda nao definido"
+              quando nao ha; `level_source` separa "completou o teste" de
+              "origem da estimativa"; a CONFIANCA existe e e visivel
+              (`app/level.py:67`, `:636`, `nivel_confidence` no payload).
+GAP-10 PASS  Parse tolerante (`app/tutor.py:395-445`: a correcao incompleta e
+              DESCARTADA, o reply e preservado; so a falta de reply derruba);
+              5 familias + `outro` (`app/errors.py:84`); familia-alvo no
+              prompt (`app/tutor.py:918-930`); ladder de 4 degraus que so
+              avanca com resultado observavel (`app/errors.py:524-546`),
+              gravado por ocorrencia (`ladder_state`, chave
+              `(user_id, session_id, occurrence_id)`).
+GAP-11 PASS  **REPARADO** (FAIL -> PASS pelo todo 22, commits `1e588a0` +
+              `dbd9ebd` + `5e20430`, merge `0dac1e4`).
+              O GAP-11 tinha 4 itens; os 4 estao fechados:
+              (a) AUTOPLAY respeitado na voz continua
+              (`app/static/app.js:2727-2740`, `:3182-3190`);
+              (b) CONTRASTE `.status-bloqueada` 2.97:1 -> **5.51:1**
+              (`app/static/style.css:230-233`);
+              (c) PLACEMENT_TASKS duplicado REMOVIDO
+              (`grep -c PLACEMENT_TASKS app/static/app.js` = **0**);
+              (d) **`detail` SEM ACENTO VAI CRU AO ALUNO -> FECHADO**: o
+              inventario AST do backend (106 mensagens) roda no `app.js` real
+              e devolve **0** cru; `grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"'
+              app/*.py` = **0**; prova ao vivo por HTTP (acima, no IS-11).
+              Gate permanente: `tests/test_erros_aluno.py` (9 testes, GREEN,
+              mordida 5/5).
+              => O GAP-11 esta FECHADO. A linha `- [ ] 22.` do plano (que o
+              F4 original criou para este GAP) foi EXECUTADA; **nenhuma**
+              linha nova foi adicionada nesta re-verificacao (nenhum GAP
+              falhou).
+GAP-12 PASS  Array duplicado removido (grep=0); `delete_expired_sessions` = 0
+              (funcao removida); `DEFAULT_META_DIA_MIN` = 0 (a nova constante
+              e `META_DIA_MIN_DEFAULT`); `api_usage` INTACTA (`git diff
+              abab67d HEAD -- app/db.py` = **0 linhas**; a tabela, a funcao
+              `record_api_usage` e os 3 callers de `app/stt.py` continuam; nao
+              ha tela de custo); os 8 asserts de producao parametrizados.
+
+  RESULTADO DA SECAO 2: **12/12 GAPs PASS**, 0 FAIL.
+  => **NENHUMA linha `- [ ] N.` foi adicionada ao plano nesta re-verificacao**
+  (o item (b) do briefing: "se nenhum falhar, nao adicione linha nenhuma").
+  A linha `- [ ] 22.` que o F4 original criou continua no plano
+  (`/opt/odddi/.omo/plans/plano-estudo-real.md:505`) — ela e a REGISTRA do
+  GAP-11, e o GAP-11 foi FECHADO pelo commit `5e20430`/merge `0dac1e4`
+  (o executor do todo 22 e o responsavel por marca-la `[x]`; o verificador
+  nao edita o status de um todo que nao e dele).
+
+================================================================================
+3. MUST NOT HAVE — 13 bullets, uma linha de evidencia cada (re-verificado)
+================================================================================
+
+ 1. NENHUM MODELO NOVO / GGUF / API PAGA
+    `git diff abab67d HEAD -- app/ docs/ requirements.txt Dockerfile
+    compose.yaml | grep -iE "^\+.*(gguf|\.gguf|hf\.co|huggingface|openai|
+    anthropic|gpt-)"` = **0**; `git diff abab67d HEAD -- compose.yaml
+    Dockerfile requirements.txt .env` = **0 linhas**.
+ 2. NENHUMA DEPENDENCIA NOVA
+    `git diff abab67d HEAD -- requirements.txt` = **0 linhas**.
+ 3. NENHUM FRAMEWORK NO FRONTEND
+    `git diff abab67d HEAD -- app/static/ | grep -icE "^\+.*(react|vue|
+    angular|svelte|preact|jsx|babel|webpack|vite|rollup)"` = **0**;
+    `node --check app/static/app.js` = exit 0.
+ 4. NENHUMA PORTA DE PRODUCAO TOCADA / NENHUM CONTAINER DE PRODUCAO TOCADO
+    `git diff abab67d HEAD -- compose.yaml Dockerfile requirements.txt .env` = 0;
+    `scripts/audit_prod.sh:71` so VERIFICA `PROD_PORTS="3000 443 80 8000"`
+    (nunca os liga); `scripts/smoke_e2e.sh:37,109-110` usa a porta 3199 e o
+    projeto `-p smoke-estudo-<ts>`. Nesta auditoria: app na **31201** com DB
+    temporario; nenhuma operacao de Compose; nenhuma porta 3000/443/80/8000
+    tocada.
+ 5. NENHUM `docker compose down -v` / NENHUM `docker system prune`
+    `git diff abab67d HEAD -- . ':(exclude).omo' | grep -nE "^\+.*(down -v|
+    system prune)"` = **0** (as unicas ocorrencias do repo inteiro sao
+    PROIBICOES DOCUMENTAIS e asserts que os PROIBEM).
+ 6. SEM SSE NO FRONTEND
+    `grep -rnE "EventSource|text/event-stream" app/static/` = **0**. A divida
+    tecnica do SSE esta agora REGISTRADA em `docs/verificacao-v2.md:247-278`
+    (D9) — era o registro que o `Must NOT have` bullet 6 exigia (a OBS-1 do
+    F1).
+ 7. SEM XP / PONTOS / MEDALHAS / LEADERBOARD / BADGES
+    `git diff abab67d HEAD -- . ':(exclude).omo' | grep -iE "^\+.*\b(xp|
+    pontos|medalha|leaderboard|streak congelador)\b"` = **0**.
+ 8. SEM DASHBOARD DE CUSTO DO `api_usage`
+    `grep -rn "api_usage" app/learning.py app/tutor.py app/static/` = **0**;
+    a tabela e a funcao seguem intactas.
+ 9. SEM MULTIPLAYER / MULTI-PERFIL / FEED SOCIAL / EXPORT / BACKUP AUTOMATICO
+    `git diff --name-only abab67d HEAD` = 11 arquivos, todos de
+    erro/UX/teste/docs; nenhum de feed/perfil/export.
+10. CONTEUDO E SCORE DAS 8 QUESTOES DE PLACEMENT NAO ALTERADOS
+    Diff campo a campo do `app/curriculum.json` (antigo x novo): "campos
+    alterados: NENHUM" em p1..p8.
+11. NAO BLOQUEAR ACESSO
+    `POST /api/learning/plan/skip` existe (`app/learning.py:1973`); o runner
+    oferece as DUAS saidas ("Tentar de novo" / "Seguir sem corrigir",
+    `app/static/app.js:1903`, `:4869`, `:5362`); a `s4` pendente e "oferecida",
+    nunca forcada.
+12. IDENTIDADE DA TUTORA E CONTRATO DO JSON DO TUTOR
+    `git diff abab67d HEAD -- app/tutor.py | grep -nE "^[+-].*(Mia|persona|
+    TUTOR_NAME)"` = **0**; o nome "Mia" e o schema so ganharam
+    `family`/`rung_achieved` (exigidos pelos todos 10/6).
+13. NAO TOCAR EM `api_usage`, `db.add_message`, `placementCompleto()` ou
+    `ROTULOS_MODO_CONVERSA`
+    `git diff abab67d HEAD -- app/db.py` = **0 linhas** (a `api_usage` e a
+    `db.add_message` intactas; 8 referencias de teste a `add_message`);
+    `placementCompleto` presente em `app/static/app.js` (2 ocorrencias) com
+    assert vivo em `tests/test_frontend.py:543-544`;
+    `ROTULOS_MODO_CONVERSA` presente (2 ocorrencias) com assert vivo em
+    `tests/test_redesign6.py:529`.
+
+================================================================================
+4. EVIDENCE CONTRACT — 3 estados + "LLM NUNCA AVALIA" (re-verificado)
+================================================================================
+
+  - Os 3 estados em `app/scoring.py:382-422` (`classify_evidence`):
+    `verificada` (chave deterministica), `praticada` (producao entregue, sem
+    nota), `desconhecida` (sem entrega / texto editado / transcricao sem
+    prova / confidence < 0.75). O `kind` e derivado do TIPO do item
+    (`app/scoring.py:424-436`), nunca do LLM.
+  - O score e calculado em PYTHON e SO para item FECHADO
+    (`app/learning.py:2946-2948`): producao livre NUNCA recebe nota.
+  - Medido ao vivo: `attempts` gravado = `{evidence_state:'verificada',
+    kind:'closed_item', score:1.0, details_json:{digest bruto/canonico,
+    matched:true}}` — sem gabarito no `details_json` (regra 19).
+  - Os 3 canais de gravacao conferidos: `record_evidence` (itens do plano),
+    `record_autotest_result` (canal `revisado` do SRS — gravou
+    `kind='srs_closed_item'`, `review_source='revisado'`),
+    `record_self_report` (canal `autoavaliado` — grava `review_source='auto'`
+    e NAO grava evidencia `verificada`).
+  - `desconhecida` nao pontua e nao move a faixa
+    (`app/scoring.py:968-991`, so le `evidence_state='verificada'`).
+  - "LLM NUNCA AVALIA": o prompt proibe explicitamente nota/percentual/nivel
+    (`app/tutor.py:955-957`); `level_suggestion` lido mas nunca aplicado
+    (`level_suggestion_applied=False`); o `rung` gravado e o do SERVIDOR
+    (`app/errors.py:524-546`); o `new_vocab` do LLM e limitado em Python
+    (`SRS_LLM_NEW_VOCAB_CAP=3`) e nunca sobrescreve a traducao curada
+    (`app/db.py:1227-1263`); a decisao de SRS e sempre o SM-2 em Python.
+  - O reparo do GAP-11 NAO tocou nenhum desses caminhos: o diff do todo 22
+    em `app/*.py` muda SO TEXTO DE MENSAGEM (a prova e o gate
+    `tests/test_erros_aluno.py`, que compara a arvore normalizada).
+  VEREDITO: PASS.
+
+================================================================================
+5. PARIDADE DE ESCADA + CONTAGENS (re-verificado)
+================================================================================
+
+  PARIDADE DE ESCADA (assert sobre `app.curriculum.unit_steps` para TODOS os ids):
+    `len(all_units()) == 34`
+    unidades sem exatamente 4 passos: **[]** (VAZIO — 34/34 com 4 passos)
+    kinds: ['verificada','verificada','praticada','praticada'] (iguais nas 34)
+    step_ids: `<unit_id>-s1`..`<unit_id>-s4` (COMPLETOS)
+    => PASS
+
+  CONTAGENS de `app/curriculum.json` (lidas do JSON cru):
+    unidades: 34 (A1=8, A2=8, B1=6, B2=6, C1=6)
+    vocabulario: **336**  |  frases_modelo: **84**  |  topicos_conversa: **84**
+    placement: 8
+    => PASS (336/84/84 conferem)
+
+  THRESHOLDS EM CONSTANTES NOMEADAS: re-conferidas as 29 constantes do plano
+  (28 no modulo esperado; `SRS_SEED_WINDOW`=8 e `SRS_SEED_WINDOW_HOURS`=24
+  estao em `app/db.py:95-96`, o dono real do seeding — nome e valor
+  conferem). Nenhum literal magico repetido.
+
+================================================================================
+6. LEITURA DAS TELAS — os 3 atritos de UX (re-verificado ao vivo)
+================================================================================
+
+Caminho percorrido (Playwright 390x844, app na 31201, DB temp, mock LLM):
+home (CTA + motivo + can-do + razoes) -> `/plano` (sessao de hoje com os
+itens e as razoes, trilha com 34 unidades e status, escada de 4 passos,
+progresso com rotulos honestos) -> `/conversa` (passo ativo com o
+enunciado, degrau do reparo, "O que falta para dominar esta unidade") ->
+`/plano#revisao` (painel SRS aberto com o card e a traducao oculta) ->
+`/plano#pratica` (pratica aberta).
+
+Os 3 atritos mais relevantes (nenhum bloqueante; nenhum vira FAIL generico —
+so FAIL com GAP real):
+
+  A1) O FORMULARIO DE PLACEMENT NAO APARECE NO BOOT DO `/plano`.
+      Medido: no boot, `#form-placement` tem **0** campos `data-task-id` e o
+      contador diz "Faltam 8 perguntas"; as 8 tarefas so sao carregadas com
+      o hash `#placement` ou no clique em "Fazer teste de nivel"
+      (`app/static/app.js:6536-6542`). O aluno ve um contador de perguntas
+      sem nenhuma pergunta visivel.
+      -> ATRITO (nao bloqueante): o GAP-11 nao lista "o placement abre no
+      boot" e o `todo 18` so pedia renderizar as 8 tarefas da API (o que
+      acontece). SEGUE como no F4 original.
+
+  A2) ~~OS ROTULOS LEGADOS DO `/plano`~~ -> **RESOLVIDO**.
+      Medido no DOM: "Unidades dominadas" e "Itens verificados" (era
+      "Unidades concluídas"/"Frases revisadas"). Este atrito era o MESMO
+      defeito do IS-9 (FAIL) e nao era um atrito independente — com o
+      reparo, deixou de existir.
+
+  A3) O `/plano` MOSTRA O NOME CRU DO ITEM DE REPETICAO.
+      Medido: o item e "repeat · C1-U1 · C1-U1-s2repetir: corrigir o erro em
+      Sustentar teses com conectores formais" — o `kind` tecnico e o
+      `step_id` cru, colados do texto da razao, sem separador
+      (`app/static/app.js:5337-5346`). O `srs` ja sai legivel ("Revisar:
+      nevertheless").
+      -> ATRITO (nao bloqueante): nenhum GAP o exige; SEGUE como no F4
+      original.
+
+  NOTA (nao e atrito): o `fila_pendente` (as vencidas que NAO couberam no
+  dia) e calculado pelo motor (`app/plan.py:348`) e vai no payload, mas
+  nenhuma tela o mostra. Registrado como observacao, sem FAIL.
+
+  => O veredito do item (f) do briefing: **3 atritos** — A1 e A3 (atrito
+  real, nao bloqueante, sem GAP) e A2 (resolvido, o que fecha o gap do
+  IS-9). Nenhum atrito bloqueante.
+
+================================================================================
+7. QA DO PROPRIO VERIFICADOR (self-check refeito)
+================================================================================
+
+  QA-1 (copia controlada, /tmp/opencode/f4/qa-control/verificador_f4.py):
+      quadro todo PASS                -> APPROVE
+      quadro com IS-9 FAIL            -> REJECTED ['IS-9 = FAIL (...)']
+      quadro com GAP-7 FAIL           -> REJECTED ['GAP-7 = FAIL (...)']
+      quadro com Must NOT violado     -> REJECTED ['Must NOT have violado']
+      quadro com contagens erradas    -> REJECTED ['contagens divergentes']
+      QA do verificador: OK (nenhum FAIL injestado aprova)
+
+  QA-2 (contra o PRODUTO, sem tocar o repo — `qa_produto.py`):
+      antes da quebra controlada: unidades sem 4 passos: []
+      depois (A2-U7 com 3 passos): unidades sem 4 passos: [('A2-U7', 3)]
+      QA do verificador: a assercao de paridade de escada MORDE
+
+  QA-3 (contra o GAP-11specifically): o verificador mediu de novo o
+      inventario AST do backend rodado no `app.js` real -> **0** cru; com uma
+      mensagem nova sem acento inserida EM MEMORIA, o gate acusa (e o
+      `tests/test_erros_aluno.py::test_gate_morde_quando_a_mutacao_roda`
+      prova a mordida 5/5 no repo). O caminho "GAP aberto -> REJECTED" segue
+      fechado por construcao.
+
+================================================================================
+8. ACEITES DO BRIEFING (checklist)
+================================================================================
+
+  (1) Evidencia N=1..20 presente (o 21 pode SKIPPED) — **OK**: os 21
+      arquivos `.omo/evidence/plano-estudo-real/task-N-plano-estudo-real.txt`
+      existem (task-1 a task-20 sem `SKIPPED`; task-21 com `SKIPPED` e o
+      motivo legitimo). Os 20 nao tem `SKIPPED` nem `FAIL`.
+  (2) 1 linha por IS e por GAP — **OK**: 12 linhas IS + 12 linhas GAP nas
+      secoes 1 e 2, cada uma com PASS/FAIL + evidencia.
+  (3) 4 passos nas 34 unidades — **OK**: assert sobre `unit_steps` para todos
+      os ids -> lista vazia (34/34).
+  (4) 336/84/84 — **OK**: contados do `app/curriculum.json` cru.
+  (5) os 13 bullets — **OK**: secao 3, uma linha de evidencia cada.
+  (6) GAP FAIL vira linha `- [ ] N.` — **NAO APLICAVEL**: nenhum GAP falhou
+      (12/12 PASS), portanto **nenhuma** linha foi adicionada ao plano.
+  (7) os 3 atritos de UX — **OK**: secao 6 (A1 e A3 como atrito, A2
+      resolvido; nenhum bloqueante).
+
+  HONESTIDADE SOBRE O STACK REAL (todo 21):
+  o desfecho do smoke e **SKIPPED** e legitimo (o motivo — "registro de
+  build `commit -> image ID` ausente" — esta registrado em
+  `.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt:14` e a
+  verificacao do gate nao roda `up`, nao baixa nada). Logo, **os IS que
+  dependem do stack real (Ollama real, voz continua, STT/TTS em aparelho,
+  PWA offline no Android) NAO sao verificaveis por smoke** e nao sao
+  afirmados aqui: este relatorio afirma o que rodou — suite automatizada
+  (1020 passed), mock LLM, app local com DB temporario, Playwright 390x844,
+  greps e diffs. O `Must NOT have` e a regua de nao-violacao foram
+  verificados por diff/grep do ARVORE, nao por operacao de producao.
+  Nenhum container de producao foi tocado; nenhuma porta 3000/443/80/8000
+  foi tocada; nenhum volume real foi lido ou escrito.
+
+================================================================================
+9. COMANDOS EXECUTADOS (todos sem efeito colateral no produto)
+================================================================================
+
+  $ python3 -m pytest -q                       -> 1020 passed in 200.74s (EXIT=0)
+  $ python3 -m pytest -q tests/test_frontend.py tests/test_erros_aluno.py
+                                                -> 149 passed in 30.75s (EXIT=0)
+  $ node --check app/static/app.js             -> exit 0
+  $ python3 -c "assert de paridade + contagens"
+      units: 34 | unidades sem 4 passos: [] | kinds OK
+      vocab 336 | frases 84 | topicos 84 | placement 8
+  $ grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py  -> 0
+  $ node -e (mapa do frontend)                 -> EXATOS 158, PREFIXO 32, INTEIRO 14
+  $ node -e (inventario AST do backend x node)  -> 106 mensagens, 0 cru
+  $ grep -rnE "EventSource|text/event-stream" app/static/          -> 0
+  $ grep -rn "delete_expired_sessions|DEFAULT_META_DIA_MIN" app/  -> 0
+  $ grep -c PLACEMENT_TASKS app/static/app.js                     -> 0
+  $ git diff abab67d HEAD -- compose.yaml Dockerfile requirements.txt .env -> 0
+  $ app local na 127.0.0.1:31201 (DB /tmp/opencode/f4/qa2.db) + mock LLM
+    na 31145: register 201 -> login 200 -> placement -> onboarding ->
+    plan/today -> plan/start -> plan/current -> attempts/v2 -> progress ->
+    level/insights -> review/opportunities -> vocab review -> Playwright 390x844
+  $ python3 /tmp/opencode/f4/qa-control/verificador_f4.py -> QA OK
+  $ python3 /tmp/opencode/f4/qa_produto.py             -> a assercao MORDE
+
+================================================================================
+10. CONCLUSAO DA RE-VERIFICACAO
+================================================================================
+
+O GAP-11 (o unico que motivou a reprovacao) esta FECHADO: o aluno nao ve
+mais nenhum erro de servidor cru nem sem acento (0 de 106 mensagens do
+backend; gate permanente em `tests/test_erros_aluno.py`). O IS-9 esta
+FECHADO: as DUAS telas (`/plano` e `/progresso`) nomeiam cada numero
+corretamente ("Unidades dominadas", "Itens verificados", "Palavras a
+revisar"), com "—" quando a evidencia e insuficiente.
+
+Com isso: **12/12 IS PASS** e **12/12 GAPs PASS**, os 13 bullets do
+`Must NOT have` respeitados, o contrato de 3 estados com o LLM nunca
+avaliando, a paridade de escada 34/34 e as contagens 336/84/84 conferidas,
+e a suite completa em **1020 passed**.
+
+Os 3 atritos de UX que restam (A1: o placement nao abre no boot do `/plano`;
+A3: o item de repeticao mostra `kind`/`step_id` crus) sao ATRITO nao
+bloqueante, sem GAP associado — a regra do briefing ("nao transformar nota
+de atrito em FAIL generico") se aplica.
+
+VEREDITO: **APPROVE**. Nenhum defeito bloqueante; nenhuma linha `- [ ] N.`
+adicionada ao plano.
+
+================================================================================
+FIM DO APENDICE — RE-VERIFICACAO / 2026-12-16
+================================================================================

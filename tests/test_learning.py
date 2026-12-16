@@ -238,7 +238,11 @@ def test_progress_plan_fields_match_seeded_data(client):
 
     progress = client.get("/api/progress").json()
     assert progress["nivel"] is None  # sem user_learning (Todo 4) -> null
-    assert progress["unidades_concluidas"] == 1
+    # Todo 17: `unidades_concluidas` conta SO as unidades DOMINADAS
+    # (derive `app.scoring.unit_mastery`). A linha legada (5/5, sem
+    # `evidence_state`) NAO e uma unidade dominada -> 0.
+    assert progress["unidades_concluidas"] == 0
+    assert progress["unidades_por_nivel"] == {}
     assert progress["streak_dias"] >= 1
     assert progress["total_correcoes"] == 1
     assert progress["vocab_dominio"] == 1
@@ -248,7 +252,10 @@ def test_progress_plan_fields_match_seeded_data(client):
     zerado = client.get("/api/progress").json()
     assert zerado["nivel"] is None
     assert zerado["unidades_concluidas"] == 0
-    assert zerado["streak_dias"] == 0
+    # Todo 17: a sequencia conta DIAS DE ESTUDO (mensagem OU sessao
+    # iniciada) — a Bia abriu uma sessao, logo o dia conta.
+    assert zerado["streak_dias"] == 1
+    assert zerado["dias_estudo"] == 1
     assert zerado["total_correcoes"] == 0
     assert zerado["vocab_dominio"] == 0
 
@@ -478,3 +485,267 @@ def test_migration_v5_to_v6_preserves_data_idempotent(tmp_path, monkeypatch):
         assert conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 1
     finally:
         conn.close()
+
+
+# =============================================================================
+# Todo 17: `/progresso` — métricas honestas (agregados do `/api/progress`)
+#
+# Os nomes destes testes casam com `-k "progresso or metricas"`.
+# =============================================================================
+
+
+def _itens_verificados_de(unit_id="A1-U1"):
+    """`item_id`s dos passos `verificada` (`s1`/`s2`) da unidade."""
+    from app import curriculum
+
+    ids = []
+    for passo in curriculum.unit_steps(unit_id):
+        if passo["step_id"].rsplit("-", 1)[-1] in ("s1", "s2"):
+            ids.extend(i["item_id"] for i in passo["items"])
+    return ids
+
+
+def _responde_todos_verificados(user_id, unit_id="A1-U1", prefixo="v"):
+    """Responde corretamente a TODOS os itens `verificada` da unidade."""
+    from app import curriculum, scoring
+
+    for idx, item_id in enumerate(_itens_verificados_de(unit_id), start=1):
+        item = curriculum.get_item(item_id)
+        resposta = (
+            item["answer_key"]
+            if item["item_type"] == "multiple_choice"
+            else " ".join(item["keywords"])
+        )
+        scoring.record_evidence(
+            user_id,
+            unit_id,
+            item["step_id"],
+            item_id,
+            resposta,
+            "closed_item",
+            f"{prefixo}-{idx}",
+        )
+
+
+def test_progresso_metricas_itens_verificados_conta_somente_evidencia_verificada(client):
+    """(3b) `frases_revisadas` = ITENS VERIFICADOS: a evidência
+    `desconhecida` (o autodeclarado) e a linha legada NAO contam."""
+    ana = _register(client)
+    # A rota legada grava `evidence_state='desconhecida'` (todo 8).
+    client.post("/api/learning/attempts", json={"unit_id": "A1-U1", "status": "completed"})
+    p = client.get("/api/progress").json()
+    assert p["frases_revisadas"] == 0, "o autodeclarado nao e um item verificado"
+    # Uma evidencia `verificada` REAL conta.
+    _responde_todos_verificados(ana["id"])
+    p = client.get("/api/progress").json()
+    assert p["frases_revisadas"] == len(_itens_verificados_de("A1-U1"))
+    assert p["frases_revisadas"] > 0
+
+
+def test_progresso_metricas_unidades_dominadas_agrupadas_por_nivel(client):
+    """(3)(3b) `unidades_concluidas` conta SO as unidades DOMINADAS
+    (derive) e o total bate com o numero real no banco."""
+    ana = _register(client)
+    # A linha legada 5/5 NAO e uma unidade dominada.
+    db.record_attempt(ana["id"], "A1-U1", 5, 5)
+    p = client.get("/api/progress").json()
+    assert p["unidades_concluidas"] == 0
+    assert p["unidades_por_nivel"] == {}
+
+    # A unidade DOMINADA: todos os passos `verificada` + 2 `praticada`
+    # de `s4` em dias distintos (>= 24h).
+    from datetime import timedelta
+
+    from app import scoring
+
+    _responde_todos_verificados(ana["id"], "A1-U1", prefixo="dom")
+    agora = db._now_arg(None)
+    for dias, sub in ((0, "s4-a"), (1, "s4-b")):
+        scoring.record_evidence(
+            ana["id"], "A1-U1", "A1-U1-s4-i1", "A1-U1-s4-i1",
+            "I went to the office yesterday.", "free_production", sub,
+            now=agora + timedelta(days=dias),
+        )
+    p = client.get("/api/progress").json()
+    assert p["unidades_concluidas"] == 1
+    # Agrupada por nivel: A1 tem 1 unidade dominada.
+    assert p["unidades_por_nivel"] == {"A1": 1}
+    # O total bate com a soma do agrupamento.
+    assert p["unidades_concluidas"] == sum(p["unidades_por_nivel"].values())
+    # E bate com o derive real do motor.
+    tentativas = [
+        dict(r)
+        for r in db.get_connection().execute(
+            "SELECT * FROM attempts WHERE user_id = ?", (ana["id"],)
+        ).fetchall()
+    ]
+    from app import curriculum
+
+    esperado = sum(
+        1
+        for u in curriculum.all_units()
+        if scoring.unit_mastery(u["id"], tentativas)["status"] == "dominada"
+    )
+    assert p["unidades_concluidas"] == esperado
+
+
+def test_progresso_metricas_vocab_dominio_so_conta_o_canal_verificado(client):
+    """(4b) `vocab_dominio` conta `repetitions >= 3` EXCLUINDO o canal
+    do auto-relato (`review_source='auto'`). O autoteste (`'revisado'`)
+    e as legadas (NULL) CONTAM."""
+    ana = _register(client)
+    # 3 auto-relatos pela ROTA (o `review_source='auto'` e gravado
+    # pela rota, todo 11): o contador NAO sobe.
+    auto = db.upsert_vocab(ana["id"], "auto_word", "palavra auto")
+    for _ in range(3):
+        r = client.post(f"/api/vocab/{auto['id']}/review", json={"grade": 5})
+        assert r.status_code == 200, r.text
+    p = client.get("/api/progress").json()
+    assert p["vocab_dominio"] == 0, "o auto-relato nao empurra o contador de dominio"
+
+    # 3 revisoes DIRETAS (sem passar pela rota): o `review_source`
+    # fica NULL (a rota e a unica que grava) e a palavra CONTA.
+    legado = db.upsert_vocab(ana["id"], "legacy_word", "palavra legada")
+    for _ in range(3):
+        db.review_vocab(ana["id"], legado["id"], 5)
+    p = client.get("/api/progress").json()
+    assert p["vocab_dominio"] == 1, "a palavra legada (review_source NULL) conta"
+
+    # O canal do autoteste (`review_source='revisado'`) CONTA.
+    conn = db.get_connection()
+    with conn:
+        conn.execute(
+            "UPDATE vocab SET review_source = 'revisado', repetitions = 3"
+            " WHERE id = ?", (auto["id"],)
+        )
+    p = client.get("/api/progress").json()
+    assert p["vocab_dominio"] == 2, "o autoteste (revisado) conta"
+
+
+def test_progresso_metricas_acerto_tem_denominador_e_nao_e_zero(client):
+    """(2)(b) A taxa de acerto vem com o DENOMINADOR explicito e e
+    `null` (evidencia insuficiente) — NUNCA 0."""
+    ana = _register(client)
+    p = client.get("/api/progress").json()
+    # Sem evidencia: `null`, NUNCA 0.
+    assert p["acerto"] is None
+    assert p["acerto_n"] == 0
+    assert p["acerto_acertos"] == 0
+
+    # Com 1 item avaliado: ainda insuficiente (o minimo e 3).
+    _responde_todos_verificados(ana["id"], "A1-U1", prefixo="um")
+    p = client.get("/api/progress").json()
+    assert p["acerto_n"] >= 1
+    if p["acerto_n"] < 3:
+        assert p["acerto"] is None, "abaixo de 3 itens o acerto e null, nunca 0"
+
+    # A retencao tambem tem denominador.
+    assert p["retencao_7d"] is None
+    assert p["retencao_7d_n"] == 0
+    assert p["retencao_7d_respondidas"] == 0
+
+
+def test_progresso_metricas_nivel_mostra_a_origem_e_o_motivo(client):
+    """(5) O nivel mostra a ORIGEM da estimativa atual (`source`) e o
+    `reason`; com `level_source='manual'` a razao diz que o ajuste e
+    manual."""
+    ana = _register(client)
+    p = client.get("/api/progress").json()
+    assert "nivel_source" in p
+    assert "nivel_reason" in p
+    assert "nivel_support_adjustment" in p
+    # `placement_taken_at` e outra coisa: "completou o teste".
+    assert "placement_taken_at" in p
+
+    # Um ajuste MANUAL: a origem e `manual` e o motivo diz do ajuste.
+    r = client.patch("/api/learning/level", json={"nivel": "A2"})
+    assert r.status_code == 200, r.text
+    p = client.get("/api/progress").json()
+    assert p["nivel"] == "A2"
+    assert p["nivel_source"] == "manual"
+    assert "manual" in p["nivel_reason"].lower(), p["nivel_reason"]
+    # O `placement_taken_at` NAO muda com o ajuste manual (o teste nao
+    # foi feito).
+    assert p["placement_taken_at"] is None
+
+
+def test_progresso_metricas_streak_conta_dia_de_estudo(client):
+    """(a5)(D1) A sequencia conta DIAS DE ESTUDO (mensagem OU QUALQUER
+    sessao de aprendizado em `learning_sessions`) e o total de dias vem
+    junto.
+
+    O teste fixa a SEMANTICA REAL do codigo (D1: a documentacao tinha
+    que dizer exatamente isto — nenhuma sessao e filtrada por
+    `plan_id`)."""
+    ana = _register(client)
+    p = client.get("/api/progress").json()
+    assert p["streak_dias"] == 0
+    assert p["dias_estudo"] == 0
+
+    # So uma SESSAO (sem mensagem): ja e um dia de estudo.
+    _seed_session(ana["id"])
+    p = client.get("/api/progress").json()
+    assert p["streak_dias"] == 1
+    assert p["dias_estudo"] == 1
+
+    # Uma MENSAGEM no mesmo dia: continua 1 dia (nao 2).
+    sess = db.create_session(ana["id"], "Aula 2")
+    db.add_message(sess["id"], ana["id"], "user", "I go yesterday", correction=_correction())
+    p = client.get("/api/progress").json()
+    assert p["streak_dias"] == 1
+    assert p["dias_estudo"] == 1
+
+
+def test_progresso_metricas_docstring_do_streak_diz_a_realidade(client):
+    """(D1) A DOCUMENTACAO do `streak`/`dias_estudo` diz EXATAMENTE o
+    que o codigo faz.
+
+    O defeito D1: o docstring prometia "sessao de plano iniciada
+    (`learning_sessions` com `plan_date`/`plan_id`)" mas o SQL conta
+    QUALQUER `learning_sessions` (sem filtro de `plan_id`). A
+    documentacao que mente e um defeito de contrato.
+
+    Este teste trava o COMPORTAMENTO (a sessao de conversa conta) e
+    exige que a docstring NAO prometa um filtro que o codigo nao
+    aplica."""
+    import inspect
+
+    from app import db
+
+    doc_streak = inspect.getdoc(db._progress_streak) or ""
+    doc_dias = inspect.getdoc(db._progress_dias_de_estudo) or ""
+    doc_get = inspect.getdoc(db.get_progress) or ""
+
+    # A docstring NAO pode prometer o filtro de `plan_id`/`plan_date`
+    # (o codigo nao aplica nenhum filtro alem do `user_id`).
+    for doc, nome in (
+        (doc_streak, "_progress_streak"),
+        (doc_dias, "_progress_dias_de_estudo"),
+        (doc_get, "get_progress"),
+    ):
+        assert "plan_id" not in doc, (
+            f"{nome}: a docstring promete um filtro de `plan_id` que o "
+            "codigo NAO aplica (defeito D1)"
+        )
+
+    # E o comportamento: uma sessao de CONVERSA (sem `plan_id`) conta.
+    ana = _register(client)
+    sessao = db.create_session(ana["id"], "Conversa 1")
+    linha = db.get_session_full(ana["id"], sessao["id"])
+    assert linha is not None
+    # A sessao de conversa NAO tem `plan_id` (e a de plano tem).
+    assert not linha["plan_id"], "esta sessao de teste deveria ser de conversa"
+    p = client.get("/api/progress").json()
+    assert p["streak_dias"] == 1, "qualquer sessao de aprendizado conta como dia"
+    assert p["dias_estudo"] == 1
+
+
+def test_progresso_metricas_palavras_a_revisar_e_o_rotulo_do_payload(client):
+    """(4) `vocab_due` e o numero de palavras VENCIDAS (o rotulo
+    correto e "palavras a revisar", nao "frases")."""
+    ana = _register(client)
+    # Uma palavra vencida (o `upsert_vocab` ja nasce vencida).
+    db.upsert_vocab(ana["id"], "due_word", "palavra vencida")
+    p = client.get("/api/progress").json()
+    assert p["vocab_due"] == 1
+    assert p["vocab_total"] == 1

@@ -1,0 +1,314 @@
+================================================================================
+EVIDENCIA do todo 18 — single-source do placement, autoplay, hash do SRS e gloss
+Branch: feature/w3-todo18  (base da2e7a8)
+Worktree: /opt/odddi-wt/w3-todo18
+Data: 2026-12-15
+================================================================================
+
+================================================================================
+1) (1) node --check app/static/app.js
+================================================================================
+$ node --check app/static/app.js
+(sem saida = OK, exit 0)
+
+================================================================================
+2) (2) grep PLACEMENT_TASKS em app/static/app.js = 0
+================================================================================
+$ grep -c 'PLACEMENT_TASKS' app/static/app.js
+0
+0
+$ grep -rn 'PLACEMENT_TASKS' app/static/app.js
+(sem ocorrencias)
+
+================================================================================
+3) (9) codigo morto removido
+================================================================================
+$ grep -rn 'delete_expired_sessions' app/  |  grep -v __pycache__
+(0 ocorrencias)
+$ grep -rn 'DEFAULT_META_DIA_MIN' app/  |  grep -v __pycache__
+(0 ocorrencias)
+$ grep -rn 'META_DIA_MIN_DEFAULT' app/  (constante nova do todo 1 — nao colide)
+app/plan.py:668:        return db.META_DIA_MIN_DEFAULT
+app/plan.py:672:        return db.META_DIA_MIN_DEFAULT
+app/plan.py:674:        return db.META_DIA_MIN_DEFAULT
+app/db.py:70:META_DIA_MIN_DEFAULT = 15
+app/db.py:1861:                else META_DIA_MIN_DEFAULT
+
+================================================================================
+4) (8) asserts de schema parametrizados nos 8 arquivos de teste
+================================================================================
+$ grep -rnE 'fetchone\(\)\[0\] == 9' tests/ --exclude=test_migration_v10.py
+(0 ocorrencias)
+$ grep -rn 'version == 9' tests/
+(0 ocorrencias)
+$ grep -rn 'PRAGMA user_version' tests/*.py | grep 'fetchone()\[0\] =='
+tests/test_learning.py:299:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_learning.py:340:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_learning.py:464:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_migration_v10.py:876:        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+tests/test_migration_v10.py:894:        assert conn.execute("PRAGMA user_version").fetchone()[0] == V9_ENTRADA
+tests/test_migration_v10.py:937:        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+tests/test_redesign3.py:423:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_redesign6.py:155:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_redesign7.py:317:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+tests/test_stt_api.py:439:        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
+(os 8 asserts de PRODUCAO usam db.SCHEMA_USER_VERSION; so test_migration_v10.py
+ cita numero — como ENTRADA do fixture v9 (V9_ENTRADA) e como esperado v10/v11)
+
+================================================================================
+5) (7) suite completa: python3 -m pytest -q
+================================================================================
+$ python3 -m pytest -q
+.......................                                                  [100%]
+815 passed in 154.36s (0:02:34)
+
+(baseline antes do todo 18: 803 passed / 0 failed — total final 815 >= 215 exigido)
+$ python3 -m pytest -q tests/test_redesign4.py
+..............                                                           [100%]
+14 passed in 1.58s
+
+================================================================================
+6) QA Playwright (manual-QA na superficie real)
+================================================================================
+$ python3 .omo/evidence/plano-estudo-real/qa_task18.py
+mock LLM em http://127.0.0.1:36613
+backend em http://127.0.0.1:53315
+PASS :: QA registro do aluno :: HTTP 201
+PASS :: QA onboarding concluido :: HTTP 200
+PASS :: QA (1) API devolve 8 tarefas de placement :: HTTP 200, 8 itens
+PASS :: QA (1) tela mostra os 8 campos de placement :: 8 campos
+PASS :: QA (1) os ids da tela batem com os da API :: ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8'] vs ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8']
+PASS :: QA (2) gloss PT-BR visivel nas 8 perguntas :: 8 glosses: ['Marque a alternativa correta para completar a frase em inglês.']
+PASS :: QA (2) gloss nao revela a resposta (regra 19) :: vazamentos: []
+PASS :: QA (3) autoplay OFF: ZERO requisicoes de TTS na voz continua :: /api/tts=0 /api/tts/reply=0
+PASS :: QA (3) botao explicito de ouvir disponivel :: ['▶ Ouvir tutora']
+PASS :: QA (3) clique explicito de ouvir DISPARA a chamada de TTS :: 0 -> 1
+PASS :: QA (4) autoplay ON: a voz continua chama o TTS :: 1 requisicoes de TTS
+PASS :: QA (5) /plano#revisao abre o painel SRS
+PASS :: QA (5) /plano#pratica abre a pratica
+PASS :: QA (6) CacheStorage NAO tem resposta de /api/ :: entradas=['http://127.0.0.1:53315/static/manifest.webmanifest', 'http://127.0.0.1:53315/static/icons/icon-192.png', 'http://127.0.0.1:53315/static/icons/icon-512.png', 'http://127.0.0.1:53315/static/icons/icon-maskable-512.png', 'http://127.0.0.1:53315/static/icons/apple-touch-icon.png', 'http://127.0.0.1:53315/offline.html', 'http://127.0.0.1:53315/static/style.css', 'http://127.0.0.1:53315/static/app.js'] api=[]
+PASS :: QA (6) service worker registrado :: {'ok': True, 'n': 1}
+
+=== QA todo 18: 15/15 ok ===
+
+COBERTURA DO QA (15/15 ok):
+  (1) placement: a API devolve 8 e a tela mostra 8 (ids batem)
+  (2) gloss PT-BR visivel nas 8 perguntas + NAO revela a resposta (regra 19)
+  (3) autoplay OFF na voz continua: ZERO requisicoes de TTS (contador de requests);
+      o botao explicito de ouvir continua disponivel e DISPARA a chamada (0 -> 1)
+  (4) autoplay ON: a chamada existe (comportamento antigo preservado)
+  (5) /plano#revisao abre o painel SRS; /plano#pratica abre a pratica
+  (6) CacheStorage sem nenhuma resposta de /api/; SW registrado
+
+PROVA DE QUE O QA PEGA A REGRESSAO (app.js revertido para da2e7a8):
+  FALHA :: QA (3) autoplay OFF: ZERO requisicoes de TTS na voz continua :: /api/tts=1
+  FALHA :: QA (2) gloss PT-BR visivel nas 8 perguntas
+  FALHA :: QA (5) /plano#revisao abre o painel SRS
+  === QA todo 18: 12/15 ok ===  (com o fix: 15/15)
+
+================================================================================
+7) git diff --stat (todos os commits do todo 18)
+================================================================================
+$ git diff --stat da2e7a8..HEAD
+ .omo/evidence/plano-estudo-real/qa_task18.py       | 319 +++++++++++++++++++++
+ .../task-18-plano-estudo-real.txt                  | 123 ++++++++
+ .omo/issues.md                                     |  23 ++
+ .omo/notepads/task18.md                            | 118 ++++++++
+ app/db.py                                          |   5 -
+ app/static/app.js                                  | 164 ++++++++---
+ app/static/sw.js                                   |   2 +-
+ app/tutor.py                                       |   3 +-
+ tests/test_frontend.py                             | 197 +++++++++++++
+ tests/test_redesign4.py                            |   7 +-
+ 10 files changed, 915 insertions(+), 46 deletions(-)
+
+$ git log --oneline da2e7a8..HEAD
+965ffa0 refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+fd6e36e refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+731d4fe refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+06d0bd4 refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+dda5d8b refactor(ui): placement single-source, autoplay, hashes e asserts parametrizados
+
+================================================================================
+POLIMENTO POS-VERIFICACAO (D1/D2/D3)
+================================================================================
+O verificador independente (CONFIRMED 0.92, relatorio em
+/tmp/verify-todo18-relatorio.md) apontou 3 defeitos de robustez/
+rastreabilidade no todo 18. Esta secao e' um APENDICE (append-only): nao
+reescreve nem apaga o que veio antes — ela CORRIGE os numeros citedos e
+registra o que ficou pendente.
+
+--------------------------------------------------------------------------------
+D3(a) CORRECAO DOS NUMEROS CITADOS (os dois valores anteriores estavam ERRADOS)
+--------------------------------------------------------------------------------
+O texto acima (linha 123 desta evidencia) diz:
+    " 10 files changed, 915 insertions(+), 46 deletions(-)"
+e o notepad (task18.md) diz "python3 -m pytest -q -> 814 passed, 0 failed".
+AMBOS ESTAVAM ERRADOS. Numeros REAIS medidos agora:
+
+$ git diff --shortstat da2e7a8 7df67c8        # estado ANTES do polimento
+ 10 files changed, 922 insertions(+), 46 deletions(-)
+
+$ git diff --shortstat da2e7a8 HEAD           # estado DEPOIS do polimento
+ 10 files changed, 1453 insertions(+), 46 deletions(-)
+ (numero medido no commit final: o proprio apendice cresce o arquivo de
+  evidencia, entao o valor so e' verdade no commit final. O numero do
+  estado SEM o apendice, medido antes de escrever esta secao, era
+  "1156 insertions" — a diferenca e' exatamente o tamanho do apendice.)
+
+$ python3 -m pytest -q
+ 817 passed in 185.20s (0:03:05)
+
+Historico do numero de testes:
+  - base da2e7a8 (antes do todo 18):  803 passed
+  - 7df67c8 (todo 18, antes do polimento): 815 passed   <- o real (a evidencia
+    dizia 814; a correcao do proprio commit 7df67c8 ja tinha subi para 815)
+  - HEAD apos o polimento (D1/D2 + 2 testes novos): 817 passed
+
+Tabela de correcao:
+  | dado           | valor CITADO (errado) | valor REAL (medido) |
+  |----------------|-----------------------|---------------------|
+  | insertions     | 915                   | 922 (em 7df67c8)    |
+  | testes passed  | 814                   | 815 (em 7df67c8)    |
+  | testes passed  | 814                   | 817 (em HEAD, polimento) |
+  | deletions      | 46                    | 46 (confere)        |
+  | arquivos       | 10                    | 10 (confere)        |
+
+O "915 insertions" veio de um `git diff --stat` medido ANTES do ultimo
+commit do todo 18 (o `git log` da secao 7 lista 5 commits; o branch tem
+6: dda5d8b, 06d0bd4, 731d4fe, fd6e36e, 965ffa0, 7df67c8). O "814 passed"
+era o numero de um estado intermediario do mesmo branch. O `git log` da
+secao 7 tambem nao citava o `7df67c8` — corrigido aqui: o branch tem 7
+commits agora (6 do todo 18 + 1 do polimento).
+
+--------------------------------------------------------------------------------
+D3(b) ITEM (h) DO BRIEFING NAO EXECUTADO -> PENDENCIA PARA O TODO 19 (docs)
+--------------------------------------------------------------------------------
+O item (h) do briefing ("acentos nos erros de backend") NAO foi executado
+e NAO havia sido declarado como fora de escopo. O `app/tutor.py` esta
+FORA do escopo deste polimento (so `app/static/app.js`, `tests/` e a
+evidencia/nota podem ser tocados), entao a correcao fica REGISTRADA como
+pendencia para o TODO 19 (docs/runbook), que tem o escopo de documentacao
+e de acabamento das mensagens.
+
+Pendencia — acentos nos `detail` do FastAPI que chegam ao aluno em pt-BR
+(`app/tutor.py`, file:line EXATOS, verificados agora):
+
+  app/tutor.py:1578  status_code=422, detail="unit_id nao existe no curriculum"
+  app/tutor.py:1650  raise HTTPException(status_code=404, detail="Nao encontrado")
+  app/tutor.py:1921  status_code=422, detail="lesson_unit_id nao existe no curriculum"
+
+Por que importa: o frontend ENCAMINHA o `detail` do servidor na mensagem
+user-facing (`app/static/app.js:576` monta `new Error(detalhe)` e o
+chamador prefixa "Não foi possível...: "), entao o texto sem acento chega
+ao aluno em tela cheia. A base `da2e7a8` e o HEAD tem os MESMOS `detail`
+(verificado por diff) — nao houve regressao, apenas lacuna.
+
+Verificacao de que nao houve regressao:
+$ git diff da2e7a8 HEAD -- app/tutor.py
+ (apenas a remocao da constante morta DEFAULT_META_DIA_MIN — item (f);
+  nenhum `detail` foi tocado)
+
+--------------------------------------------------------------------------------
+D1 — MEDIO — `enviarPlacement()` nao pode depender de uma nova ida a rede
+--------------------------------------------------------------------------------
+Defeito: `enviarPlacement()` chamava `await carregarTarefasPlacement()`
+INCONDICIONALMENTE antes de montar as respostas. Uma falha transitoria da
+API (500/timeout) fazia o `catch` devolver `[]`, o guard de "tarefas
+vazias" abortava e o POST de placement NAO ACONTECIA — mesmo com as 8
+respostas preenchidas na tela. Degradacao de robustez introduzida neste
+todo (a base nunca fazia rede no caminho de envio).
+
+Correcao (app/static/app.js, `async function enviarPlacement`):
+    var tarefas = placementTarefas.length
+      ? placementTarefas
+      : await carregarTarefasPlacement();
+
+Ou seja: usa o valor JA em memoria (resultado de `carregarTarefasPlacement()`
+no boot) e faz o POST direto; so busca se ainda nao houver nada carregado.
+O caminho de envio nao reintroduziu rede.
+
+Consequencias verificadas:
+  (a) com as tarefas carregadas e a rede indisponivel no envio, o POST
+      ACONTECE com o payload `{id, value}` correto;
+  (b) o payload continua sendo `[{id, value}]` na ordem das 8 tarefas
+      (o backend pontua por `id`);
+  (c) a guarda de "tarefas vazias" continua barrando o POST de payload
+      vazio (sem tarefas em memoria: 0 POST + aviso pt-BR);
+  (d) nao reintroduziu rede no caminho de envio (0 GET de tarefas no envio).
+
+--------------------------------------------------------------------------------
+D2 — MENOR — codigo morto novo (`placementCarregou`)
+--------------------------------------------------------------------------------
+`var placementCarregou = false;` (declaracao) e `placementCarregou = true;`
+(escrita) eram escrito-e-nunca-lido — ironia num todo cujo item (f) e'
+"remover codigo morto". REMOVIDOS (opcao preferida pelo briefing).
+
+$ grep -n placementCarregou app/static/app.js
+(vazio)
+
+--------------------------------------------------------------------------------
+VERIFICACAO DO POLIMENTO
+--------------------------------------------------------------------------------
+$ node --check app/static/app.js ; echo $?
+0
+
+$ python3 -m pytest -q
+ 817 passed in 185.20s (0:03:05)
+
+$ python3 -m pytest -q tests/test_frontend.py
+ 40 passed
+
+$ python3 .omo/evidence/plano-estudo-real/qa_task18.py
+=== QA todo 18: 15/15 ok ===
+
+Suíte adversarial do verificador (nao commitada, fora do repo):
+$ python3 -m pytest -q adv/test_adv_todo18.py
+ 15 passed
+  (obs.: adv6/adv8 medem o D1 pelo LADO DELE — adv6 afirmava que o POST
+   NAO acontecia e adv8 que ha 2 GETs de tarefas; os dois agora falham
+   nesse ponto, o que e' a PROVA de que o D1 foi corrigido. As demais
+   falhas essas suites (adv/adv2/adv3) sao IDENTICAS no 7df67c8 — foram
+   medidas nos dois estados e nao sao regressao deste polimento.)
+
+Testes de regressao adicionados em `tests/test_frontend.py` (2 novos):
+  - `test_todo18_envio_do_placement_usa_as_tarefas_em_memoria_sem_refetch`
+    (gate do D1: roda o app.js de verdade em node/vm com DOM e `fetch`
+    falsos; a API das tarefas responde 500 e mesmo assim o POST acontece
+    com `[{id, value}]` das 8 tarefas, com ZERO GET de tarefas no envio;
+    e, sem tarefas em memoria, 0 POST + aviso pt-BR);
+  - `test_todo18_envio_do_placement_nao_tem_codigo_morto_de_carregamento`
+    (gate do D2: `placementCarregou` ausente do app.js).
+
+Controle de mordida: com o `app.js` revertido para `7df67c8`, os 2 testes
+novos FALHAM (o D1 e' reprovado e o D2 e' reprovado) — os testes mordem.
+
+--------------------------------------------------------------------------------
+git show --stat do commit do polimento
+--------------------------------------------------------------------------------
+$ git show --stat HEAD
+commit <HEAD>  (o hash so pode ser lido do `git log` — este apendice esta
+               DENTRO do proprio commit, entao o hash muda a cada amend)
+    refactor(ui): placement usa tarefas em memoria no envio e remove codigo morto
+
+ .../task-18-plano-estudo-real.txt                  | 184 +++++++++++++++
+ .omo/notepads/task18.md                            | 113 ++++++++++
+ app/static/app.js                                 |  10 +-
+ tests/test_frontend.py                            | 232 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 535 insertions(+), 4 deletions(-)
+
+(o stat acima e' o do proprio commit; o "1453 insertions" da secao D3(a) e'
+o do DIFF COMPLETO da base `da2e7a8` ate o HEAD, que inclui os 6 commits
+do todo 18 + este. Os dois numeros sao auto-referentes — o apendice que os
+cita cresce os arquivos que ele conta — por isso ambos foram medidos no
+commit final e conferidos com `git diff --shortstat`.)
+
+Escopo do polimento: 2 arquivos de produto/teste + esta evidencia + o
+notepad (`tests/test_frontend.py`, `app/static/app.js`,
+`.omo/evidence/plano-estudo-real/task-18-plano-estudo-real.txt`,
+`.omo/notepads/task18.md`). `app/tutor.py`, `app/db.py`, `app/static/sw.js`,
+`app/static/index.html`, `app/curriculum.json`, `scripts/`, `docs/`,
+`compose.yaml`, `Dockerfile`, `requirements.txt` e `.env` NAO foram
+tocados. Nenhuma porta de producao (3000/443/80/8000), nenhum container,
+nenhum volume; o Ollama real NUNCA foi chamado (so `tests/mock_llm_server.py`);
+DB sempre temporario; uvicorn sempre em porta efemera.

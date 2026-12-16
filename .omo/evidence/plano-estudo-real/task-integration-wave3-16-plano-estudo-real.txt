@@ -1,0 +1,268 @@
+===============================================================================
+EVIDENCIA — Integracao wave 3 (todo 14 + todo 16) na branch
+`feature/w3-integration`
+===============================================================================
+
+Data: 2026-12-15
+Worktree: /opt/odddi-wt/w3-integration
+Branch:   feature/w3-integration
+Base:     cf78928 (chore(merge): reparo do todo 14 - kind real da escada e
+          cobertura que morde)
+Merge:    66cef21 (feature/w3-todo16 - fix(ui): original do aluno uma unica
+          vez no dom e ordem do degrau coberta)
+
+Objetivo: mesclar a branch `feature/w3-todo16` na branch de integracao
+`feature/w3-integration` resolvendo os conflitos por CONCATENACAO (sem
+reescrever logica de produto).
+
+Regra: Nenhum arquivo de backend (`app/*.py`, `app/curriculum.json`) foi
+tocado. Nenhum arquivo de produto foi REESCRITO: o merge e a
+concatenacao dos blocos do todo 14 e do todo 16.
+
+------------------------------------------------------------------------------
+0. VERSOES SALVAS ANTES DE QUALQUER EDICAO (comparacao)
+------------------------------------------------------------------------------
+
+$ mkdir -p /tmp/merge16
+$ git show cf78928:tests/test_frontend.py        > /tmp/merge16/head_teste.py
+$ git show feature/w3-todo16:tests/test_frontend.py > /tmp/merge16/other_teste.py
+$ git show cf78928:app/static/app.js             > /tmp/merge16/head_app.js
+$ git show feature/w3-todo16:app/static/app.js    > /tmp/merge16/other_app.js
+
+$ wc -l /tmp/merge16/*
+  5123 /tmp/merge16/head_app.js
+  3074 /tmp/merge16/head_teste.py
+  4770 /tmp/merge16/other_app.js
+  2651 /tmp/merge16/other_teste.py
+ 15618 total
+
+------------------------------------------------------------------------------
+1. O MERGE
+------------------------------------------------------------------------------
+
+$ git merge --no-commit --no-ff feature/w3-todo16
+Auto-merging app/static/app.js
+CONFLICT (content): Merge conflict in app/static/app.js
+Auto-merging tests/test_frontend.py
+CONFLICT (content): Merge conflict in tests/test_frontend.py
+Automatic merge failed; fix conflicts and then commit the result.
+EXIT=1
+
+$ git status --short
+A  .omo/evidence/plano-estudo-real/qa_task16.py
+A  .omo/evidence/plano-estudo-real/task-16-plano-estudo-real.txt
+A  .omo/notepads/task16.md
+UU app/static/app.js
+M  app/static/conversa.html
+M  app/static/style.css
+UU tests/test_frontend.py
+
+Conflitos (marcadores):
+  app/static/app.js      -> 1 conflito (linhas 5515-5553): o `module.exports`
+  tests/test_frontend.py -> 3 conflitos (1659-2093, 2162-2949, 3623-3833)
+
+Nao houve conflito em `.omo/issues.md` (o todo 16 nao mexe nele).
+
+------------------------------------------------------------------------------
+2. RESOLUCAO DE `tests/test_frontend.py` (CONCATENACAO)
+------------------------------------------------------------------------------
+
+RECEITA (deterministica, sem deduzir "quem ganha"):
+
+  prefixo (merge automatico do git, ate a 1a conflito)
+    + bloco do TODO 14 (de `head_teste.py`, da marca "# TODO 14 — ...")
+    + bloco do todo 16 (de `other_teste.py`, da marca "# todo 16 — ...")
+
+Marcas usadas:
+  head_teste.py:1639  # TODO 14 — `/plano`: escada de passos, status derivados e links
+  other_teste.py:1633 # todo 16 — UI do ladder de reparo e cartao de correcao tolerante
+  other_teste.py:2095 # todo 16 (3b)/(3c)/(3d): o degrau EXIBIDO e o do SERVIDOR, no fluxo
+
+O prefixo mesclado (1658 linhas) ja contem:
+  - `from app import auth, curriculum, db, tts`  (a do 16)
+  - `from datetime import datetime, timedelta, timezone`  (a do 16)
+  - `T0 = datetime(2026, 12, 12, 12, 0, 0, tzinfo=timezone.utc)`  (do 16)
+  - `def _ladder_iso(momento)`  (do 16)
+  - a fixture `cliente_ladder` (do 16)
+  - TODO o bloco do todo 13 (o proxy do CTA da home, escopado ao bloco do
+    CTA, ja corrigido pelo merge do 14)
+
+Verificacao de SIMBOLOS (AST) — os 3 blocos sao DISJUNTOS:
+  pre & b14: []      pre & b16: []      b14 & b16: []
+(nenhum `def`/`class`/atribuicao de nivel de modulo colide)
+
+$ grep -c '^<<<<<<<\|^=======\|^>>>>>>>' tests/test_frontend.py
+0
+
+$ python3 -c "import ast,pathlib; ast.parse(pathlib.Path('tests/test_frontend.py').read_text(encoding='utf-8'))"
+AST OK
+
+------------------------------------------------------------------------------
+3. RESOLUCAO DE `app/static/app.js` (CONCATENACAO DOS EXPORTS)
+------------------------------------------------------------------------------
+
+O unico conflito era o `module.exports`. Resolucao: manter os DOIS
+blocos de export, um depois do outro (o do todo 14 e o do todo 16).
+
+$ node --check app/static/app.js
+NODE CHECK EXIT=0
+
+O git auto-mesclou o CORPO do `app.js` sem conflito (todo 13 + todo 14 +
+todo 16): nenhuma funcao foi perdida pelo auto-merge, nenhuma precisou
+ser reinserida.
+
+------------------------------------------------------------------------------
+4. CONTAGENS ANTES / DEPOIS (por arquivo)
+------------------------------------------------------------------------------
+
+--- `app/static/app.js` ---
+
+  funcoes de nivel de modulo (`^function <nome>`), unicas:
+    head_app.js  (cf78928)         : 163
+    other_app.js (feature/w3-todo16): 165
+    FINAL (merge)                  : 181     <- uniao (163 + 165 - 147 comuns)
+    perdidas do head  : []
+    perdidas do other : []
+    duplicadas no final: []
+
+  exports do `module.exports`:
+    head_app.js                     : 73
+    other_app.js                    : 97
+    FINAL                           : 103    <- uniao (73 + 97 - 67 comuns)
+    perdidas do head  : []
+    perdidas do other : []
+    duplicadas no final: []
+
+  linhas: head 5123 | other 4770 | FINAL 5552
+
+  So no head (todo 14): atualizarCartaoUnidadeAtual, combinarEscada,
+    iniciarPassoSelecionado, kindDoPasso, passoAtivoDaEscada,
+    renderEscada, renderInsightsNivel, renderPlanoDoDia,
+    rotuloEstadoPasso, rotuloStatusUnidade, rotuloTipoPasso,
+    srsItemAtual, srsTemChaveCurada, traducaoDoItem, trocarModoSrs,
+    unidadeDaTrilha
+
+  So no other (todo 16): acaoDoDegrau, aplicarEstadoLadder,
+    ativaFamiliaDaSessao, cartaoPalavrasNovas, degrauDoServidor,
+    deveMostrarOriginal, estadoDeReparoDoServidor,
+    explicacaoFallbackDaCorrecao, intervencoesDoTurno, mesmoTexto,
+    normalizaCorrecao, normalizaRung, originalDoPayload, proximoDegrau,
+    renderizarAberturaTutora, renderizarLadder, resetarEstadoLadder,
+    rotuloDegrau
+
+  (as 20 funcoes do 16 e as 16 do 14 estao TODAS no final)
+
+  Constantes de nivel de modulo do 16 conferidas uma a uma no final:
+    DEGRAUS_LADDER=1 ROTULOS_DEGRAU=1 ACOES_DEGRAU=1 FAMILIAS_PT=1
+    ladderAtual=1 familiaAtivaDaSessao=1 intervencaoExibidaNoTurno=1
+    ultimoTextoDoAluno=1
+  Constantes do 14: ROTULOS_STATUS_UNIDADE=1 ROTULOS_ESTADO_PASSO=1
+
+--- `tests/test_frontend.py` ---
+
+  defs de nivel de modulo (AST, `ast.walk`):
+    head_teste.py  (cf78928)          : 108
+    other_teste.py (feature/w3-todo16):  83
+    FINAL (merge)                     : 132
+    perdidas do head  : []
+    perdidas do other : []
+    duplicadas no final: []
+
+  funcoes de teste (`def test_*`):
+    head_teste.py  : 87
+    other_teste.py : 66
+    FINAL          : 104
+    perdidas do head  : []
+    perdidas do other : []
+    duplicadas no final: []
+
+  linhas: head 3074 | other 2651 | FINAL 4114
+
+  Blocos de teste no final (por marcador):
+    -k "trilha or steps or nivel" -> 36 passed  (bloco do 14)
+    -k "correcao or ladder"       -> 17 passed  (bloco do 16)
+
+------------------------------------------------------------------------------
+5. COMANDOS E SAIDAS
+------------------------------------------------------------------------------
+
+$ node --check app/static/app.js
+NODE CHECK EXIT=0
+
+$ python3 -m pytest -q tests/test_frontend.py
+112 passed in 22.87s
+
+$ python3 -m pytest -q tests/test_frontend.py -k "trilha or steps or nivel"
+36 passed, 76 deselected in 8.33s
+
+$ python3 -m pytest -q tests/test_frontend.py -k "correcao or ladder"
+17 passed, 95 deselected in 2.05s
+
+$ python3 -m pytest -q
+  [1a execucao] 1 failed, 965 passed in 272.22s
+      FAILED tests/test_stt.py::test_no_temp_leftovers
+      AssertionError: assert set() == {'/tmp/stt-in...yy3o7h3_.wav'}
+      (EXTRA items no `after` -> arquivo .wav deixado por OUTRO teste de
+       STT no mesmo run; FLAKY PRE-EXISTENTE, NAO do merge)
+  [2a execucao] 966 passed in 231.87s
+
+  Confirmacao do carater flaky (fora do merge):
+  $ python3 -m pytest -q tests/test_stt.py::test_no_temp_leftovers
+  1 passed in 0.51s
+  (o arquivo orfao /tmp/stt-*.wav foi limpo entre as execucoes)
+
+  Baseline da integracao (cf78928) = 949 passed. Com o todo 16 = 966
+  passed (+17 = exatamente os 17 testes novos do bloco do 16). Sem
+  regressao: os 36 testes do bloco do 14 continuam verdes.
+
+------------------------------------------------------------------------------
+6. `git diff --stat`
+------------------------------------------------------------------------------
+
+$ git diff HEAD --stat
+ .omo/evidence/plano-estudo-real/qa_task16.py       | 496 +++++++++++
+ .../task-16-plano-estudo-real.txt                  | 405 ++++++++
+ .omo/notepads/task16.md                            | 327 +++++++
+ app/static/app.js                                  | 567 +++++++++--
+ app/static/conversa.html                           |   6 +
+ app/static/style.css                               |  51 +
+ tests/test_frontend.py                             | 1045 ++++++++++++-
+ 7 files changed, 2825 insertions(+), 72 deletions(-)
+
+$ git diff HEAD --numstat -- app/static/app.js tests/test_frontend.py
+498  69  app/static/app.js
+1042  3  tests/test_frontend.py
+
+Alteracoes do MERGE (sobre cf78928): somente `app/static/app.js` e
+`tests/test_frontend.py` (+ os 3 arquivos de evidencia/nota que o 16
+ja traz: `qa_task16.py`, `task-16-plano-estudo-real.txt`,
+`task16.md`).
+
+$ git diff feature/w3-todo16 --stat -- app/static/app.js tests/test_frontend.py
+ app/static/app.js      |  860 ++++++++++++++++++++++++++--
+ tests/test_frontend.py | 1479 +++++++++++++++++++++++++++++++++++++++-
+ 2 files changed, 2292 insertions(+), 47 deletions(-)
+(a diferenca residual = o bloco do todo 14, que o 16 nao tem)
+
+------------------------------------------------------------------------------
+7. O QUE NAO FOI TOCADO
+------------------------------------------------------------------------------
+
+- `app/static/plano.html`, `app/static/progresso.html`,
+  `app/static/index.html` — nada.
+- `app/static/conversa.html` e `app/static/style.css` — mexidos pelo
+  proprio todo 16 (6 e 51 linhas novas), NAO pelo merge.
+- `app/*.py`, `app/curriculum.json`, `scripts/`, `docs/`, `compose.yaml`,
+  `Dockerfile`, `requirements.txt`, `.env` — nada.
+- O plano, os checkboxes e `.omo/ulw-execute/` — nada.
+- `main` / `/opt/odddi` — nada (sem push, sem merge na main).
+- Portas 3000 (WAHA), 443/80 (nginx), 8000 — nada. Sem
+  `docker compose down -v`, sem `docker system prune`, sem mexer em
+  container de producao.
+- Ollama real — nenhuma chamada (o `mock_llm_server` do proprio
+  `tests/` foi o unico LLM).
+- `__pycache__` e `.omo/briefs/` — nao commitados (ficaram untracked).
+
+===============================================================================
+FIM DA EVIDENCIA
+===============================================================================
