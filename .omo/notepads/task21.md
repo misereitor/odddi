@@ -686,9 +686,9 @@ build), depois de todas as outras provas passarem.
 
 As linhas que ainda afirmavam "o bloco `## Desfecho` nao foi tocado"
 receberam o marcador **na propria linha**. A rodada 5 **declarou** isso mas
-nao aplicou — a **rodada 6** aplicou de fato (as **4** ocorrencias da
-evidencia; a 5a — L2081 — ja tinha o marcador da rodada 4) e corrigiu a
-contagem declarada para o numero real (**4**).
+nao aplicou — a **rodada 6** aplicou de fato (as **5** ocorrencias da
+evidencia: L1600, L1604, L1620, L1817 e L2020; a L2081 ja tinha o marcador
+da rodada 4) e corrigiu a contagem declarada para o numero real (**5**).
 
 ## DEF-21d-6 — o REGISTRO DE HASHES SUPERSEDED passou a ser validado
 
@@ -822,8 +822,11 @@ As 5 receberam, **na própria linha**, o mesmo marcador que a rodada 4 usou
 (L2081), apontando para a seção 26 — que traz a reprodução **literal**
 (byte-a-byte igual ao `git show 98dadc3:...`).
 
-**A contagem declarada foi corrigida** para o número real (**5**, não 7), nos
-quadros de veredito das seções 26 e 29 e nesta nota.
+**A contagem declarada foi corrigida** para o número real (**5**, não 7), no
+quadro de veredito da **seção 29** da evidência e nesta nota. (A seção 26
+**não tem** quadro de veredito — a referência a "seções 26 e 29" era ela
+também falsa; as **3** afirmações falsas da seção 26 foram corrigidas inline
+na **rodada 7**, seção 32.)
 
 O histórico **não foi apagado**: as linhas originais continuam lá, com a
 correção ao lado.
@@ -844,3 +847,51 @@ apostrofos).
 O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto
 padrão segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml`
 **não** foram tocados (o código está correto e verificado).
+
+---
+
+# Rodada 7 — contagens e seção 26
+
+> **APPEND** — nada foi sobrescrito nesta rodada.
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 6 confirmou todos os defeitos de **código** como
+fechados e reprovou em **dois defeitos de texto**: a contagem declarada era
+falsa e se contradizia, e a seção 26 (a própria seção para onde os
+marcadores inline apontam) continuava com 3 afirmações falsas.
+
+## O número único
+
+**5** — e este é o único número em todas as frases de contagem. Medido:
+**5** ocorrências da afirmação residual têm marcador inline
+`[CORRIGIDO na secao 26: ...]` (L1600, L1604, L1620, L1817, L2020); a
+**L2081** tem o marcador `[CORRIGIDO na secao 23: ...]` (da rodada 4) e não
+conta entre as 5.
+
+As frases que diziam "4" foram unificadas para 5 (o quadro da seção 29 da
+evidência e a seção "Rodada 6" desta nota). A frase que citava "os quadros
+de veredito das seções 26 e 29" também foi corrigida: a **seção 26 não tem**
+quadro de veredito — só o da seção 29 existe.
+
+## A seção 26 foi corrigida inline
+
+A subseção "DEF-21d-5" da seção 26 afirmava (a) que o marcador inline
+apontava para a `secao 23` (aponta para a **26**), (b) que a linha era
+**L2080** (é a **L2081**) e (c) que a seção 26 tinha um "quadro de
+veredito" (não tem). As 3 receberam, **na própria linha**, o marcador
+`[CORRIGIDO na secao 32: ...]`.
+
+A frase da **seção 30** que afirmava que "a seção 26 **também foi
+corrigida**" — o que era **falso** (as 181 linhas da seção 26 eram
+byte-idênticas entre as rodadas 5 e 6) — foi corrigida: ela agora diz que
+as 3 afirmações falsas foram corrigidas inline **na rodada 7**.
+
+O histórico **não foi apagado**: a frase original da seção 26 continua lá,
+com o marcador ao lado.
+
+## O que NÃO mudou
+
+O desfecho **continua SKIPPED**; nenhum `up` foi executado; o projeto
+padrão segue intocado; `scripts/smoke_e2e.sh` e `compose.smoke.yaml`
+**não** foram tocados.

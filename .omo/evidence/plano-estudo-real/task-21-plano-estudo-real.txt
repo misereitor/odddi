@@ -2481,6 +2481,7 @@ receberam o marcador \`[CORRIGIDO na secao 23: ...]\` **na propria linha**
 (como a L2080 ja tinha). Verificar por \`grep -n "nao foi tocado"\` na nota
 e na evidencia: **toda** occurrence ou esta em uma citacao que a corrige,
 ou carrega o marcador inline.
+  **[CORRIGIDO na secao 32: esta frase afirmava que o marcador inline apontava para a secao 23 e que a linha era L2080 — as duas coisas eram FALSAS: o marcador aponta para a secao 26 e a linha real e a L2081; e a correcao inline so foi aplicada de fato na rodada 6 (5 ocorrencias: L1600, L1604, L1620, L1817, L2020)]**
 
 --------------------------------------------------------------------------------
 DEF-21d-6 (INFO) — o REGISTRO DE HASHES SUPERSEDED passou a ser validado
@@ -2656,7 +2657,7 @@ HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
 | DEF-21d-2 (MEDIO) — tres hashes divergentes no repo | ABERTO | **FECHADO** | nota e evidencia declaram o hash do runtime; `git diff 93c1391..HEAD` e aditivo |
 | DEF-21d-3 (MEDIO) — checker nao-determinista | ABERTO | **FECHADO** | **100/100** execucoes com o mesmo exit code |
 | DEF-21d-4 (MENOR) — "reproducao literal" nao literal | PARCIAL | **FECHADO** | o bloco original esta reproduzido com o hash `5d734e2`, texto exato |
-| DEF-21d-5 (MENOR) — afirmacoes residuais sem correcao | PARCIAL | **FECHADO** | **4** ocorrencias na evidencia corrigidas inline (rodada 6); a 5a (L2081) ja tinha o marcador da rodada 4 |
+| DEF-21d-5 (MENOR) — afirmacoes residuais sem correcao | PARCIAL | **FECHADO** | **5** ocorrencias na evidencia corrigidas inline (rodada 6: L1600, L1604, L1620, L1817, L2020); a L2081 ja tinha o marcador da rodada 4 |
 | DEF-21d-6 (INFO) — tabela do registro nao validada | ABERTO | **FECHADO** | mutacao (c): hash inventado so na tabela => exit 1 |
 | DEF-21d-7 (MENOR) — TTFT vs baseline sem "aproximacao" | ABERTO | **FECHADO** | secao 26 registra (a)-(d) explicitamente |
 | DEF-21d-8 (INFO) — gate ignora untracked | ABERTO | **REGISTRADO** | limitacao declarada na secao 26 |
@@ -2731,9 +2732,12 @@ historico verdadeiro (a reproducao **literal**, byte-a-byte igual ao
 | L2081 | ja tinha o marcador da rodada 4 | inalterada |
 
 **A CONTAGEM DECLARADA foi corrigida** para o numero real: os quadros de
-veredito das secoes 26 e 29 diziam "7 ocorrencias com o marcador inline" —
-o numero real e **5** (as 5 acima). A secao 26 (que descrevia a rodada 5)
-tambem foi corrigida: ela **declarava** a correcao inline sem tê-la aplicado.
+veredito da secao 29 diziam "7 ocorrencias com o marcador inline" — o
+numero real e **5** (as 5 acima). A secao 26 (que descrevia a rodada 5)
+**declarava** a correcao inline sem tê-la aplicado: suas **3** afirmacoes
+falsas (o marcador apontando para a secao 23, a linha "L2080" e o "quadro de
+veredito da secao 26" que nao existe ali) foram corrigidas **inline** na
+**rodada 7** (secao 32).
 
 O **historico nao foi apagado**: as linhas originais continuam la, com a
 correcao ao lado; e a linha 1 da tabela (L1620) continua com o texto
@@ -2776,6 +2780,105 @@ hash `d51ce95` e os backticks intactos) esta na secao "Rodada 5" da nota.
 Todos os demais defeitos (D1, D2, D3, D6, D6b, D8, D8b, D9, D10, D11, D12)
 permanecem **FECHADOS** e **nao foram regrabrados** — esta rodada nao
 tocou `scripts/smoke_e2e.sh` nem `compose.smoke.yaml`.
+
+O desfecho **CONTINUA SKIPPED**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado. O projeto padrao intocado.
+
+================================================================================
+32. RODADA 7 — CONTAGEM UNICA E CORRECOES INLINE DA SECAO 26 (DEF-21f-1, DEF-21f-2)
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 6 (`ses_d83f39cd3ffe511qaZy0Klitd8`) CONFIRMOU
+D1, D2, D3, D6, D6b, D8, D8b, D9, D10, D11 e D12 **FECHADOS** (com
+execucao propria: 5/5 marcadores inline medidos, reproducao literal
+byte-identica, 100/100 execucoes no mesmo exit code, harness 14/14, 991
+testes) e reprovou em **dois defeitos de TEXTO**:
+**DEF-21f-1 (MEDIO)** — a contagem declarada era **falsa e se contradizia**;
+**DEF-21f-2 (INFO)** — a referencia "L2080" na secao 26 estava desatualizada.
+
+O desfecho **continua SKIPPED** e **nao mudou**; nenhum `up` foi executado;
+o projeto padrao segue intocado.
+
+--------------------------------------------------------------------------------
+O NUMERO UNICO (medido nesta rodada)
+--------------------------------------------------------------------------------
+**5** — e este e o unico numero que aparece em todas as frases de contagem
+do arquivo (as mencoes a "7" sao as **citacoes do numero ANTIGO errado**,
+que e o que a rodada 5 declarava, e as mencoes a "0 ocorrencias" sao do
+grep de segredo).
+
+Como ele foi medido:
+
+  - **5** ocorrencias da afirmacao residual tem marcador inline
+    `[CORRIGIDO na secao 26: ...]`:
+    **L1600, L1604, L1620, L1817 e L2020** (a rodada 6 as corrigiu);
+  - a **L2081** tem o marcador `[CORRIGIDO na secao 23: ...]` (da rodada 4)
+    e **nao** conta entre as 5 — e o numero "L2080" citado na secao 26 era
+    um **offset desatualizado** (a linha real e a L2081).
+
+A frase que dizia "4 ocorrencias ... (rodada 6); a 5a (L2081) ja tinha o
+marcador da rodada 4" (quadro da secao 29) e a frase da nota que dizia
+"numero real (**4**)" foram **unificadas para 5**. A frase da nota que dizia
+"nos quadros de veredito das secoes **26 e 29**" tambem foi corrigida: a
+secao 26 **nao tem** quadro de veredito (verificado — nenhuma linha dela
+comeca com `| DEF-21d-`), logo so o quadro da secao 29 existe.
+
+--------------------------------------------------------------------------------
+DEF-21f-1 — a SECAO 26 foi corrigida INLINE (as 3 afirmacoes falsas)
+--------------------------------------------------------------------------------
+**CAMINHO ESCOLHIDO:** corrigir a **secao 26 inline** (o caminho
+recomendado pelo verificador), e nao mexer no historico dela alem do
+marcador. As 3 afirmacoes falsas da subsecao "DEF-21d-5 (MENOR)" da secao
+26 receberam, **na propria linha**, o marcador:
+
+  **[CORRIGIDO na secao 32: esta frase afirmava que o marcador inline
+  apontava para a secao 23 e que a linha era L2080 — as duas coisas eram
+  FALSAS: o marcador aponta para a secao 26 e a linha real e a L2081; e a
+  correcao inline so foi aplicada de fato na rodada 6 (5 ocorrencias:
+  L1600, L1604, L1620, L1817, L2020)]**
+
+O que a frase afirmava (e e o que era falso):
+
+| afirmacao na secao 26 | a verdade |
+|---|---|
+| "receberam o marcador `[CORRIGIDO na secao 23: ...]`" | o marcador aponta para a **secao 26** |
+| "(como a L2080 ja tinha)" | a linha real e a **L2081** |
+| (a secao 30citava) "os quadros de veredito das **secoes 26 e 29**" | a secao 26 **nao tem** quadro de veredito; so o da secao 29 existe |
+
+A **frase original da secao 30** que afirmava que "a secao 26 **tambem foi
+corrigida**" (o que era **falso** — as 181 linhas da secao 26 eram
+byte-identicas entre as rodadas 5 e 6) foi corrigida: ela agora diz que as
+**3** afirmacoes falsas da secao 26 foram corrigidas inline **na rodada 7**.
+
+O **historico nao foi apagado**: a frase original da secao 26 continua la,
+com o marcador ao lado.
+
+--------------------------------------------------------------------------------
+DEF-21f-2 — a referencia "L2080" foi corrigida
+--------------------------------------------------------------------------------
+Corrigida junto com o item acima (e a mesma referencia): a linha real e a
+**L2081**, e o numero "L2080" so valia para o arquivo da rodada 5. A
+correcao inline da secao 26 registra isso explicitamente.
+
+================================================================================
+33. VERDICTO DA RODADA 7
+================================================================================
+
+| Defeito | Rodada 6 | Rodada 7 | Prova |
+|---|---|---|---|
+| DEF-21f-1 (MEDIO) — contagens declaradas falsas/contraditorias; secao 26 nao corrigida | ABERTO | **FECHADO** | numero unico **5** em todas as frases; as 3 afirmacoes falsas da secao 26 corrigidas inline; a frase da secao 30 que afirmava a correcao previa foi corrigida |
+| DEF-21f-2 (INFO) — referencia "L2080" desatualizada | ABERTO | **FECHADO** | o marcador inline da secao 26 registra que a linha real e a **L2081** |
+
+Todos os demais defeitos (D1, D2, D3, D6, D6b, D8, D8b, D9, D10, D11, D12)
+permanecem **FECHADOS** e **nao foram regrabrados** — esta rodada nao tocou
+`scripts/smoke_e2e.sh` nem `compose.smoke.yaml`.
 
 O desfecho **CONTINUA SKIPPED**:
 
