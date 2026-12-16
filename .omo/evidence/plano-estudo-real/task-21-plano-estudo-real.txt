@@ -3366,7 +3366,18 @@ rodada 8 — la a frase esta na **L2995** e a L3003 e uma **linha em branco**. O
 numero certo estava disponivel (o proprio relatorio da rodada 8 citava
 `task-21-plano-estudo-real.txt:2995`). O commit `dc7d8c3` trocou
 `linha 3002` -> `L3003` e o commit `cb4825b` **nao** corrigiu — ainda **adicionou**
-o qualifier "arquivo da rodada 8 / rodada 9", criando a **falsa dualidade**.
+o qualifier "arquivo da rodada 8 / rodada 9", criando a **falsa dualidade**.  **[CORRIGIDO na secao 40: a ATRIBUICAO estava ERRADA — quem adicionou o qualifier "arquivo da rodada 8 / rodada 9" foi o commit `dc7d8c3` (que trocou `linha 3002` -> `L3003`); o commit `cb4825b` **NAO tocou** essa linha (medido: `git show cb4825b -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -cE "^\+.*O que a frase diz"` = **0**) — ele ajustou a DESCRICAO do marcador da L3003, a descricao da L2960 e duas tabelas. A frase original nao foi apagada]**
+
+**DEPOIS** (mesma frase, marcador `[CORRIGIDO na secao 40: ...]` ao lado):
+
+**Por que importa:** o enunciado antigo atribuia **L3003** aos **dois**
+arquivos ("arquivo da rodada 8 / rodada 9"), o que e **falso** para o arquivo da
+rodada 8 — la a frase esta na **L2995** e a L3003 e uma **linha em branco**. O
+numero certo estava disponivel (o proprio relatorio da rodada 8 citava
+`task-21-plano-estudo-real.txt:2995`). O commit `dc7d8c3` trocou
+`linha 3002` -> `L3003` **e adicionou** o qualifier "arquivo da rodada 8 /
+rodada 9", criando a **falsa dualidade**; o commit `cb4825b` **nao** corrigiu e
+**nao** adicionou o qualifier — **nao tocou** essa linha.
 
 **Correcao aplicada:** a propria linha recebeu o padrao de correcao inline
 **`ANTES** (...)` + marcador `[CORRIGIDO na secao 38: ...]`**, com a frase
@@ -3458,6 +3469,186 @@ O QUE ESTA RODADA NAO FEZ (honestidade)
 Todos os demais defeitos (D1, D2, D3, D4, D6, D6b, D8, D8b, D9, D10, D11, D12,
 DEF-21h-1, DEF-21h-2, DEF-21h-3) permanecem **FECHADOS** e **nao foram
 regrabrados** — esta rodada nao tocou `scripts/smoke_e2e.sh` nem
+`compose.smoke.yaml`.
+
+O desfecho **CONTINUA SKIPPED**:
+
+  SKIPPED (registro de build `commit → image ID` ausente para o commit
+  `d86f56f96d6777a89a804f67f2427cc647f5d21c`; esta onda não tem gate de build)
+
+NENHUM `up` foi executado. Nenhum build, pull, `down -v` ou `system prune`.
+Nenhum Ollama real chamado. O projeto padrao intocado.
+
+================================================================================
+40. RODADA 11 — CORRECAO DA ATRIBUICAO DE COMMIT NA SECAO 38 (DEF-21j-1)
+================================================================================
+
+HASH UNICO DO DESFECHO: d86f56f96d6777a89a804f67f2427cc647f5d21c
+
+O verificador da rodada 10 (`ses_d830d50bbffey9ehm7kVieHqIB`, relatorio
+`/tmp/verify-todo21j-relatorio.md`) deu veredito **APPROVE**: os **2**
+defeitos-alvo da rodada 10 (DEF-21i-1, DEF-21i-2) foram confirmados **FECHADOS**
+por medicao propria do verificador, todas as regressoes funcionais passaram e o
+desfecho **SKIPPED** foi confirmado honesto — com **ZERO** defeito funcional
+restante. Sobrou **1 defeito DOCUMENTAL residual** (DEF-21j-1), **nao**
+bloqueante: uma **ATRIBUICAO de commit falsa** na frase "Por que importa" da
+secao 38 (esta secao), que nao toca codigo, desfecho, contagens nem conclusoes —
+a **medicao** que sustenta o DEF-21i-1 (`b624976` L2995 vs L3003 em branco,
+`cb4825b` L3003) esta **CORRETA** e reproduzivel.
+
+Esta rodada e **estritamente documental** (1 frase corrigida + 1 secao nova):
+nenhuma linha de `scripts/smoke_e2e.sh`, de `compose.smoke.yaml`, de `app/`, de
+`tests/`, de `docs/`, de `compose.yaml`, do `Dockerfile`, do `requirements.txt`
+ou do `.env` foi tocada. O desfecho **continua SKIPPED** e **nao mudou**;
+nenhum `up` foi executado; o projeto padrao segue intocado.
+
+--------------------------------------------------------------------------------
+DEF-21j-1 — a secao 38 atribuia ao commit ERRADO a criacao da falsa dualidade
+--------------------------------------------------------------------------------
+**O que a frase dizia (L3367-3369 da secao 38, "Por que importa", DEF-21i-1):**
+
+O commit `dc7d8c3` trocou
+`linha 3002` -> `L3003` e o commit `cb4825b` **nao** corrigiu — ainda **adicionou**
+o qualifier "arquivo da rodada 8 / rodada 9", criando a **falsa dualidade**.
+
+**O que a MEDICAO mostra:**
+
+| commit | o que fez na frase citada | medicao |
+|---|---|---|
+| `dc7d8c3` | trocou `linha 3002` -> `L3003` **E ADICIONOU** o qualifier "arquivo da rodada 8 / rodada 9" | `git show dc7d8c3 -- .../task-21-plano-estudo-real.txt \| grep -E "^\+.*O que a frase diz"` -> **3** linhas `+`, entre elas `+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**` |
+| `cb4825b` | **NAO tocou** essa linha (ajustou a DESCRICAO do marcador da L3003, a descricao da L2960 e duas tabelas) | `git show cb4825b -- .../task-21-plano-estudo-real.txt \| grep -cE "^\+.*O que a frase diz"` -> **0** |
+
+Medido (comandos e saidas literais):
+
+```
+$ git show dc7d8c3 -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -E "^\+.*O que a frase diz"
++**O que a frase diz (L2960 da evidencia, arquivo da rodada 8 / rodada 9):**
++**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
++**O que a frase diz (L3054-3055 da evidencia, secao 34; e a L3081, quadro da
+   -> 3 linhas "+"; a 2a e a frase citada, com o qualifier JA ACOPLADO
+
+$ git show cb4825b -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep -cE "^\+.*O que a frase diz"
+0
+   -> o cb4825b NAO adicionou (e nem tocou) a frase citada
+
+$ git show cb4825b --unified=0 -- .omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | grep '^@@'
+@@ -2965,4 +2965,4 @@ linhas estava ERRADA — a frase citada abaixo ("Corrigida junto com o item acim
+@@ -3007,2 +3007,2 @@ RODADA 7 (commit `c3c4185`) e na **L2867** do arquivo da RODADA 8 (commit
+@@ -3131 +3131 @@ Nenhum commit desta tabela foi reescrito: a cadeia segue
+@@ -3144,2 +3144,2 @@ DEF-21h-1 — a citacao "L2876-2878" nao apontava para a frase citada
+@@ -3174 +3174 @@ DEF-21h-2 — a citacao "(§32, L2863)" nao apontava para o texto citado
+   -> nenhum hunk do cb4825b toca a L3166 (a frase citada)
+
+$ git show dc7d8c3^:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3166p'
+**O que a frase diz (linha 3002 da evidencia):**
+   -> ANTES do dc7d8c3: sem qualifier
+
+$ git show cb4825b:.omo/evidence/plano-estudo-real/task-21-plano-estudo-real.txt | sed -n '3166p'
+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
+   -> DEPOIS do cb4825b: IDENTICA a do dc7d8c3 (o cb4825b nao a alterou)
+```
+
+**O que cada commit fez (`git show --stat`):**
+
+```
+$ git show --stat dc7d8c3
+ .../plano-estudo-real/task-21-plano-estudo-real.txt    | 18 +++++++++---------
+ 1 file changed, 9 insertions(+), 9 deletions(-)
+   -> round 9: "corrige as linhas citadas dentro da secao 36" — 9 linhas trocadas,
+      entre elas a frase citada (L3002 -> L3003 + o qualifier)
+
+$ git show --stat cb4825b
+ .../plano-estudo-real/task-21-plano-estudo-real.txt  | 20 ++++++++++----------
+ .omo/notepads/task21.md                              |  6 +++---
+ 2 files changed, 13 insertions(+), 13 deletions(-)
+   -> round 9: "ajusta a descricao do conteudo das linhas citadas" — ajustou a
+      DESCRICAO do marcador da L3003, a descricao da L2960, duas tabelas e a
+      cadeia de commits; NAO tocou a frase citada
+```
+
+**Por que importa:** a frase afirmava um fato **verificavel e falso** sobre o
+historico ("o commit `cb4825b` ... ainda **adicionou** o qualifier"), sem
+marcador de correcao. E a **mesma classe** (atribuicao errada) que o DEF-21i-1
+e o DEF-21i-2 existiram para eliminar. O erro era **HERDADO**, nao novo: veio
+do relatorio do verificador da rodada 9 (`/tmp/verify-todo21i-relatorio.md`,
+L88/L238), que erra **no mesmo ponto**; a rodada 10 copiou essa atribuicao sem
+remedir. O **impacto e ZERO** funcional: nao toca codigo, desfecho, contagens
+nem conclusoes.
+
+**Correcao aplicada:** a propria frase recebeu o padrao de correcao inline do
+arquivo — **a frase ORIGINAL permanece na linha**, com o marcador
+`[CORRIGIDO na secao 40: ...]`, e a **DEPOIS** vem logo abaixo com a atribuicao
+verdadeira: quem adicionou o qualifier foi o commit **`dc7d8c3`**; o commit
+`cb4825b` **nao** corrigiu e **nao** adicionou o qualifier — **nao tocou** essa
+linha. **Nada foi apagado** e **nenhuma contagem** foi tocada: a secao 26, o
+bloco `## Desfecho`, o quadro da secao 35 e todas as contagens permanecem
+**byte-identicos**.
+
+--------------------------------------------------------------------------------
+D5 (INFO, lacuna de cobertura) — PERMANECE REGISTRADA, NAO FECHADA
+--------------------------------------------------------------------------------
+A lacuna **D5** (`--check-consistency` so audita o **eixo de hashes**:
+contagens, marcadores, numeros de linha e atribuicoes textuais **nao tem gate
+automatico**) **nao foi fechada** e **nao deve ser fechada nesta onda**: fecha-la
+exigiria tocar `scripts/smoke_e2e.sh`, **fora do escopo** desta rodada
+documental. Fica como **pendencia registrada** para a proxima onda de codigo.
+
+O verificador da rodada 10 confirmou isso por medicao propria: dos **14**
+controles negativos, **11 nao mordem** — todos da **mesma classe** da D5
+(contagens / marcadores / numeros de linha / atribuicoes textuais), **nenhum**
+deles e um defeito novo da rodada 10.
+
+**LACUNA DE COBERTURA ADICIONAL (INFO, mesma familia da D5)** — registrada nesta
+rodada, tambem **NAO** fechada:
+
+1. O `--check-consistency` valida que **cada** motivo de SKIPPED e **igual ao
+   autoritativo OU esta marcado SUPERSEDED**, mas **nao exige** que o hash
+   **autoritativo** apareca em **pelo menos um** motivo.
+2. **Medido** (em um **clone isolado** em `/tmp`, sem tocar esta arvore): trocando
+   **todos** os **8** motivos de SKIPPED da evidencia (e o **1** da nota) pelo
+   hash **SUPERSEDED** `63a2b4e7039623a72e2d8047677deccc22d486d9`, o
+   `--check-consistency` **ainda passa com exit 0** e **0 FALHA** — o hash
+   autoritativo deixa de aparecer em **qualquer** motivo e o checker **nao
+   acusa**.
+
+O desfecho atual **nao** e afetado por essa lacuna: o motivo vigente **e** o
+autoritativo, conferido no HEAD e na saida do preflight desta rodada.
+
+--------------------------------------------------------------------------------
+O QUE ESTA RODADA NAO FEZ (honestidade)
+--------------------------------------------------------------------------------
+- Nao rodou o roteiro `--run` da onda; o desfecho **SKIPPED** permanece.
+- O **TTFT nao foi medido** nesta onda.
+- A comparacao com `docs/model-decision.md` continua sendo uma **APROXIMACAO**
+  (baseline medido fora da app).
+- **Voz continua em aparelho Android: nao verificado** (requer aparelho real).
+- Nenhuma afirmacao de **PASS** sobre o que nao rodou.
+- Nenhum `up`, `down`, `stop`, `build` ou `pull`; nenhum `down -v`; nenhum
+  `system prune`; nenhuma imagem ou GGUF baixado; nenhum Ollama real chamado;
+  `scripts/bench_docker.sh` nunca executado; as portas 3000/443/80/8000 nao
+  foram tocadas; os containers de producao (`waha-waha-1`,
+  `mockbird_v2_prod_*`) seguem intocados.
+- Nenhum commit foi reescrito. A cadeia dos commits **documentais** desta
+  cadeia (medida com `git log --oneline --first-parent 8ea5c08`, do mais antigo
+  para o mais novo) segue: `98dadc3` -> `2a3d606` -> `82d006e` -> `93c1391` ->
+  `9b1c3f8` -> `d53a5fe` -> `c3c4185` -> `b624976` -> `fd777e8` -> `b58ad2b` ->
+  **`dc7d8c3` -> `cb4825b`** -> `8ea5c08` -> (esta rodada), todos **aditivos**.
+  (A ordem `dc7d8c3` -> `cb4825b` e a **medida**: `git rev-parse cb4825b^` =
+  `dc7d8c30054fd914cc0d6d5e4c1758051423119b`.)
+
+================================================================================
+41. VERDICTO DA RODADA 11
+================================================================================
+
+| Defeito | Rodada 10 | Rodada 11 | Prova |
+|---|---|---|---|
+| DEF-21j-1 (MENOR, documental) — a secao 38 atribuia ao `cb4825b` a criacao do qualifier, mas quem o adicionou foi o `dc7d8c3` | ABERTO | **FECHADO** | medido: `git show dc7d8c3 -- ... \| grep -E "^\+.*O que a frase diz"` -> **3** linhas `+` (com o qualifier); `git show cb4825b -- ... \| grep -cE "^\+.*O que a frase diz"` -> **0**; corrigido inline na L3369 (frase original preservada + marcador `[CORRIGIDO na secao 40: ...]`) |
+| D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | **permanece** — fechar exigiria tocar `scripts/smoke_e2e.sh`, fora do escopo |
+| Lacuna adicional (INFO) — trocar *todos* os motivos de SKIPPED por um hash SUPERSEDED passa: o checker nao exige que o autoritativo apareca em >= 1 motivo | **REGISTRADO** | **REGISTRADO** | **permanece** — medido em clone isolado: exit 0, 0 FALHA |
+
+Todos os demais defeitos (D1, D2, D3, D4, D6, D6b, D8, D8b, D9, D10, D11, D12,
+DEF-21h-1, DEF-21h-2, DEF-21h-3, DEF-21i-1, DEF-21i-2) permanecem **FECHADOS** e
+**nao foram regrabrados** — esta rodada nao tocou `scripts/smoke_e2e.sh` nem
 `compose.smoke.yaml`.
 
 O desfecho **CONTINUA SKIPPED**:
