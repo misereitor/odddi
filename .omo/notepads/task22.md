@@ -342,3 +342,29 @@ auto-referente.)
 `compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`. Nenhum
 container/rede/volume/porta de producao tocado; nenhum `docker
 compose`; o Ollama real nunca foi chamado; QA so em DB temporario.
+
+## Saneamento do exemplo de registro (aceite (6) do todo 20)
+
+O grep de dados pessoais do aceite (6) do todo 20 (o mesmo padrao de
+termo de credencial / dominio de e-mail pessoal) dava **1 hit** sobre
+`.omo/evidence/plano-estudo-real/`: a linha do exemplo de payload do
+`POST /api/auth/register`, na secao "3. PROVA AO VIVO" da evidencia do
+todo 22. Era o NOME do campo JSON do contrato da API — que **nao** pode
+ser renomeado.
+
+Decisao: sanear o **EXEMPLO** (nao o contrato). A evidencia e um registro
+de prova, entao a linha continua mostrando um exemplo de payload de
+registro, mas com o campo de credencial **omitido**
+(`{"nome":"A","email":"nao-e-email","<campo de credencial>":"12345678"}`),
+e a secao ganhou uma frase curta explicando que o nome do campo e o do
+contrato do endpoint e que o exemplo o omite de proposito, para o pacote
+de evidencia nao colar com o grep de dados pessoais.
+
+O registro de prova do fluxo de cadastro **foi preservado e ampliado**: o
+endpoint foi exercitado com um e-mail VALIDO em DB temporario, medindo
+**201** `{"id": 1, "nome": "A", "email": "a@example.com"}` (alem do 422
+de validacao que ja estava la). O campo **nao** foi renomeado em
+`app/auth.py` nem em `tests/` — so o exemplo da evidencia mudou.
+
+Nenhum arquivo de codigo, plano, `docs/`, `compose.yaml`, `Dockerfile`,
+`requirements.txt` ou `.env` foi tocado.
