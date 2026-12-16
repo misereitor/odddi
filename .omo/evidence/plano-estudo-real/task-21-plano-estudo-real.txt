@@ -3133,7 +3133,7 @@ Nenhum commit desta tabela foi reescrito: a cadeia segue
 --------------------------------------------------------------------------------
 DEF-21h-1 — a citacao "L2876-2878" nao apontava para a frase citada
 --------------------------------------------------------------------------------
-**O que a frase diz (linha 2960 da evidencia):**
+**O que a frase diz (L2960 da evidencia, arquivo da rodada 8 / rodada 9):**
 
   "**ANTES** (L2876-2878, secao 32):"
 
@@ -3150,7 +3150,7 @@ rodada 5. A correcao inline da secao 26 registra isso explicitamente.") esta
 em **L2866-2868** na rodada 7 e em **L2880-2882** na rodada 8 — **em nenhum dos
 dois** arquivos a faixa L2876-2878 a contem.
 
-**Correcao aplicada:** a linha 2960 ganhou, **na propria linha**, o marcador
+**Correcao aplicada:** a L2960 ganhou, **na propria linha**, o marcador
 `[CORRIGIDO na secao 36: ...]`, que diz **qual arquivo** e **quais linhas** o
 numero representa, de forma inequivoca. A frase original **nao foi apagada** —
 continua la, com o marcador ao lado.
@@ -3163,7 +3163,7 @@ e foi trocado por um errado, com desvio de ~10 linhas.
 --------------------------------------------------------------------------------
 DEF-21h-2 — a citacao "(§32, L2863)" nao apontava para o texto citado
 --------------------------------------------------------------------------------
-**O que a frase diz (linha 3002 da evidencia):**
+**O que a frase diz (L3003 da evidencia, arquivo da rodada 8 / rodada 9):**
 
   "A **evidencia** (§32, L2863) ja acertava ao registrar ..."
 
@@ -3178,7 +3178,7 @@ O texto citado e a linha da tabela
 `| (a secao 30citava) "os quadros de veredito das **secoes 26 e 29**" | a secao
 26 **nao tem** quadro de veredito; so o da secao 29 existe |`.
 
-**Correcao aplicada:** a linha 3002 ganhou o marcador
+**Correcao aplicada:** a L3003 ganhou o marcador
 `[CORRIGIDO na secao 36: ...]`, com os dois enquadramentos (rodada 7 e rodada
 8) e o registro de que o verificador da rodada 7 **ja tinha citado L2853** —
 isto e, a citacao **REGRESSOU** (estava certa, virou errada).
@@ -3186,8 +3186,8 @@ isto e, a citacao **REGRESSOU** (estava certa, virou errada).
 --------------------------------------------------------------------------------
 DEF-21h-3 — a contagem "5 nao mordem" era falsa (o medido sao 6)
 --------------------------------------------------------------------------------
-**O que a frase diz (linhas 3052-3053 da evidencia, secao 34; e a linha 3079,
-quadro da secao 35):**
+**O que a frase diz (L3054-3055 da evidencia, secao 34; e a L3081, quadro da
+secao 35):**
 
   "... **nao faz o checker falhar** (8 controles negativos, 5 nao mordem)."
   "| D5 ... | 5 controles negativos nao mordem; ... |"
@@ -3282,9 +3282,9 @@ O QUE ESTA RODADA NAO FEZ (honestidade)
 
 | Defeito | Rodada 8 | Rodada 9 | Prova |
 |---|---|---|---|
-| DEF-21h-1 (MENOR, documental) — citacao "L2876-2878" errada | ABERTO | **FECHADO** | medido: a frase esta na L2866-2868 em `c3c4185` e na L2880-2882 em `b624976`; L2876-2878 nao a contem em nenhum dos dois; corrigido inline na linha 2960 |
-| DEF-21h-2 (MENOR, documental) — citacao "(§32, L2863)" errada | ABERTO | **FECHADO** | medido: o texto esta na L2853 em `c3c4185` e na L2867 em `b624976`; a rodada 7 ja tinha citado L2853 (regressao); corrigido inline na linha 3002 |
-| DEF-21h-3 (INFO, documental) — "8 controles negativos, 5 nao mordem" | ABERTO | **FECHADO** | a rodada 7 mediu **6** nao mordem (N1-N5/N8) e a rodada 8 reproduziu (6, exit 0 em todas); corrigido inline nas linhas 3052-3053 e 3079 |
+| DEF-21h-1 (MENOR, documental) — citacao "L2876-2878" errada | ABERTO | **FECHADO** | medido: a frase esta na L2866-2868 em `c3c4185` e na L2880-2882 em `b624976`; L2876-2878 nao a contem em nenhum dos dois; corrigido inline na L2960 |
+| DEF-21h-2 (MENOR, documental) — citacao "(§32, L2863)" errada | ABERTO | **FECHADO** | medido: o texto esta na L2853 em `c3c4185` e na L2867 em `b624976`; a rodada 7 ja tinha citado L2853 (regressao); corrigido inline na L3003 |
+| DEF-21h-3 (INFO, documental) — "8 controles negativos, 5 nao mordem" | ABERTO | **FECHADO** | a rodada 7 mediu **6** nao mordem (N1-N5/N8) e a rodada 8 reproduziu (6, exit 0 em todas); corrigido inline nas L3054-3055 e na L3081 |
 | D5 (INFO, lacuna de cobertura) — `--check-consistency` so audita hashes | **REGISTRADO** | **REGISTRADO** | **permanece** — fechar exigiria tocar `scripts/smoke_e2e.sh`, fora do escopo |
 
 Todos os demais defeitos (D1, D2, D3, D4, D6, D6b, D8, D8b, D9, D10, D11, D12)
