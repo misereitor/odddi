@@ -1,0 +1,452 @@
+================================================================================
+TASK 22 — Fecha o GAP-11: acentos nos erros de servidor que ainda chegam crus ao aluno
+Plano: .omo/plans/plano-estudo-real.md, item `- [ ] 22.` (linhas 505-509)
+Branch: feature/todo-22  |  Base: feature/w3-integration @ f9dad00
+================================================================================
+
+VEREDICTO: **PASS** — o GAP-11 (IS-11) fecha.
+
+O `detail` do servidor **nao chega mais cru ao aluno**: das **106**
+mensagens que o backend pode devolver (inventario lido do codigo REAL por
+AST), **104** sao traduzidas pelo `textoDoDetalhe` e as **2** restantes ja
+eram pt-BR natural (a traducao as repassa sem mudar o texto). **Nenhuma**
+mensagem do backend, dentro do escopo de edicao, esta **sem acento**.
+
+--------------------------------------------------------------------------------
+1. O INVENTARIO REAL (medido, nao copiado do F4)
+--------------------------------------------------------------------------------
+
+O F4 contou "35 mensagens `detail=`". A contagem dele media SO o
+`detail=` literal de uma linha. O inventario REAL deste todo e maior: o
+aluno ve **106** mensagens distintas, porque o `detail` do FastAPI tem
+QUATRO formas e o backend tem **5** portas de erro.
+
+O inventario (`tests/test_erros_aluno.py::inventario_do_backend`, leitura
+AST de `app/*.py`) cobre:
+
+  (1) `HTTPException(detail=<str>)` — a porta direta;
+  (2) `detail={"reason": ..., "message": <str>}` — o 409 do plano; o
+      aluno ve a `message`;
+  (3) os helpers `_nao_encontrado`/`_conflito`/`_recusa_422` — a
+      `message` do 404/409/422 do `app/learning.py`;
+  (4) `ScoringDomainError`/`PlanDomainError` (`app/scoring.py`,
+      `app/plan.py`) — o `str(exc)` vira a `message` do 422/409;
+  (5) os VALIDADORES do Pydantic — o `msg` do 422 sai como
+      "Value error, <texto do validador>" (verificado ao vivo: ver
+      secao 3).
+
+Contagem por arquivo:
+
+| arquivo | mensagens | dentro do escopo de edicao? |
+|---|---|---|
+| app/learning.py | 46 | SIM (acentuado) |
+| app/tutor.py | 17 | NAO (MUST NOT — declarado na secao 6) |
+| app/scoring.py | 16 | NAO (MUST NOT — declarado na secao 6) |
+| app/auth.py | 8 | SIM (acentuado) |
+| app/stt.py | 7 | SIM (acentuado) |
+| app/tts.py | 7 | SIM (acentuado) |
+| app/plan.py | 5 | NAO (MUST NOT — declarado na secao 6) |
+| **TOTAL** | **106** | |
+
+1.1 — As mensagens SEM ACENTO que foram corrigidas (a lista pedida)
+
+**59 ocorrencias de texto** foram acentuadas em 4 arquivos. As 3
+mensagens de `app/tutor.py` que o F4 ainda contava como "sem acento"
+(`"Informe nivel..."`, `"Informe meta_dia_min..."`, `"Escreva ou grave..."`)
+estao em arquivo de MUST NOT e NAO foram tocadas — mas o mapa as traduz
+(secao 6).
+
+app/auth.py (8 ocorrencias):
+  "Nao autenticado"                        -> "Não autenticado"          (x3)
+  "Sessao expirada"                        -> "Sessão expirada"          (x1)
+  "Registro desabilitado"                   -> "O registro está desabilitado."  (x1)
+  "Email ja cadastrado"                    -> "E-mail já cadastrado"      (x1)
+  "Muitas tentativas. Tente mais tarde."   -> "Muitas tentativas. Tente de novo após um instante." (x1)
+  "Credenciais invalidas"                  -> "Credenciais inválidas"     (x1)
+  (validador) "email invalido"             -> "email inválido"            (x1)
+  (validador) "nome vazio"                 -> "nome está vazio"           (x1)
+
+app/stt.py (7 ocorrencias):
+  "campo 'file' (multipart) e obrigatorio" -> "campo 'file' (multipart) é obrigatório" (x1)
+  "formato nao suportado: envie audio webm, ogg, wav ou mp3"
+                                           -> "formato não suportado: envie áudio webm, ogg, wav ou mp3" (x1)
+  "audio excede o limite de 25MB"          -> "áudio excede o limite de 25MB" (x1)
+  "audio vazio"                            -> "áudio vazio"               (x1)
+  "nao foi possivel decodificar o audio (arquivo invalido ou corrompido)"
+                                           -> "não foi possível decodificar o áudio (arquivo inválido ou corrompido)" (x1)
+  "transcricao indisponivel no momento; tente de novo em instantes"
+                                           -> "transcrição indisponível no momento; tente de novo em instantes" (x4)
+  f"audio excede o limite de {MAX_AUDIO_SECONDS}s"
+                                           -> f"áudio excede o limite de {MAX_AUDIO_SECONDS}s" (x1)
+
+app/tts.py (7 ocorrencias):
+  "texto vazio"                            -> "texto está vazio"          (x1)
+  f"texto excede {MAX_TEXT_CHARS} caracteres; quebre por frase"
+                                           -> f"texto acima do máximo de {MAX_TEXT_CHARS} caracteres; quebre por frase" (x2)
+  "TTS desativado (TTS_ENABLED=0); o chat continua por texto"
+                                           -> "O TTS está desativado (TTS_ENABLED=0); o chat continua por texto" (x1)
+  "voz indisponivel no momento; tente de novo em instantes"
+                                           -> "voz indisponível no momento; tente de novo em instantes" (x1)
+  "audio nao encontrado"                   -> "áudio não encontrado"      (x2)
+  (validador) f"lang invalido p/ TTS: {lang!r} (use en|pt)"
+                                           -> f"lang inválido p/ TTS: {lang!r} (use en|pt)" (x2)
+
+app/learning.py (37 ocorrencias):
+  "Nao encontrado"                         -> "Não encontrado"            (x2: `_not_found` + default do `_nao_encontrado`)
+  "oportunidade inexistente para este usuario"
+                                           -> "oportunidade inexistente para este usuário" (x1)
+  "a chave do autoteste e sempre curada: esta palavra nao tem traducao curada (use o auto-relato)"
+                                           -> "a chave do autoteste é sempre curada: esta palavra não tem tradução curada (use o auto-relatório)" (x1)
+  "esta oportunidade ja foi respondida"    -> "esta oportunidade já foi respondida" (x2)
+  "o opportunity_id nao pertence a esta palavra"
+                                           -> "o opportunity_id não pertence a esta palavra" (x1)
+  "esta oportunidade ainda nao venceu"     -> "esta oportunidade ainda não venceu" (x1)
+  "esta palavra nao tem traducao curada para comparar"
+                                           -> "esta palavra não tem tradução curada para comparar" (x1)
+  "sessao de plano inexistente para este usuario"
+                                           -> "sessão de plano inexistente para este usuário" (x4: 2 `detail=` + 2 `_nao_encontrado`)
+  "a sessao do plano ja foi encerrada"     -> "a sessão do plano já foi encerrada" (x3: 2 `message` + 1 `_conflito`)
+  "o plano nao tem item ativo"              -> "o plano não tem item ativo" (x4: 1 `message` + 3 `_conflito`)
+  "esta oportunidade nao e o item ativo do plano"
+                                           -> "esta oportunidade não é o item ativo do plano" (x4: 3 `message` + 1 `_conflito`)
+  "esta oportunidade nao esta atribuida a este plano"
+                                           -> "esta oportunidade não está atribuída a este plano" (x1)
+  "esta oportunidade ja esta atribuida a um plano aberto"
+                                           -> "esta oportunidade já está atribuída a um plano aberto" (x1)
+  "unidade inexistente no curriculo"       -> "unidade inexistente no currículo" (x2)
+  "ha uma sessao de plano aberta para outra unidade: encerre a atual antes de comecar outra"
+                                           -> "há uma sessão de plano aberta para outra unidade: encerre a atual antes de começar outra" (x1)
+  "o plano mudou: recarregue GET /api/learning/plan/today"
+                                           -> "o plano mudou: recarregue GET /api/learning/plan/today e refaça a operação" (x1)
+  "esta occurrence nao e o item ativo do plano"
+                                           -> "esta occurrence não é o item ativo do plano" (x2)
+  "item_id inexistente no curriculo: {item_id!r}"
+                                           -> "item_id inexistente no currículo: {item_id!r}" (x1)
+  "item_id inexistente no curriculo: {payload.item_id!r}"
+                                           -> "item_id inexistente no currículo: {payload.item_id!r}" (x1)
+  "comprovante de STT inexistente"          -> "comprovante de STT inexistente para este usuário" (x1)
+  "comprovante de STT de outro usuario"     -> "comprovante de STT de outro usuário" (x1)
+  "comprovante de STT ja consumido por outra submissao"
+                                           -> "comprovante de STT já consumido por outra submissão" (x1)
+  "comprovante de STT com client_turn_id divergente"
+                                           -> "comprovante de STT com client_turn_id divergente para esta submissão" (x1)
+  "comprovante de STT com session_id divergente"
+                                           -> "comprovante de STT com session_id divergente para esta sessão" (x1)
+  "sessao inexistente para este usuario"    -> "sessão inexistente para este usuário" (x2)
+  "esta submission_id ja foi usada com outro payload"
+                                           -> "esta submission_id já foi usada com outro payload" (x1)
+  "a sessao ja foi encerrada: a janela de avaliacao foi consumida"
+                                           -> "a sessão já foi encerrada: a janela de avaliação foi consumida" (x1)
+  "action='texto' nao aceita comprovante de STT: texto digitado nao pode alegar origem vocal"
+                                           -> "action='texto' não aceita comprovante de STT: texto digitado não pode alegar origem vocal" (x1)
+  "a entrega precisa ser nao vazia (producao vazia nao gera credito)"
+                                           -> "a entrega precisa ser não vazia (produção vazia não gera crédito)" (x1)
+  "a sessao nao tem um plano atribuido"     -> "a sessão não tem um plano atribuído" (x1)
+  "o item nao bate com o item atribuido no plano do dia"
+                                           -> "o item não bate com o item atribuído no plano do dia" (x2)
+  "o item_id enviado nao e o item da occurrence ativa"
+                                           -> "o item_id enviado não é o item da occurrence ativa" (x1)
+  "ha um reparo pendente: corrija o item ou pule-o"
+                                           -> "há um reparo pendente: corrija o item ou pule-o" (x1)
+  "esta occurrence ja tem um reparo valido: siga em frente (plan/skip) em vez de reparar de novo"
+                                           -> "esta occurrence já tem um reparo válido: siga em frente (plan/skip) em vez de reparar de novo" (x1)
+  "repair: true exige uma evidencia verificada errada anterior na mesma occurrence"
+                                           -> "repair: true exige uma evidência verificada errada anterior na mesma occurrence" (x1)
+  (validador) f"conversation_mode deve ser um de {CONVERSATION_MODES}"
+                                           -> f"conversation_mode deve ser um valor válido: {CONVERSATION_MODES}" (x1)
+  (validador) f"goal deve ser um de {GOALS}"
+                                           -> f"goal deve ser um valor válido: {GOALS}" (x1)
+  (validador) f"familiarity deve ser um de {FAMILIARITIES}"
+                                           -> f"familiarity deve ser um valor válido: {FAMILIARITIES}" (x1)
+  (validador) f"provisional_level deve ser um de {LEVELS}"
+                                           -> f"provisional_level deve ser um valor válido: {LEVELS}" (x1)
+  (validador) "action deve ser 'texto' ou 'transcricao' (a acao de submissao e declarada pelo cliente)"
+                                           -> "action deve ser 'texto' ou 'transcricao' (a ação de submissão é declarada pelo cliente)" (x1)
+  (validador) "submission_id e obrigatorio" -> "submission_id é obrigatório" (x1)
+  (validador) f"submission_id deve ter no maximo {SUBMISSION_ID_MAX} caracteres"
+                                           -> f"submission_id deve ter no máximo {SUBMISSION_ID_MAX} caracteres" (x1)
+  (validador) "identificador obrigatorio"   -> "identificador obrigatório" (x1)
+
+1.2 — O que NAO mudou (a semantica)
+
+Em TODAS as 59 alteracoes: **so o texto da mensagem**. Nenhuma
+assinatura, rota, status code, condicao de disparo, formato de payload,
+`reason` ou teste foi mexido.
+
+**A prova e de AST, nao de grep** (o grep nao distingue "texto" de
+"codigo"): as duas arvores (antes = `git show HEAD:<arquivo>`, depois =
+o arquivo de trabalho) sao normalizadas trocando TODO literal de string
+por um marcador `<TEXTO>` e comparadas com `ast.dump`. Se as arvores
+normalizadas sao IGUAIS, entao nao mudou nada alem do texto das
+strings.
+
+  $ python3 /tmp/opencode/t22/prova_ast.py
+  OK  app/auth.py: a arvore normalizada e IDENTICA (so o texto das strings mudou)
+  OK  app/learning.py: a arvore normalizada e IDENTICA (so o texto das strings mudou)
+  OK  app/stt.py: a arvore normalizada e IDENTICA (so o texto das strings mudou)
+  OK  app/tts.py: a arvore normalizada e IDENTICA (so o texto das strings mudou)
+
+  PROVA: em app/auth.py, app/learning.py, app/stt.py e app/tts.py SO o
+  valor das strings mudou.
+
+O diff bruto sao 94 linhas alteradas (10+64+11+9 = 94 pares): 71 sao a
+mensagem inteira e 23 sao a CONTINUACAO de uma mensagem composta (ex.:
+`"a chave do autoteste e sempre curada: esta palavra nao "` -> `"a chave
+do autoteste é sempre curada: esta palavra não "`). Nenhuma delas e
+logica.
+
+--------------------------------------------------------------------------------
+2. O MAPA DO FRONTEND (app/static/app.js)
+--------------------------------------------------------------------------------
+
+O mapa passou de **1 grupo** (13 chaves) para **3 grupos**:
+
+| grupo | antes | depois | como casa |
+|---|---|---|---|
+| `DETALHES_EXATOS` | 13 | **155** | o texto INTEIRO |
+| `DETALHES_POR_PREFIXO` | 4 | **32** | o inicio do texto (a cauda dinamica fica) |
+| `DETALHES_INTEIRO` | 0 | **14** | o inicio do texto; a traducao SUBSTITUI TUDO (o texto dinamico vem no MEIO) |
+
+O terceiro grupo foi necessario porque ha mensagens com o dado
+dinamico NO MEIO: `"Voz 'af_none' nao esta disponivel para ingles."` e
+`"provider API nao disponivel: faltam X, Y; ..."`. Com so EXATOS e
+PREFIXO, a traducao comia o dado ou nao casava.
+
+A `chaveDeTraducao` foi ampliada (a ORDEM importa): EXATOS -> INTEIRO
+-> PREFIXO. O casamento continua `toLowerCase()` (o acento NAO e
+normalizado), entao cada chave acentuada tem tambem o ALIAS sem acento
+(gerado por `sem_acento`): o mapa cobre as 2 versoes de cada mensagem.
+
+A traducao e **pt-BR natural** (o padrao do arquivo): "Nao encontrado"
+-> "Não encontramos o que você pediu."; "sessao de plano inexistente
+para este usuario" -> "Esta sessão de plano não existe.".
+
+O `detail` do FastAPI em INGLES continua legivel: "Input should be less
+than or equal to 5" NAO esta no mapa e o `textoDoDetalhe` devolve o
+texto do servidor (o teste do todo 13 que fixa esse texto segue
+passando — `tests/test_frontend.py` deu 139 passed sem mudanca).
+
+--------------------------------------------------------------------------------
+3. PROVA AO VIVO (o `detail` cru do servidor, antes e depois)
+--------------------------------------------------------------------------------
+
+$ python3 - <<'PY'   # TestClient contra a app real
+  POST /api/auth/register  {"nome":"A","email":"nao-e-email","senha":"12345678"}
+  -> 422 {"detail":[{"type":"value_error","loc":["body","email"],
+                     "msg":"Value error, email invalido", ...}]}
+PY
+
+ANTES: "Value error, email invalido"
+DEPOIS: "Value error, email inválido"   (o `msg` do Pydantic)
+
+O `detail` do FastAPI em ingles continua cru E legivel por design:
+`"Not authenticated"` -> "Você precisa entrar na sua conta para ver
+isto." (o teste `test_progresso_metricas_erro_401_aparece_em_portugues`
+segue INTACTO — nao foi tocado).
+
+--------------------------------------------------------------------------------
+4. O TESTE NOVO (tests/test_erros_aluno.py) E A PROVA DE MORDIDA
+--------------------------------------------------------------------------------
+
+Arquivo novo: `tests/test_erros_aluno.py` (**8 testes**, todos novos —
+nenhum assert existente foi removido ou afrouxado).
+
+Ele tem DUAS metades EXECUTADAS (nada de lista copiada):
+
+  (1) o INVENTARIO: leitura AST do `app/*.py` real (as 5 portas de erro
+      da secao 1);
+  (2) o TRADUTOR: o `app/static/app.js` REAL, carregado em `node`
+      (`require`), chamando o `textoDoDetalhe` de verdade.
+
+Os testes:
+
+| teste | o que prova |
+|---|---|
+| `test_nenhum_detail_do_backend_chega_cru_ao_aluno` | NENHUM `detail` do backend volta CRU (era 30, hoje 0) |
+| `test_nenhum_detail_do_escopo_do_backend_e_sem_acento` | NENHUM `detail` do escopo (learning/auth/stt/tts) e SEM ACENTO |
+| `test_as_mensagens_fora_do_escopo_ficam_declaradas` | o debito FORA do escopo e MEDIDO e DECLARADO (nao escondido) |
+| `test_o_mapa_do_frontend_cobre_o_backend_por_construcao` | a cobertura e medida: 104 traduzidas + 2 identicas = 106 |
+| `test_o_detail_do_fastapi_em_ingles_continua_legivel` | o 422 do FastAPI em ingles continua legivel |
+| `test_gate_morde_quando_a_mutacao_roda` | as 3 mutacoes (abaixo) |
+| `test_o_frontend_ainda_traduz_o_401_do_fastapi` | o 401 do FastAPI continua traduzido |
+| `test_o_node_roda_o_app_js` | `node --check` passa |
+
+4.1 — A PROVA DE MORDIDA (3 mutacoes, medidas)
+
+As mutacoes rodam numa **COPIA TEMPORARIA** do repo (em `tmp_path`, NUNCA
+no branch). O teste mede que a mutacao produz o defeito — e o gate
+reprovaria.
+
+  (M1) o backend volta a emitir "Nao encontrado" (sem acento):
+       -> o gate de ACENTO reprova (1 mensagem sem acento no escopo).
+  (M2) a chave "não encontrado" e REMOVIDA do mapa:
+       -> o gate de TRADUCAO reprova (a mensagem volta crua).
+  (M3) as DUAS chaves ("não encontrado" e "nao encontrado") saem do mapa:
+       -> o gate de TRADUCAO reprova (a mensagem volta crua).
+
+Cada mutacao e verificada por `assert` POSITIVO (a mutacao PRODUZ o
+defeito). O resultado MEDIDO de cada uma (rodado fora do pytest, na
+mesma copia temporaria):
+
+  (M1) sem_acento no escopo = 1
+       -> "app/learning.py:241  Nao encontrado"
+       -> o gate de ACENTO REPROVA.
+       (o gate de TRADUCAO NAO reprova nessa mutacao — e CORRETO: o mapa
+        tem o alias sem acento "nao encontrado", entao a mensagem volta
+        traduzida. A mutacao (M1) e para o gate de ACENTO.)
+  (M2) crus = 1
+       -> o gate de TRADUCAO REPROVA.
+  (M3) crus = 2
+       -> "app/learning.py:241  Não encontrado"  (o `detail` do
+          `app/learning.py`)
+       -> "app/tutor.py:1696   Não encontrado"  (o `detail` do
+          `app/tutor.py`)
+       -> o gate de TRADUCAO REPROVA.
+
+Reproducao manual (a MESMA prova, fora do pytest):
+
+  $ cp -r app/ /tmp/opencode/t22/m1/app/ && \
+    sed -i 's/detail="Não encontrado"/detail="Nao encontrado"/' \
+      /tmp/opencode/t22/m1/app/learning.py && \
+    python3 -c "..."   # o inventario + o node
+  -> sem acento no escopo: 1   (o gate de acento REPROVA)
+
+  $ cp -r app/ /tmp/opencode/t22/m3/app/ && \
+    python3 -c "remove as 2 chaves 'não encontrado'/'nao encontrado' do app.js" && \
+    python3 -c "..."   # o inventario + o node
+  -> crus: 2   (o gate de traducao REPROVA)
+
+4.2 — O gate nao e um "guarda-chuva" decorativo
+
+O teste tem TRES protecoes contra o "gate que passa sempre":
+  - `assert len(itens) >= 60`: se a leitura AST parar de ver o codigo
+    real, o inventario cai e o teste REPROVA (o gate nao pode
+    esvaziar e ainda assim passar);
+  - `assert len(com_chave) + len(sem_chave) + len(identicas) == len(itens)`:
+    a contagem e medida, nao declarada;
+  - `assert {t["original"] for t in identicas} == PT_BR_NATURAL`: as
+    mensagens que o mapa REPASSA sem mudar sao EXATAMENTE as 2
+    declaradas (nenhuma a mais, nenhuma a menos).
+
+--------------------------------------------------------------------------------
+5. OS ASSERTS DE TESTE ATUALIZADOS
+--------------------------------------------------------------------------------
+
+**ZERO** asserts foram atualizados: nenhum teste do repo fixava o texto
+antigo (sem acento) de uma mensagem que mudou. Verificado por busca
+exaustiva no texto exato e por substring:
+
+  $ grep -rnF "Nao encontrado" tests/   -> vazio
+  $ grep -rnF "Nao autenticado" tests/  -> 2 (tests/test_frontend.py:6233-6234)
+  $ grep -rnF "Sessao expirada" tests/  -> 2 (tests/test_frontend.py:6244-6245)
+  $ grep -rnF "texto vazio" tests/      -> so o "texto vazio" de outra
+                                           coisa (o `detail` do TTS nao e
+                                           fixado por nenhum teste)
+
+Os 4 hits restantes sao o teste EXISTENTE do frontend
+(`test_progresso_metricas_erro_401_aparece_em_portugues`), que verifica
+a TRADUCAO do `textoDoDetalhe` — nao o texto do backend. Ele segue
+passando **sem alteracao** (o `detail` do FastAPI em ingles continua
+"legivel"), e o mapa tem o alias "nao autenticado" -> por isso o
+`textoDoDetalhe("Nao autenticado")` continua devolvendo "Você precisa
+entrar na sua conta para ver isto."
+
+Conclusao: nenhum assert precisou ser atualizado porque nenhum fixava
+o literal do backend. NENHUM assert foi removido, afrouxado ou trocado
+por um `in (...)`.
+
+--------------------------------------------------------------------------------
+6. O QUE FICOU DECLARADO COMO NAO TRADUZIVEL (ou nao acentuavel)
+--------------------------------------------------------------------------------
+
+**6.1 — O `detail` do FastAPI/Pydantic em INGLES (o 422 de validacao).**
+O `msg` do Pydantic para o tipo do campo ("Input should be less than or
+equal to 5", "String should have at least 1 character") e TECNICO e
+**continua em ingles, cru e legivel** — por DECISAO (o teste do todo 13
+fixa esse texto; a traducao nao pode comer o detalhe tecnico). O
+`textoDoDetalhe` devolve "grade: Input should be less than or equal to
+5" (o `loc` + o `msg`). Declarado aqui; o teste
+`test_o_detail_do_fastapi_em_ingles_continua_legivel` fixa esse
+comportamento.
+
+Os validadores do **NOSSO** Pydantic ("Value error, email invalido") NAO
+sao caso: eles sao do nosso backend, foram acentuados e estao no mapa.
+
+**6.2 — As mensagens de `app/tutor.py`, `app/scoring.py` e `app/plan.py`.**
+O MUST NOT do briefing proibe editar esses 3 arquivos. As 28 mensagens
+deles que ainda estao SEM ACENTO no backend (10 de `app/tutor.py` + 16 de
+`app/scoring.py` + 2 de `app/plan.py`) sao
+**traduzidas no mapa do frontend** — o aluno nunca ve o texto cru
+delas. Exemplo real:
+
+  "Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia)."
+  -> "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia)."
+
+O debito **nao esta escondido**: o teste
+`test_as_mensagens_fora_do_escopo_ficam_declaradas` MEDE as 28
+mensagens sem acento fora do escopo, declara o conjunto de arquivos e
+exige que elas NAO cheguem cruas. Se um dia esses arquivos forem
+liberados, o gate passa a exigir o acento la tambem.
+
+**6.3 — As 2 mensagens que o mapa REPASSA sem mudar.** "Para começar
+agora, escolha um tema, um cenário guiado ou uma unidade." e "Escreva
+ou grave uma mensagem antes de enviar." (as 2 de `app/tutor.py` que o
+F4 contou): ja sao **pt-BR natural** — nao ha o que traduzir. O mapa
+tem a chave (a traducao e a identidade) e o teste conta essas 2
+EXATAMENTE.
+
+**6.4 — As mensagens do `detail` que tem `reason` + `message`.** O
+`reason` (o identificador estavel, ex.: `plano_desatualizado`) NAO e
+traduzido — ele e o CONTRATO da maquina e o `motivoDoConflito` do
+frontend le. O aluno ve "a mensagem (o motivo)". So a `message` e
+traduzida.
+
+--------------------------------------------------------------------------------
+7. AS REGRESSOES (medidas)
+--------------------------------------------------------------------------------
+
+| prova | resultado |
+|---|---|
+| `python3 -m pytest -q` | **1014 passed** (baseline 1006 + 8 novos), 0 falhas, 201,85 s |
+| `node --check app/static/app.js` | **exit 0** |
+| `grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py` | **3** — todas em `app/tutor.py` (MUST NOT, declarado na 6.2) |
+| o mesmo grep so no escopo (`learning/auth/stt/tts`) | **0** |
+| `tests/test_erros_aluno.py` | **8 passed** |
+| a prova de mordida (3 mutacoes) | **3/3 mordem** |
+| `git diff --name-only` | `app/auth.py`, `app/learning.py`, `app/static/app.js`, `app/stt.py`, `app/tts.py` (+ `tests/test_erros_aluno.py` novo) |
+| `git status --short` | so os 5 modificados + 1 untracked (o teste novo); **nenhum** `__pycache__`/`.pytest_cache` staged |
+| `tests/test_frontend.py` (o arquivo do assert do 401) | **139 passed**, **ZERO** alteracao |
+
+O baseline da branch era **1006 passed** (medido na base `f9dad00` antes
+de qualquer mudanca). Agora sao **1014** = 1006 + 8 (os 8 testes novos).
+Nenhum teste foi perdido.
+
+O `grep` do aceite (2) ainda acha **3** linhas em `app/tutor.py` — as
+3 mensagens que o follow-up do **todo 19** deixou sem acento e que o
+MUST NOT deste todo proibe tocar. Elas estao DECLARADAS na 6.2 e
+traduzidas no mapa (o aluno nao ve texto cru). O `grep` do escopo
+permitido da **0**.
+
+Armadilha de ambiente declarada: `tests/test_stt.py::test_no_temp_leftovers`
+faz glob de `/tmp/stt-*` e falha se OUTRO pytest roda em paralelo. A
+suite foi rodada ISOLADA.
+
+================================================================================
+8. O COMMIT
+================================================================================
+
+Um commit:
+
+  fix(api): acenta e traduz os erros do servidor para o aluno
+
+================================================================================
+9. O QUE NAO FOI TOCADO
+================================================================================
+
+  app/tutor.py  app/db.py  app/curriculum.py  app/scoring.py  app/plan.py
+  app/level.py  app/errors.py  app/main.py  compose.yaml  Dockerfile
+  requirements.txt  .env  docs/  .omo/plans/
+
+Verificado: `git diff --name-only` = os 5 arquivos do escopo (+ o teste
+novo). Nenhum container, rede, volume ou porta de producao foi tocado.
+Nenhum `docker compose` foi executado. O Ollama real nunca foi chamado.
