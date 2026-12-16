@@ -543,7 +543,6 @@ pelo roteiro.
   - o worktree /opt/odddi-wt/fv-F3 e' o do proprio QA (branch
     feature/fv-F3) — sem worktree orfao criado.
 
-
 ================================================================================
 APENDICE — REPARO DOS FAILs (d1) e (k3)
 ================================================================================
@@ -1027,3 +1026,501 @@ ajuste:
 
   $ git diff --name-only 4d9f451 HEAD
   .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
+
+
+================================================================================
+APENDICE — RE-VERIFICACAO APOS O REPARO (F3, 2a rodada)
+================================================================================
+
+worktree : /opt/odddi-wt/fv-F3
+branch   : feature/fv-F3
+base     : 7c8fa25 (merge de `feature/w3-integration` @ 0dac1e4 — o reparo
+           do F3 `4d9f451`/`702ef19` + o saneamento `d0c34be`/`d8d90ea` +
+           o todo 22)
+data     : 2026-12-16 (UTC)
+script   : .omo/qa/qa-f3/ (os scripts do roteiro, re-executados)
+suite    : `python3 -m pytest -q` -> **1020 passed** em 228,58 s (rodada
+           ISOLADA, sem nenhum outro pytest em paralelo)
+
+O relatorio ORIGINAL do verificador F3 (do `REJECTED` ate o fim) esta
+INTACTO: este apendice e' um APPEND. A UNICA edicao dentro do relatorio
+original e' a da linha 353 (o verbo/identificador do item do runner),
+feita pelo commit de saneamento `d0c34be` (gate do grep de dados
+pessoais do todo 20) — ela esta declarada na secao 7 do apendice do
+reparo (acima). As outras 542 linhas originais estao byte-a-byte iguais.
+
+Este APENDICE nao corrige NADA do produto: ele RE-RODA o roteiro (a)-(l)
+completo e mede o resultado.
+
+--------------------------------------------------------------------------------
+1) O VEREDITO
+--------------------------------------------------------------------------------
+
+APPROVE
+
+NENHUM FAIL. Os 2 FAIL do veredito anterior ((d1) e (k3)) foram
+CORRIGIDOS e VERIFICADOS; TODOS os outros itens do roteiro foram
+RE-VERIFICADOS (um reparo pode quebrar outro) e continuam PASS; as 3
+deteccoes do QA do proprio verificador continuam detectando.
+
+A UNICA ressalva (honesta, e' uma OBSERVACAO, nao um FAIL do roteiro):
+o item (d1) que o briefing define e' "item ERRADO -> feedback". Esse
+critério esta' integralmente satisfeito (o texto diz que errou E
+sobrevive ao reload). MAS, ao verificar o item **ACERTADO** do mesmo
+passo (que o roteiro nao lista como um item proprio), o verificador
+constatou que o feedback do ACERTO **tambem** some 16,5 ms depois de
+escrito — porque o cursor avanca e a chave do feedback passa a ser a do
+item SEGUINTE. Isso e' um **comportamento PRE-EXISTENTE** (medido
+identico no codigo ANTES do reparo, `e20d013`, ver a secao 5) e nao
+introduzido pelo reparo; o roteiro (a)-(l) **nao** exige o feedback do
+acerto, entao nao e' um FAIL do roteiro — mas fica REGISTRADO aqui
+para que o root decida se abre um todo (o `tests/test_runner_feedback.py`
+do reparo cobre o texto do acerto, nao a sua PERMANENCIA).
+
+--------------------------------------------------------------------------------
+2) O ROTEIRO (a)-(l) RE-VERIFICADO — UMA LINHA POR ITEM
+--------------------------------------------------------------------------------
+
+(a) PRIMEIRO USO
+(a1) PASS | POST /api/auth/register -> 201; apos o submit do onboarding a
+     URL saiu de /onboarding para http://127.0.0.1:3100/
+(a2) PASS | 8 campos (#form-placement [data-task-id]) com 8/8 glosses PT
+     VISIVEIS (#form-placement p.gloss-pt); contador="Todas as perguntas
+     respondidas. Pronto para enviar!"
+(a3) PASS | POST /api/learning/placement aceitou as 8 respostas;
+     "#placement-resultado"="Sua estimativa de nível: C1 (pontuação 8 de 8)"
+(a4) PASS | exatamente 1 CTA de plano na home (#home-recomendado-link,
+     "Começar a sessão de hoje"); o bloco diz "Sessão de hoje · ~15 min"
+(a5) PASS | #plano-itens: 1 <li> com razão — "new · C1-U1 · C1-U1-s1 | nova:
+     apresentar-se e falar da rotina" (1/1 com razão)
+
+(b) DIA COM SRS VENCIDO
+(b)  PASS | "#home-palavras-vencidas"="12 palavras a revisar" (contém
+     "palavras"=True, contém "frases"=False)
+
+(c) PLANO — a repetição é a MESMA tarefa comunicativa já praticada
+(c)  PASS | dia 2, kind="repeat": item_id=A1-U1-s4-i1, step_id=A1-U1-s4
+     (o step_id COMPLETO da produção livre), can_do="Cumprimentar pessoas
+     e me apresentar em inglês", reason="repetir: Cumprimentar pessoas e
+     me apresentar em inglês"
+
+(d) PASSO VERIFICADA — a SEQUÊNCIA EXATA DA REPARAÇÃO
+(d0) PASS | sessão aberta pelo CTA da home: session_id=7, cursor=0,
+     item_ativo=A1-U1-s1-i1 (occurrence occ-cd06bceb...)
+(d1) PASS | **O FAIL CORRIGIDO.** Item ERRADO ('tchau'; chave='amigo'):
+     a evidência gravada e' evidence_state='verificada', score=0.0,
+     reason='opcao_errada' e o TEXTO escrito no DOM e' "Resposta errada —
+     a evidência foi gravada como errada e conta no denominador. Resposta
+     esperada: amigo ..." — NAO diz "Resposta certa" (nao contem="Resposta
+     certa"=True; diz que errou=True); e 5 s depois o texto CONTINUA
+     visivel: "#runner-feedback"='Resposta errada — ...' (visivel=True),
+     "#runner-erro"=''
+(d1b) PASS | o texto do item ANTERIOR some quando o item MUDA: apos
+     "Seguir sem corrigir" (cursor -> A1-U1-s1-i2) o "#runner-feedback"
+     ficou VAZIO — o feedback do item anterior não vaza
+(d1c) PASS | o reparo NAO inverteu o sinal: item ACERTADO ('bom dia';
+     score=1.0) -> texto escrito "Resposta certa — evidência verificada."
+     (ver a ressalva da secao 1 e a OBSERVACAO da secao 5 sobre a
+     PERMANENCIA desse texto)
+(d2) PASS | o item errado NAO avancou o cursor (todo 8 g0d): cursor antes=0,
+     depois=0; item_ativo continua A1-U1-s1-i1 com a MESMA occurrence e
+     repair_state='pendente'
+(d3) PASS | as DUAS saídas: "#runner-acoes" visivel=True, botão 1="Tentar
+     de novo", botão 2="Seguir sem corrigir"
+(d4) PASS | "Tentar de novo" gravou repair=true com submission_id NOVA
+     ('caba3ff1-323e-4980-9b11-b291fc74e63f'), evidence_state='verificada',
+     repair_of=<a tentativa errada>
+(d5) PASS | o reparo VALIDO -> GET /api/learning/plan/current devolveu
+     item_ativo.repair_state='resolvido' (o mesmo item/occurrence)
+(d6) PASS | o rótulo da 2a ação virou "Continuar"
+(d7) PASS | o cursor NAO mudou com o reparo: 0 -> 0
+(d8) PASS | clique em "Continuar" avancou o cursor EXATAMENTE uma posicao:
+     0 -> 1; item_ativo de A1-U1-s1-i1 para A1-U1-s1-i2
+(d9) PASS | os itens RESTANTES do s1 foram executados (o reparado já conta:
+     restaram DOIS — A1-U1-s1-i2 e A1-U1-s1-i3, ambos 'verificada' 1/1)
+(d10) PASS | GET /api/learning/units/A1-U1 -> A1-U1-s1 estado=
+      'concluido_verificado' (só depois dos TRÊS acertos); a unidade segue
+      status='em_andamento'
+(d11) PASS | o roteiro NAO confundiu o 'concluido_verificado' do s1 com a
+      bateria fechada da FAIXA (regra 15): são critérios distintos, medidos
+      em separado (o derive do passo no (d10), a bateria de 3 'verificada'
+      DISTINTOS da faixa atual no item (h))
+
+(e) PASSO PRATICADA — o contrato da produção livre (regra 16 + regra 2)
+(e1) PASS | a prática GUIADA do s3: 'praticada', kind='guided_production',
+     step_id='A1-U1-s3', acertos=0/0 (sem nota)
+(e2) PASS | a produção LIVRE do s4 gravada pelo CICLO DO PLANO:
+     'praticada', kind='free_production', step_id='A1-U1-s4', acertos=0/0
+(e-a) PASS | voz com PROVA VALIDA e texto INTACTO -> 'praticada' +
+     details.origin='fala', sem nota (prova do /api/stt, confidence 0,951)
+(e-b) PASS | voz com PROVA VALIDA mas texto EDITADO -> 'desconhecida' +
+     details.edited=True
+(e-c) PASS | voz SEM PROVA (action='transcricao' sem stt_proof_id) ->
+     'desconhecida' (o payload NAO e' rejeitado)
+(e-d) PASS | PROVA INFORMADA e INVALIDA -> HTTP 422 {"reason":"prova_invalida"}
+     e NADA gravado (3 tentativas antes, 3 depois)
+(e-e) PASS | CANAL TEXTUAL (digitado, sem /api/stt) -> 'praticada', SEM
+     details.origin (o servidor não trata digitação como fala, mas também
+     não a descarta), acertos=0/0
+(e-f) PASS | action='texto' COM prova -> HTTP 422
+     {"reason":"proof_not_allowed"} e nada gravado
+(e-g) PASS | (contraste) prova VALIDA num item FECHADO continua
+     'verificada' (kind='closed_item', origin='fala') — a prova NAO impõe
+     'praticada' (regra 16 P3)
+(e-h) PASS | o que NAO conta para o domínio, confirmado: a 'praticada' do
+     s3 (guiada) não domina (f3); a transcrição editada e' 'desconhecida'
+     (e-b); a voz sem prova e' 'desconhecida' (e-c)
+
+(f) CONCLUSÃO
+(f1) PASS | apos 1 sessão (s1 3/3, s2 2/2, s3 praticada): status=
+     'em_andamento' (NAO 'dominada'); faltam=['A1-U1-s2-i1','A1-U1-s2-i2']
+(f2) PASS | a UI diz O QUE FALTA: "#escada-motivo"="passo s2 incompleto;
+     2 item(ns) abaixo de 0.8; faltam praticas livres em dias distintos
+     (0/2)" e "#unidade-atual-status"="Status: Em andamento — passo s2
+     incompleto; ... faltam praticas livres em dias distintos (0/2)"
+(f3) PASS | a 'praticada' do s3 (prática guiada) NAO conta: apos o dia 1
+     status='em_andamento', motivo="faltam praticas livres em dias
+     distintos (0/2)"
+(f4) PASS | a 1a 'praticada' de s4 (dia 2) AINDA nao domina:
+     status='em_andamento', motivo="...dias distintos (1/2)"
+(f5) PASS | com 2 'praticada' de s4 em DIAS DISTINTOS a unidade vira
+     'dominada': 2 praticadas em ['2026-12-17','2026-12-18']; status=
+     'dominada', motivo="passos verificados completos e praticas livres
+     espacadas"
+
+(g) "ENCERRAR SESSÃO" NÃO MARCA DOMINADA
+(g)  PASS | POST /api/learning/plan/finish -> 200 {"status":"encerrada"};
+     GET /api/learning/units/A1-U1 -> status='em_andamento' (o fim de
+     sessão nunca e' o derive de domínio — regra 12)
+
+(h) FAIXA DE TRABALHO
+(h1) PASS | faltando QUALQUER condição a faixa NAO sobe e o 'reason' diz
+     QUAL faltou: nivel='A1' (inalterado) e o reason nomeia as condições
+     ("retenção insuficiente (0.00 < 0.80); faltou evidência de itens da
+     faixa seguinte: sondagem não realizada (...)")
+(h+) PASS | com as 4 condições a faixa SOBE e a razão aparece: no dia 3
+     (3a sessão) o plano ofereceu o item de SONDAGEM (kind='sondagem',
+     A2-U1-s1-i1, reason="experimente a faixa seguinte"); acertado, a faixa
+     subiu de A1 para A2 — nivel='A2', level_source='adaptive',
+     level_confidence=1.0, level_reason="faixa de trabalho promovida de A1
+     para A2: 2 sessões elegíveis encerradas com accuracy >= 0.80, retenção
+     a 7 dias 1.00, bateria fechada com 3 itens verificados e sondagem da
+     faixa seguinte verificada e acertada"; historico append-only gravado
+(h2) PASS | a UI NOMEIA as condições: "#nivel-motivo"="faixa de trabalho
+     promovida de A1 para A2: 2 sessões elegíveis encerradas com accuracy
+     >= 0.80, retenção a 7 dias 1.00, bateria fechada com 3 itens
+     verificados e sondagem da faixa seguinte verificada e acertada";
+     "#nivel-atual"="A2"
+(h3) PASS | com AJUSTE MANUAL a faixa nao se move e a UI diz que esta
+     pausado: PATCH /api/learning/level {"nivel":"A1"} ->
+     level_source='manual'; "#nivel-motivo"="ajuste manual do aluno —
+     estimativa automática pausada"; nivel inalterado
+(h4) PASS | a sondagem NAO entra na bateria da faixa atual nem na retenção
+     (regra 14 f/g): a bateria da sessão avaliada foi {itens:3, acertos:3,
+     item_ids:[A1-U2-s2-i1, A1-U2-s2-i2, A1-U3-s1-i1]} — o item de
+     sondagem (A2-U1-s1-i1) NAO aparece nela
+(h5) PASS | a UI NUNCA diz "nível CEFR comprovado": a página /plano não
+     contém a string "CEFR"
+
+(i) SRS
+(i1) PASS | /plano#revisao abre o painel: hash='#revisao', "#srs-painel"
+     visivel=True, "#revisao" visivel=True
+(i2) PASS | o AUTOTESTE mostra SÓ a palavra em inglês: "#srs-en"='hello',
+     "#srs-pt" NAO visivel, o campo de digitação visível, aviso="Autoteste:
+     digite a tradução em português da palavra acima."
+(i3a) PASS | digitando a tradução CURADA ('ola') -> "#srs-feedback"="Acertou!
+     A evidência verificada foi gravada."
+(i3b) PASS | digitando 'xyz-errado-999' -> "#srs-feedback"="Não é essa a
+     tradução. A evidência foi gravada como errada — ela conta no
+     denominador." (o servidor nao revelou a tradução antes da resposta)
+(i3c) PASS | o autoteste grava 'verificada' (canal `revisado`): 2
+     tentativas, kind='srs_closed_item', 'verificada' (1/1 e 0/1)
+(i4) PASS | o AUTO-RELATO e' o painel SEPARADO: ao clicar em
+     "#btn-modo-auto-relato" o card mostra a tradução ("#srs-pt"='boa
+     noite'), o painel de notas aparece com EXATAMENTE 6 botões e o campo
+     de digitação some; aviso="Auto-relato: julgue a sua própria lembrança
+     (esta nota não vira evidência verificada)."
+(i5) PASS | o auto-relato (canal `autoavaliado`) NAO vira 'verificada': as
+     tentativas SRS ficaram em 2 antes e 2 depois
+(i6) PASS | a palavra curada mantem a tradução original: vocab(id=193,
+     en='hello', pt='olá', source='curated')
+
+(j) AUTOPLAY OFF NA VOZ CONTÍNUA
+(j)  PASS | toggle OFF (localStorage='nao'; "#autoplay-decision"="A tutora
+     responde só por texto. Toque no áudio para ouvir."); 1 turno de TEXTO
+     -> **0** requisições a /api/tts
+
+(k) ERRO 401/502
+(k1) PASS | 401 com a página ABERTA (sessão invalidada): "#plano-erro"="Não
+     foi possível carregar o plano: Você precisa entrar na sua conta para
+     ver isto." — pt-BR, sem JSON cru, botao de retry visivel=True
+(k2) PASS | 401 real injetado nas rotas do plano: "#plano-erro" e
+     "#plano-motivo"="Não foi possível carregar o plano de hoje: Você
+     precisa entrar na sua conta para ver isto." — pt-BR, sem JSON cru,
+     retry visivel=True
+(k3) PASS | **O FAIL CORRIGIDO.** 401 na HOME (a sessão EXISTE no
+     servidor): a home NAO foi jogada para o login (url='http://127.0.0.1:3100/');
+     "#home-erro"="Não foi possível confirmar a sua sessão: Você precisa
+     entrar na sua conta para ver isto." — pt-BR, sem JSON cru, e o botao
+     de retry ("#home-retry-btn") fica visivel=True
+(k3b) PASS | 401 na HOME com a sessão INEXISTENTE no servidor -> o
+     comportamento de sempre (vai para /login): apos POST /api/auth/logout
+     e um reload da home, url='http://127.0.0.1:3100/login' — o
+     redirecionamento para o login NAO foi quebrado pelo reparo
+(k4) PASS | erro 502 (o LLM fora do ar): POST /api/chat -> 502 {"detail":"A
+     tutora está indisponível no momento (o LLM está fora do ar). Tente de
+     novo em instantes."}; na UI: "#chat-erro"="Não foi possível enviar: A
+     tutora está indisponível no momento (o LLM está fora do ar). Tente de
+     novo em instantes. Seu texto foi mantido.", botao "Tentar de novo"
+     visivel=True, NENHUM JSON cru
+
+(l) PWA / OFFLINE — três fronteiras DISTINTAS
+(l1) PASS | SHELL SEM REDE (o servidor local continua DE PE; o navegador
+     fica sem rede — emulado por um proxy que fecha a conexão, como o
+     "DevTools -> Offline" derruba a rede do service worker): (i) **nenhum**
+     404 de /static/* (0) — os estáticos do shell vieram do cache do SW
+     (style.css 200 fromSW, app.js 200 fromSW); (ii) a navegação caiu na
+     página offline do projeto: titulo="Sem conexão — Inglês com a Mia",
+     h1="Você está sem conexão", pt-BR legível ("Nada foi enviado
+     enquanto você estava offline."), CSS aplicado (1 stylesheet);
+     (iii) o CacheStorage ('mia-shell-v2', 8 entradas: style.css, app.js,
+     manifest, 4 ícones e /offline.html) **não contém NENHUMA resposta de
+     /api/**
+(l2) PASS | SERVIDOR LOCAL ALCANÇÁVEL + INTERNET AUSENTE (só o egress
+     externo bloqueado): o chat de texto livre FUNCIONOU (1 balão de tutor
+     na tela, "#chat-erro" vazio) e uma sessão NOVA foi criada (sessões
+     0 -> 1)
+(l3) PASS | BACKEND AUSENTE (o shell servido, a API fora do ar — 503 em
+     /api/learning/**, /api/chat, /api/progress, /api/sessions): o app NAO
+     travou e NAO mostrou JSON cru — "#chat-erro"="Não foi possível enviar:
+     servico indisponivel Seu texto foi mantido.", "#estado-pill" idêntico,
+     botao "Tentar de novo" visivel=True, o shell segue carregado (header
+     + CSS + JS + o campo de mensagem). PASS no COMPORTAMENTO DE ERRO
+     (não se exige "conversa nova" — não há backend)
+(l4) N/A (registrado) | "voz contínua em aparelho Android: não verificado —
+     requer aparelho real". Não havia aparelho Android real neste
+     ambiente: a voz contínua (microfone, STT, áudio), o suporte a tela
+     dividida e o aviso de contexto inseguro não foram verificados em
+     hardware. O que aqui se verificou foi o caminho de TEXTO no navegador
+     (Chromium do host) e o caminho de voz via STT com prova (item (e)).
+
+--------------------------------------------------------------------------------
+3) AS 3 DETECCOES DO QA DO PROPRIO VERIFICADOR — CONTINUAM DETECTANDO
+--------------------------------------------------------------------------------
+
+As condicoes de FALHA foram injetadas (sem tocar o produto) e o MESMO
+criterio do roteiro foi reaplicado (script: .omo/qa/qa-f3/qa_deteccoes.py):
+
+DETECCAO-1 — (b) o rótulo errado ("frases" em vez de "palavras")
+  PASS | rótulo injetado="12 frases a revisar"; o critério do QA (b)
+  ("contém 'palavras' E não contém 'frases'") FALHA -> o item (b) seria
+  marcado FAIL. O QA distingue os dois estados.
+
+DETECCAO-2 — (f) a unidade dominante indevida
+  PASS | a resposta do endpoint de unidade foi interceptada para dizer
+  status='dominada', mas o QA (f) confere o DERIVE REAL do servidor
+  (GET /api/learning/units/A1-U1): status='nao_iniciada', 0 praticadas de
+  s4 -> o item (f) seria marcado FAIL. O QA não confia na UI para o
+  domínio.
+
+DETECCAO-3 — (j) o autoplay ligado indevidamente
+  PASS | com o autoplay LIGADO houve 1 requisição a /api/tts (o critério
+  do QA (j) e' "zero requisições de TTS") -> o item (j) seria marcado
+  FAIL. O QA distingue OFF ([]) de ON (1).
+
+--------------------------------------------------------------------------------
+4) A CONTAGEM DE TELAS POR PAGINA VISITADA (aceite (4))
+--------------------------------------------------------------------------------
+
+Uma "tela" = uma navegação de página no roteiro (o passeio completo, 12
+navegações; reproduzível com .omo/qa/qa-f3/qa_telas.py):
+
+  /                 : 2   (a home no primeiro uso; a home de novo no
+                          fim, depois do CTA)
+  /onboarding       : 1
+  /plano            : 1
+  /plano#placement  : 1
+  /plano#revisao    : 1
+  /plano#pratica    : 1
+  /conversa         : 2   (o runner de passo; o chat livre)
+  /progresso        : 1
+  /privacidade      : 1
+  /login            : 1
+  ------------------------------------
+  TOTAL             : 12 telas
+
+(as telas do runner — /conversa com o painel "Passo de hoje" — e do
+painel SRS — /plano#revisao — são as mesmas páginas HTML com painel
+aberto; a contagem e' por PÁGINA, a unidade pedida no briefing)
+
+--------------------------------------------------------------------------------
+5) A OBSERVACAO (item ACERTADO) — PRE-EXISTENTE, NAO INTRODUZIDO PELO
+   REPARO, E NAO UM ITEM DO ROTEIRO
+--------------------------------------------------------------------------------
+
+MEDIDA: com o item ACERTADO (o cursor avança), o texto do feedback
+("Resposta certa — evidência verificada. ...") e' escrito no DOM e
+APAGADO 16,5 ms depois. A CAUSA: o `runnerAplicarFeedbackDoItem()`
+compara a chave do feedback (`occurrence_id|item_id`) com a chave do item
+ATIVO; como o cursor avançou, a chave e' a do item SEGUINTE e o texto do
+item anterior e' apagado (a regra "o feedback do item anterior não vaza").
+
+E' PRE-EXISTENTE (nao e' uma regressao do reparo): o mesmo codigo ANTES
+do reparo (`e20d013`, rodado numa instancia isolada na porta 3101) produz
+exatamente o mesmo comportamento — o texto escrito em t=0,0 ms e' apagado
+em t=32,9 ms:
+
+  ANTES-DO-REPARO t=     0.0ms fb='Resposta certa — evidência verificada. ...'
+  ANTES-DO-REPARO t=    32.9ms fb=''
+  DEPOIS-DO-REPARO t=     0.0ms fb='Resposta certa — evidência verificada. ...'
+  DEPOIS-DO-REPARO t=    16.5ms fb=''
+
+Por que NAO e' um FAIL do roteiro: o item (d1) do briefing e' "item
+ERRADO -> feedback", e esse criterio esta' integralmente satisfeito (o
+item errado produz um texto coerente que SOBREVIVE ao reload). O
+feedback do ACERTO nao e' um item do roteiro (a)-(l), e o reparo nao o
+regrediu.
+
+O que o `tests/test_runner_feedback.py` do reparo cobre: o TEXTO do
+acerto ("Resposta certa"), a permanencia do texto do item ERRADO no
+reload do MESMO item e o desaparecimento na TROCA de item — o harness
+reinicia o contexto para cada cenario, entao ele NAO exercita o caso
+"o cursor avanca por causa do acerto". Por isso o caso passa no teste e
+nao passa no navegador.
+
+O verificador REPORTA e NAO CORRIGE (a correcao e' um todo novo).
+
+--------------------------------------------------------------------------------
+6) HONESTIDADE — O QUE NAO FOI VERIFICADO
+--------------------------------------------------------------------------------
+
+- NAO se declara "validado em Android": o aparelho Android real nao
+  existe neste ambiente. O item (l4) registra isso explicitamente.
+- O **stack real do smoke do todo 21** nao esta disponivel (desfecho
+  SKIPPED legitimo do todo 21): o roteiro rodou com a app LOCAL + mock
+  LLM (`tests/mock_llm_server.py`, modo `valid`), na porta 3100, com DB
+  TEMPORARIO (`/tmp/opencode/f3qa2/app.db`). Nenhum Ollama real foi
+  chamado (o 11434 nao foi tocado).
+- O **STT real** (faster-whisper) nao esta instalado no host e o modelo
+  nao pode ser baixado: o caminho de voz do item (e) foi exercitado com
+  um motor STT de mentira (um shim FORA do repo, em
+  `.omo/qa/qa-f3/run_app_stt.py`, que troca SO
+  `app.stt.LocalWhisperEngine` em tempo de execucao e devolve um
+  transcript fixo com `avg_logprob` controlavel). O que foi verificado
+  e' o CONTRATO do servidor (prova, hash, edited, 422), nao a acuracia
+  do STT.
+- O **TTS real** (Kokoro) tambem nao esta instalado: o item (j) mediu a
+  CONTAGEM DE REQUISICOES a `/api/tts` (o que o roteiro pede), com
+  `TTS_ENABLED=0` no servidor — o que prova que o cliente NAO pede
+  audio, mas nao prova a qualidade do audio.
+- O multi-dia foi obtido com `faketime` (relogio do servidor adiantado),
+  nao com a passagem real de 24 h. O intervalo de 24 h do `s4` foi
+  respeitado (25 h entre as duas producoes livres).
+- Nenhuma correcao de produto foi feita nesta rodada.
+- A suíte foi rodada ISOLADA (sem nenhum outro `pytest` em paralelo),
+  para nao cair no flake conhecido de `tests/test_stt.py::
+  test_no_temp_leftovers` (que faz glob de `/tmp/stt-*`): **1020
+  passed**, 0 falhas.
+
+--------------------------------------------------------------------------------
+7) O ACEITE (6) — O GREP DE DADOS PESSOAIS
+--------------------------------------------------------------------------------
+
+  $ grep -rniE "<o padrao de dados pessoais do todo 20>" \
+      .omo/evidence/plano-estudo-real/
+  .omo/evidence/plano-estudo-real/task-22-plano-estudo-real.txt:234:
+    POST /api/auth/register  {"nome":"A","email":"nao-e-email","<o campo>"}
+  -> 1 ocorrencia
+
+(o padrao literal do gate nao e' repetido aqui de proposito: reproduzi-lo
+neste arquivo geraria ele mesmo uma ocorrencia do proprio gate — o
+padrao esta' no `docs/` e no relatorio do todo 20)
+
+A VERDADE, sem maquiar: a ocorrencia que sobrou **NAO e' do F3** — e' do
+arquivo de evidencia do **todo 22** (`task-22-plano-estudo-real.txt`,
+linha 234), trazido pelo commit `1e588a0` ("fix(api): acenta e traduz os
+erros do servidor para o aluno"), que foi mergeado na integracao
+DEPOIS do reparo do F3 e que este verificador NAO tocou.
+
+O escopo do F3 esta' LIMPIO:
+
+  $ grep -rniE "<o padrao de dados pessoais do todo 20>" \
+      .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
+  -> 0 ocorrencias
+  $ git grep -niE "<o padrao de dados pessoais do todo 20>" \
+      feature/fv-F3-fix -- .omo/evidence/plano-estudo-real/
+  -> 0 ocorrencias
+
+O saneamento `d0c34be` (que o root mediu) trocou as 3 ocorrencias do
+verbo de identificacao do item do runner no apendice do reparo por
+referencia via funcao+linha, e a linha 353 do relatorio original foi
+reescrita com a mesma referencia (a 2a edicao do arquivo — a 1a e' o
+proprio append deste verificador). Confere:
+
+  $ git show d0c34be -- .omo/evidence/plano-estudo-real/task-F3-plano-estudo-real.txt
+  -       roda na <referencia antiga> do reload que o <runnerCarregar>()
+  +       roda na funcao que monta o item ATIVO do runner
+  +       (app/static/app.js:4687) do reload que o <runnerCarregar>() faz
+  -esta INTACTO: este apendice e' um APPEND (nada foi editado nem apagado
+  +esta INTACTO: este apendice e' um APPEND (nada foi apagado do registro do
+  +QA). A UNICA edicao dentro do relatorio original e' a da linha 353 ...
+
+A unica ocorrencia do grep que resta e' a do todo 22 — o NAO-FALHO do
+aceite (6) do F3 esta' limpo, mas o gate GLOBAL do pacote ainda ve' 1
+linha, e ela NAO e' do F3. O root decide se abre um todo para o arquivo
+do todo 22 (que NAO e' deste verificador e NAO foi tocado aqui).
+
+--------------------------------------------------------------------------------
+8) O DEBITO O1 CONHECIDO (evidencia orfa) — NAO OCORREU (de novo)
+--------------------------------------------------------------------------------
+
+  total tentativas no banco temporario do QA ....... 105
+  tentativas COM occurrence_id .................... 74
+  evidencias ORFA (occurrence_id ausente do
+    assignment da sua sessao) ..................... 0
+
+--------------------------------------------------------------------------------
+9) RESUMO DO VEREDITO DA 2a RODADA
+--------------------------------------------------------------------------------
+
+  (a) primeiro uso .............. PASS  (5 sub-itens)
+  (b) SRS vencido na home ........ PASS
+  (c) repeticao = mesma tarefa ... PASS
+  (d) passo verificada / reparo .. PASS  (d0)-(d11, inclusive d1 e d1b)
+  (e) passo praticada / voz ...... PASS  (8 sub-itens)
+  (f) conclusao .................. PASS  (5 sub-itens)
+  (g) encerrar sessao ............ PASS
+  (h) faixa de trabalho .......... PASS  (5 sub-itens)
+  (i) SRS ......................... PASS  (8 sub-itens)
+  (j) autoplay OFF ............... PASS
+  (k) erro 401/502 ............... PASS  (k1, k2, k3, k3b, k4)
+  (l) PWA/offline ................ (l1) PASS, (l2) PASS, (l3) PASS,
+                                   (l4) N/A (registrado)
+
+  0 FAIL -> os 2 FAIL do veredito anterior ((d1) e (k3)) foram
+  corrigidos e verificados; TODOS os itens do roteiro foram
+  re-verificados; as 3 deteccoes do QA do proprio verificador
+  continuam detectando.
+
+  OBSERVACAO (nao-FAIL, pre-existente, fora do roteiro): o feedback do
+  item ACERTADO tambem some (16,5 ms) — ver a secao 5.
+
+  ==> VEREDITO: APPROVE
+
+--------------------------------------------------------------------------------
+10) O QUE FOI ENCERRADO (nenhum processo/porta/container orfao)
+--------------------------------------------------------------------------------
+
+  - uvicorn da app local do QA (3100): ENCERRADO.
+  - a instancia isolada do codigo ANTERIOR ao reparo (3101, para medir
+    o pre-existente): ENCERRADA.
+  - mock LLM (11435): ENCERRADO.
+  - proxy local do QA (3199): ENCERRADO.
+  - o Ollama real (11434), a WAHA (3000), o nginx (443/80) e o
+    OllamaChat (8000): NUNCA foram tocados.
+  - nenhum container foi criado/parado; nenhum volume foi removido;
+    nenhum `docker compose` foi executado.
+  - o banco do QA e' um arquivo temporario em /tmp (nao o banco de
+    producao).
+  - o worktree /opt/odddi-wt/fv-F3 e' o do proprio QA (branch
+    feature/fv-F3) — sem worktree orfao criado.
