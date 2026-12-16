@@ -259,3 +259,86 @@ esta nota — citar o hash dele dentro de si seria auto-referente.)
 `compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`. Nenhum
 container/rede/volume/porta de producao tocado; nenhum `docker
 compose`; o Ollama real nunca foi chamado.
+
+================================================================================
+RODADA 3 — O ROOT MEDIU E DECIDIU: AS 2 LITERAIS FORAM REESCRITAS
+================================================================================
+
+O root mediu por AST/Unicode que as 2 literais do aceite (2) NAO tinham
+NENHUMA palavra acentuavel (as frases eram pt-BR correto sem acento; o
+resto eram identificadores de campo). DECISAO: reescrever as 2 em pt-BR
+natural, mantendo o sentido, com acento LEGITIMO (nao forcado).
+
+## As 2 linhas, antes e depois
+
+  app/tutor.py:1472
+    ANTES  detail="Informe meta_dia_min (minutos por dia) ou study_time_min."
+    DEPOIS detail="Informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min)."
+
+  app/tutor.py:2060
+    ANTES  status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+    DEPOIS status_code=422, detail="Escreva ou grave uma mensagem antes de enviá-la."
+
+Os identificadores `meta_dia_min` e `study_time_min` ficam INTACTOS e SEM
+acento (o contrato do payload nao muda). So o TEXTO mudou: nada de
+logica, status code, rota, assinatura ou forma do payload. A arvore
+normalizada do `app/tutor.py` e IDENTICA a de `dbd9ebd` (medido: so o
+texto de 2 strings muda).
+
+## O mapa do frontend TEVE de acompanhar
+
+A chave do mapa e derivada do TEXTO. Com o texto novo, as 2 chaves
+antigas deixariam de casar e a mensagem voltaria CRUA ao aluno. O
+`DETALHES_EXATOS` foi de 156 para **158** chaves (as 2 novas com acento
++ os 2 aliases sem acento, a convencao do mapa — o `chaveDeTraducao`
+compara com `toLowerCase()` sem normalizar o acento).
+
+Medido em `node` sobre o `app.js` REAL: as 2 mensagens novas sao
+traduzidas (`cru: false`). O aceite (1) continua em **0** cruas.
+
+## O gate foi ATUALIZADO (nao apagado)
+
+  - `DETALHE_SEM_PALAVRA_ACENTUAVEL` fica **VAZIO**: as 2 literais
+    sairam do conjunto travado porque PASSARAM a ter acento legitimo.
+    O gate continua exigindo que o conjunto DECLARADO == conjunto
+    MEDIDO; com o declarado vazio, qualquer literal NOVA sem palavra
+    acentuavel (ou a volta de uma das 2 antigas) REPROVA.
+  - `DETALHES_REESCRITAS_COM_ACENTO` (NOVO): mede que as 2 literais
+    existem com o texto NOVO, que tem acento, e que os identificadores
+    continuam intactos e sem acento.
+  - `PT_BR_NATURAL` perdeu a "Escreva ou grave...": ela deixou de ser
+    identica ao texto do backend (o backend emite "enviá-la", o mapa
+    traduz para a frase sem acento).
+  - Nova mutacao **(M5)**: reverter uma das 2 redações numa copia
+    temporaria → o gate do ACEITE (2) E o de TRADUCAO reprovam.
+
+## Numeros (rodada 3, medidos)
+
+| prova | resultado |
+|---|---|
+| `grep` do aceite (2) | **0** (era 2) |
+| `python3 -m pytest -q` | **1015 passed** (baseline 1015, ZERO alteracao) |
+| `tests/test_erros_aluno.py` | 9 passed |
+| `node --check app/static/app.js` | exit 0 |
+| `tests/test_frontend.py` | 139 passed, ZERO alteracao |
+| inventario (AST) | **106** mensagens; traduzidas 105; identicas 1; crudas **0** |
+| `DETALHES_EXATOS` / `_POR_PREFIXO` / `_INTEIRO` | 158 / 32 / 14 |
+| AST do `app/tutor.py` | arvore normalizada identica |
+| prova de mordida | **5/5** |
+
+## O commit
+
+  fix(api): reescreve as duas mensagens de erro sem palavra acentuavel
+
+Aditivo sobre `dbd9ebd` (pai). `dbd9ebd`, `1e588a0`, `f9dad00` e
+`dae65ed` NAO foram reescritos. (O hash nao e citado aqui: o proprio
+commit contem esta nota — citar o hash dele dentro de si seria
+auto-referente.)
+
+## Nao tocado
+
+`app/scoring.py`, `app/plan.py`, `app/curriculum.py`, `app/level.py`,
+`app/errors.py`, `app/db.py`, `app/main.py`, `docs/`, o plano,
+`compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`. Nenhum
+container/rede/volume/porta de producao tocado; nenhum `docker
+compose`; o Ollama real nunca foi chamado; QA so em DB temporario.

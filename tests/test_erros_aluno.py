@@ -65,9 +65,14 @@ EXC_DOMINIO = {"ScoringDomainError", "PlanDomainError"}
 
 # As mensagens do backend que JA eram pt-BR natural (o mapa so as
 # repassa): nao ha o que traduzir nelas.
+#
+# RODADA 3: a mensagem "Escreva ou grave uma mensagem antes de enviar."
+# saiu daqui — o backend passou a emitir "Escreva ou grave uma mensagem
+# antes de enviá-la." (com acento legitimo) e o MAPA traduz esse texto
+# novo para a frase sem acento. Portanto ela NAO e mais "identica" ao
+# texto do backend: o mapa a TRADUZ (e o aluno ve a frase natural).
 PT_BR_NATURAL = {
     "Para começar agora, escolha um tema, um cenário guiado ou uma unidade.",
-    "Escreva ou grave uma mensagem antes de enviar.",
 }
 
 # O ESCOPO DE EDICAO do backend no todo 22: `app/learning.py`,
@@ -116,24 +121,43 @@ ARQUIVOS_TRADUZIDOS_NO_MAPA = {
 # erro).
 _DETAIL_LINHA_UNICA = re.compile(r'detail="([^"]*)"')
 
-# As 2 literais de `detail="..."` que casam com o aceite (2) e que NAO
-# tem PALAVRA NATURAL a acentuar — o texto delas e pt-BR CORRETO sem
+# As literais de `detail="..."` que casam com o aceite (2) e que NAO tem
+# PALAVRA NATURAL a acentuar — o texto delas seria pt-BR CORRETO sem
 # acento, e as "palavras" que sobram sao IDENTIFICADORES (que nao se
 # acentuam). Acentua-las exigiria inventar palavra ou deturpar o
-# identificador, entao elas ficam COMO ESTO e sao DECLARADAS aqui.
+# identificador.
 #
-# MEDIDO (o grep do aceite (2) depois da correcao):
-#   app/tutor.py:1472  "Informe meta_dia_min (minutos por dia) ou study_time_min."
-#   app/tutor.py:2060  "Escreva ou grave uma mensagem antes de enviar."
+# RODADA 3: as 2 literais que ficavam DECLARADAS aqui foram REESCRITAS
+# pelo root em pt-BR natural, com acento LEGITIMO (nao forcado):
 #
-# "Informe", "meta", "minutos", "por", "dia", "ou", "Escreva", "grave",
-# "uma", "mensagem", "antes", "de", "enviar" — TODAS as palavras sao
-# pt-BR correto SEM acento; o resto sao identificadores (`meta_dia_min`,
-# `study_time_min`). Acentuar o identificador deturpa o contrato do
-# campo; inventar palavra muda o sentido da mensagem.
-DETALHE_SEM_PALAVRA_ACENTUAVEL = {
-    "Informe meta_dia_min (minutos por dia) ou study_time_min.",
-    "Escreva ou grave uma mensagem antes de enviar.",
+#   app/tutor.py:1472
+#     ANTES  "Informe meta_dia_min (minutos por dia) ou study_time_min."
+#     DEPOIS "Informe a meta diária em minutos (meta_dia_min) ou o tempo
+#             de estudo (study_time_min)."
+#   app/tutor.py:2060
+#     ANTES  "Escreva ou grave uma mensagem antes de enviar."
+#     DEPOIS "Escreva ou grave uma mensagem antes de enviá-la."
+#
+# MEDIDO (o grep do aceite (2) depois da reescrita): **0** em TODO o
+# `app/` — nenhuma literal fica de fora do alcance do gate.
+#
+# O conjunto declarado fica VAZIO de proposito: nao ha mais nenhuma
+# literal de `detail="..."` sem palavra acentuavel. O gate CONTINUA
+# mordendo — qualquer literal NOVA sem palavra acentuavel (ou a volta
+# de uma das 2 antigas) REPROVA, porque o conjunto declarado e
+#compared com o conjunto medido (vazio == vazio so passa enquanto o
+# `app/` inteiro tem acento).
+DETALHE_SEM_PALAVRA_ACENTUAVEL: set = set()
+
+# As 2 literais que a RODADA 3 reescreveu. O gate mede que elas
+# existem, no texto NOVO, e que cada uma tem PALAVRA acentuavel (o
+# acento e legitimo — nao e um acento forcado em identificador) e que
+# os IDENTIFICADORES do campo continuam intactos (o contrato do
+# `meta_dia_min`/`study_time_min` nao muda).
+DETALHES_REESCRITAS_COM_ACENTO = {
+    "Informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min).": (
+        "meta_dia_min", "study_time_min"),
+    "Escreva ou grave uma mensagem antes de enviá-la.": (),
 }
 
 
@@ -433,11 +457,19 @@ def test_nenhum_detail_de_linha_unica_do_app_e_sem_acento():
     O gate le o `app/*.py` REAL (a MESMA forma do grep) e exige **0**
     pendencias ACENTUAVEIS em TODO o `app/` — nao so no escopo.
 
-    As 2 literais que casam com o grep e que NAO tem palavra natural a
-    acentuar sao DECLARADAS em `DETALHE_SEM_PALAVRA_ACENTUAVEL` (o
-    texto delas e pt-BR correto sem acento; o resto sao
-    identificadores). Qualquer OUTRA pendencia — ou qualquer mudanca
-    nesse conjunto declarado — REPROVA o gate.
+    RODADA 3: as 2 literais que ainda casavam com o grep foram
+    REESCRITAS pelo root em pt-BR natural, com acento LEGITIMO (a
+    frase original nao tinha NENHUMA palavra acentuavel — medido). O
+    conjunto declarado `DETALHE_SEM_PALAVRA_ACENTUAVEL` fica VAZIO: nao
+    ha mais nenhuma literal de `detail="..."` sem palavra acentuavel.
+
+    O gate CONTINUA MORDENDO: qualquer literal NOVA sem palavra
+    acentuavel REPROVA (ela nao esta no conjunto declarado, que esta
+    vazio), e a VOLTA de qualquer das 2 antigas tambem REPROVA (sao
+    literais sem acento e nao estao no conjunto declarado). Alem disso,
+    as 2 literais REESCRITAS tem que estar no `app/` com o texto NOVO
+    (medido, nao declarado) — trocar o texto por outro continua
+    reprovando.
     """
     achados = _detalhe_de_linha_unica(APP_DIR)
     # O gate nao pode esvaziar e ainda assim passar (a protecao que
@@ -461,6 +493,26 @@ def test_nenhum_detail_de_linha_unica_do_app_e_sem_acento():
         "o conjunto DECLARADO das literais sem palavra acentuavel mudou "
         f"({sorted({a['texto'] for a in declaradas})}) — a evidencia do "
         "todo 22 precisa ser atualizada")
+    # As 2 literais REESCRITAS (rodada 3) tem que estar no `app/` com
+    # o texto NOVO e com acento — medido, nao declarado.
+    textos = {a["texto"] for a in achados}
+    faltando = set(DETALHES_REESCRITAS_COM_ACENTO) - textos
+    assert not faltando, (
+        "as literais reescritas (rodada 3) sumiram do `app/` ou mudaram "
+        f"de texto: {sorted(faltando)}")
+    for a in achados:
+        if a["texto"] in DETALHES_REESCRITAS_COM_ACENTO:
+            assert _tem_acento(a["texto"]), (
+                f"a literal reescrita perdeu o acento: {a['texto']!r}")
+            # Os IDENTIFICADORES do campo NAO podem ser acentuados (o
+            # contrato do campo continua intacto) nem sumir do texto.
+            for identificador in DETALHES_REESCRITAS_COM_ACENTO[a["texto"]]:
+                assert identificador in a["texto"], (
+                    f"a literal reescrita perdeu o identificador "
+                    f"{identificador!r}: {a['texto']!r}")
+                assert not _tem_acento(identificador), (
+                    f"o identificador {identificador!r} foi acentuado — o "
+                    "contrato do campo mudou")
 
 
 def test_nenhum_detail_do_escopo_do_backend_e_sem_acento():
@@ -590,7 +642,7 @@ def _copia_do_repo(destino: Path) -> Path:
 def test_gate_morde_quando_a_mutacao_roda(tmp_path):
     """O gate MORDE: com o backend mutado, o gate REPROVA.
 
-    Quatro mutacoes, cada uma medida:
+    Cinco mutacoes, cada uma medida:
     (M1) o backend volta a emitir "Nao encontrado" (sem acento) — o
          gate de ACENTO reprova (o detalhe sem acento nao pode voltar);
     (M2) uma chave do mapa do frontend e removida — o gate de
@@ -598,6 +650,8 @@ def test_gate_morde_quando_a_mutacao_roda(tmp_path):
     (M3) uma mensagem INTEIRA sai do mapa — o gate de TRADUCAO reprova.
     (M4) o "nível" do `app/tutor.py` volta a "nivel" — o gate do
          ACEITE (2) reprova (a pendencia de acento volta).
+    (M5) a reescrita da rodada 3 volta a frase SEM acento — o gate do
+         ACEITE (2) E o de TRADUCAO reprovam.
     """
     node = shutil.which("node")
     if node is None:
@@ -670,6 +724,36 @@ def test_gate_morde_quando_a_mutacao_roda(tmp_path):
     assert pendentes_m4, (
         "a mutacao (M4) nao produziu nenhuma pendencia de acento no "
         "aceite (2) -> o gate do aceite nao morde")
+
+    # --- (M5) a reescrita da rodada 3 volta a frase SEM acento ---
+    # O gate do ACEITE (2) na rodada 3 ficou com o conjunto declarado
+    # VAZIO: a prova de que ele ainda morde e o gate REPROVAR quando
+    # uma das 2 literais REESCRITAS volta ao texto sem acento.
+    raiz_m5 = _copia_do_repo(tmp_path / "m5")
+    caminho = raiz_m5 / "app" / "tutor.py"
+    texto = caminho.read_text(encoding="utf-8")
+    com_acento = ('detail="Escreva ou grave uma mensagem antes de '
+                  'enviá-la."')
+    sem_acento = ('detail="Escreva ou grave uma mensagem antes de '
+                  'enviar."')
+    assert com_acento in texto
+    caminho.write_text(texto.replace(com_acento, sem_acento), encoding="utf-8")
+    achados_m5 = _detalhe_de_linha_unica(raiz_m5 / "app")
+    pendentes_m5 = [a for a in achados_m5
+                    if not _tem_acento(a["texto"])
+                    and a["texto"] not in DETALHE_SEM_PALAVRA_ACENTUAVEL]
+    assert pendentes_m5, (
+        "a mutacao (M5) nao produziu nenhuma pendencia de acento no "
+        "aceite (2) -> o gate do aceite nao morde")
+    # E o gate de TRADUCAO tambem morde: a mensagem volta crua (a
+    # chave do mapa e do texto NOVO, entao o texto antigo nao casa).
+    itens_m5 = inventario_do_backend(raiz_m5)
+    traduzidos_m5 = traduz_no_node(raiz_m5, itens_m5)
+    crus_m5 = [t for t in traduzidos_m5
+               if t["cru"] and t["original"] not in PT_BR_NATURAL]
+    assert crus_m5, (
+        "a mutacao (M5) nao produziu nenhum detail cru -> o gate de "
+        "traducao nao morde")
 
 
 def test_o_frontend_ainda_traduz_o_401_do_fastapi():

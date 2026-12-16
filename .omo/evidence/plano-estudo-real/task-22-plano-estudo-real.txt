@@ -782,3 +782,233 @@ real nunca foi chamado.
 O nome do commit ("acenta as tres mensagens") e o texto pedido pelo
 root; o conteudo real e o que a medicao do item 10.1 autorizou (1
 corrigida + 2 sem palavra acentuavel, declaradas).
+
+================================================================================
+11. RODADA 3 — O ROOT MEDIU E DECIDIU: AS 2 LITERAIS SAO REESCRITAS
+================================================================================
+
+O root mediu por AST/Unicode que as 2 literais que sobraram no aceite (2)
+NAO tinham NENHUMA palavra acentuavel: as duas frases eram pt-BR correto
+SEM acento, e as "palavras" que sobravam eram IDENTIFICADORES (nomes de
+campo), que nao se acentuam.
+
+  app/tutor.py:1472
+    "Informe meta_dia_min (minutos por dia) ou study_time_min."
+    -> "Informe", "meta", "minutos", "por", "dia", "ou": pt-BR correto
+       sem acento.
+    -> "meta_dia_min" e "study_time_min": IDENTIFICADORES (nome de campo
+       do Pydantic). Acentuar identificador deturpa o contrato do campo.
+
+  app/tutor.py:2060
+    "Escreva ou grave uma mensagem antes de enviar."
+    -> TODAS as palavras ("Escreva", "grave", "uma", "mensagem", "antes",
+       "de", "enviar") sao pt-BR correto SEM acento. A frase era
+       ortograficamente PERFEITA.
+
+DECISAO DO ROOT: reescrever as 2 mensagens em **pt-BR natural**, mantendo
+o SIGNIFICADO e acrescentando uma palavra acentuada — acento LEGITIMO, nao
+forcado. As 2 literais passam a ter acento proprio e o aceite (2) fecha
+em **0**.
+
+--------------------------------------------------------------------------------
+11.1 — O ANTES E O DEPOIS DAS 2 LITERAIS (o `app/tutor.py` e so isso)
+--------------------------------------------------------------------------------
+
+  app/tutor.py:1472
+    ANTES  detail="Informe meta_dia_min (minutos por dia) ou study_time_min."
+    DEPOIS detail="Informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min)."
+
+    - "meta_dia_min" e "study_time_min" continuam INTACTOS e SEM acento
+      (sao nome de campo; o contrato do payload nao muda).
+    - A palavra acentuada e legitima: "diária".
+    - O sentido e o mesmo: o aluno tem que informar a meta do dia em
+      minutos OU o tempo de estudo.
+
+  app/tutor.py:2060
+    ANTES  status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+    DEPOIS status_code=422, detail="Escreva ou grave uma mensagem antes de enviá-la."
+
+    - A palavra acentuada e legitima: "enviá-la".
+    - O sentido e o mesmo: nao ha mensagem para enviar.
+    - `status_code=422`, a rota, a assinatura e a forma do payload
+      NAO mudaram — SO o texto.
+
+O `app/tutor.py` foi alterado NESSE 2 literais e em NENHUM outro ponto.
+MEDIDO (arvore normalizada — todos os literais de string virados em
+`STR`):
+
+  python3 -c "ast.dump(...)"  ->  arvore normalizada identica: True
+
+=> a unica diferenca entre `dbd9ebd:app/tutor.py` e o novo e o TEXTO de
+2 strings. Nada de logica, status code, rota, assinatura ou payload.
+
+--------------------------------------------------------------------------------
+11.2 — O RESULTADO FINAL DO GREP (O ACEITE (2))
+--------------------------------------------------------------------------------
+
+  $ grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py
+  (sem saida — exit 1 do grep = 0 linhas casando)
+
+=> **0** (era 2). O aceite (2) FECHA em 0, e nao por truque: as 2
+literais ganharam acento legitimo, nao acento forcado.
+
+--------------------------------------------------------------------------------
+11.3 — O EFEITO COLATERAL MEDIDO (o mapa do frontend)
+--------------------------------------------------------------------------------
+
+A chave do mapa e derivada do TEXTO da mensagem. Com o texto novo, as 2
+chaves antigas deixariam de casar e a mensagem chegaria CRUA ao aluno
+(o aceite (1) voltaria de 0 para 2). O mapa foi atualizado:
+
+  app/static/app.js, `DETALHES_EXATOS` (156 -> **158** chaves):
+
+    - "informe meta_dia_min (minutos por dia) ou study_time_min."
+    - "escreva ou grave uma mensagem antes de enviar."
+    + "informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min)."
+    + "informe a meta diaria em minutos (meta_dia_min) ou o tempo de estudo (study_time_min)."
+    + "escreva ou grave uma mensagem antes de enviá-la."
+    + "escreva ou grave uma mensagem antes de envia-la."
+
+  (o alias SEM acento continua sendo a convencao do mapa: o
+  `chaveDeTraducao` compara com `toLowerCase()` SEM normalizar o
+  acento — por isso o alias do "nível" ja existia e por isso cada
+  chave nova nasce com o seu par sem acento.)
+
+  As contagens dos 3 grupos depois da rodada 3 (medidas por leitura do
+  `app/static/app.js` REAL):
+
+    | grupo | antes | depois |
+    |---|---|---|
+    | `DETALHES_EXATOS` | 156 | **158** |
+    | `DETALHES_POR_PREFIXO` | 32 | **32** |
+    | `DETALHES_INTEIRO` | 14 | **14** |
+
+MEDIDO (o `textoDoDetalhe` do `app.js` REAL, rodado em `node`):
+
+  "Informe a meta diária em minutos (meta_dia_min) ou o tempo de estudo (study_time_min)."
+    -> "Informe a meta diária (meta_dia_min) ou o tempo de estudo (study_time_min)."   cru: false
+  "Escreva ou grave uma mensagem antes de enviá-la."
+    -> "Escreva ou grave uma mensagem antes de enviar."                                cru: false
+
+O inventario real (AST de `app/*.py`) continua com **106** mensagens, das
+quais **105** sao traduzidas pelo mapa e **1** e repassa (a
+"Para começar agora, escolha um tema, um cenário guiado ou uma
+unidade." — pt-BR natural). **CRUDAS AO ALUNO: 0**. O aceite (1)
+continua fechado.
+
+--------------------------------------------------------------------------------
+11.4 — O GATE ATUALIZADO (tests/test_erros_aluno.py)
+--------------------------------------------------------------------------------
+
+O gate que travava as literais "sem palavra acentuavel" foi
+ATUALIZADO — nao apagado. O novo estado e COERENTE:
+
+  (a) `DETALHE_SEM_PALAVRA_ACENTUAVEL` fica **VAZIO** (as 2 literais
+      sairam do conjunto travado porque PASSARAM a ter acento
+      legitimo). O gate continua exigindo que o conjunto DECLARADO seja
+      EXATAMENTE o conjunto MEDIDO no `app/` — e como o declarado esta
+      vazio, qualquer literal NOVA sem palavra acentuavel (ou a volta
+      de uma das 2 antigas) REPROVA. O gate nao esvaziou: ele mediu
+      que nao ha mais nenhuma pendencia.
+
+  (b) `DETALHES_REESCRITAS_COM_ACENTO` (NOVO) — as 2 literais do texto
+      NOVO, casadas com os IDENTIFICADORES que tem que continuar
+      intactos (`meta_dia_min`, `study_time_min`). O gate mede que:
+        - as 2 literais existem no `app/` com o texto NOVO (se
+          alguem trocar o texto por outro, REPROVA);
+        - cada uma tem acento (o acento e legitimo);
+        - os identificadores NAO foram acentuados e NAO sumiram do
+          texto (o contrato do campo continua intacto).
+
+  (c) `PT_BR_NATURAL` perdeu a "Escreva ou grave uma mensagem antes de
+      enviar." — ela deixou de ser "identica ao texto do backend": o
+      backend agora emite "...antes de enviá-la." e o MAPA traduz esse
+      texto novo para a frase sem acento. A contagem de "identicas"
+      foi de 2 para 1 (a "Para começar agora..." continua).
+
+  (d) A PROVA DE MORDIDA ganhou a **(M5)**: uma das 2 redações volta
+      ao texto sem acento numa COPIA TEMPORARIA -> o gate do ACEITE (2)
+      E o de TRADUCAO REPROVAM. Ver a medicao na secao 11.5.
+
+MEDIDO (`python3 -m pytest -q tests/test_erros_aluno.py`): **9 passed**.
+
+--------------------------------------------------------------------------------
+11.5 — A PROVA DE MORDIDA (M5): O GATE AINDA MORDE
+--------------------------------------------------------------------------------
+
+O conjunto declarado ficou vazio — um gate com conjunto declarado vazio
+e um gate que "nunca falha", a nao ser que ele MEDA o codigo real. A
+prova e a (M5): reverter UMA das 2 redações e ver o gate REPROVAR.
+
+  (M5) `app/tutor.py:2060` volta de "antes de enviá-la." para
+       "antes de enviar." numa COPIA TEMPORARIA do repo:
+
+    achados_m5 = _detalhe_de_linha_unica(raiz_m5 / "app")
+    pendentes_m5 = [a for a in achados_m5
+                    if not _tem_acento(a["texto"])
+                    and a["texto"] not in DETALHE_SEM_PALAVRA_ACENTUAVEL]
+    -> **1** pendencia:
+       "app/tutor.py:2060  'Escreva ou grave uma mensagem antes de enviar.'"
+    => o gate do ACEITE (2) REPROVA na mutacao.
+
+    E o gate de TRADUCAO tambem morde na MESMA mutacao (a chave do mapa
+    e do texto NOVO, entao o texto antigo volta CRU ao aluno):
+
+    crus_m5 = [t for t in traduzidos_m5
+               if t["cru"] and t["original"] not in PT_BR_NATURAL]
+    -> **1** detail cru.
+
+    => **MORDE 5/5** (M1, M2, M3, M4 e M5).
+
+--------------------------------------------------------------------------------
+11.6 — AS REGRESSOES (medidas na rodada 3)
+--------------------------------------------------------------------------------
+
+| prova | resultado |
+|---|---|
+| `grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py` | **0** (era 2) |
+| `python3 -m pytest -q` | **1015 passed** (baseline 1015, ZERO alteracao) |
+| `python3 -m pytest -q tests/test_erros_aluno.py` | **9 passed** |
+| `node --check app/static/app.js` | exit 0 |
+| `tests/test_frontend.py` | **139 passed**, ZERO alteracao |
+| `tests/test_frontend.py::test_progresso_metricas_erro_401_aparece_em_portugues` | **intacto** (verde) |
+| AST de `app/tutor.py` | arvore normalizada **identica** (so texto de string muda) |
+| inventario (AST) | **106** mensagens; traduzidas **105**; identicas **1**; crudas **0** |
+| `DETALHES_EXATOS` / `_POR_PREFIXO` / `_INTEIRO` | 158 / 32 / 14 |
+| mordida | **5/5** |
+
+Nenhum teste que fixasse as 2 literais foi encontrado alem do proprio
+gate (`grep -rn "Informe meta_dia_min\|Escreva ou grave" tests/` → so
+`tests/test_erros_aluno.py`, que foi ATUALIZADO para o texto novo — nao
+afrouxado, nao removido).
+
+--------------------------------------------------------------------------------
+11.7 — O COMMIT DA RODADA 3
+--------------------------------------------------------------------------------
+
+Um commit aditivo sobre `dbd9ebd` (nem `dbd9ebd`, nem `1e588a0`, nem
+`f9dad00`, nem `dae65ed` foram reescritos):
+
+  fix(api): reescreve as duas mensagens de erro sem palavra acentuavel
+
+(o hash deste commit nao e citado aqui de proposito: o proprio commit
+contem esta evidencia, e citar o hash dele dentro de si seria
+auto-referente — o hash mudaria a cada `amend`. O commit e
+identificavel pelo assunto acima e pelo pai `dbd9ebd`.)
+
+Arquivos do commit:
+
+  app/tutor.py            |  2 +-   (2 literais: as 2 reescritas)
+  app/static/app.js       |  4 +-   (4 chaves do mapa: 2 novas com acento
+                                   + 2 aliases sem acento)
+  tests/test_erros_aluno.py | ...  (o gate do aceite (2) atualizado +
+                                   o conjunto declarado vazio + o
+                                   `DETALHES_REESCRITAS_COM_ACENTO` +
+                                   a mutacao M5)
+
+O `app/scoring.py`, `app/plan.py`, `app/curriculum.py`, `app/level.py`,
+`app/errors.py`, `app/db.py` e `app/main.py` NAO foram tocados (MUST NOT).
+`docs/`, o plano, `compose.yaml`, `Dockerfile`, `requirements.txt` e
+`.env` NAO foram tocados. Nenhum container, rede, volume ou porta de
+producao foi tocado; nenhum `docker compose` foi executado; o Ollama
+real nunca foi chamado; QA so em DB temporario.
