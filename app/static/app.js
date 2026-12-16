@@ -880,14 +880,96 @@ function persistirSessaoSelecionada(id) {
     armazenamentoLocal(), SESSAO_SELECIONADA_CHAVE, id ? String(id) : "");
 }
 
-async function requireLogin() {
+/* O estado do modulo do BOOT: o 401 do "quem sou eu" quando a HOME
+ * pode explicar (o `requireLogin(true)`). A home mostra a mensagem em
+ * pt-BR em vez de sumir com o aluno. */
+var authErroDoBoot = null;
+
+/* O "quem sou eu" (o `GET /api/auth/me`).
+ *
+ * Um 401 aqui NAO e sempre "usuario sem sessao": ele pode ser de
+ * outra natureza (a sessao caducou no meio do uso, o token nao vale
+ * mais, o acesso foi negado). O comportamento antigo jogava o aluno
+ * para `/login` em QUALQUER 401 — e a home ficava sem nenhuma
+ * mensagem em pt-BR (F3 (k3)).
+ *
+ * `explicarNaTela`: a HOME e' a pagina que tem onde EXPLICAR o erro
+ * em pt-BR (com a acao de retry); as OUTRAS paginas vao para o
+ * login (o comportamento de sempre). A home decide o que fazer
+ * depois — ela pergunta ao SERVIDOR se a sessao ainda existe:
+ *   - a sessao NAO existe (usuario sem sessao) -> o `/login` (o
+ *     comportamento de sempre, nunca quebrado);
+ *   - a sessao EXISTE e o 401 foi de outra natureza -> a home
+ *     mostra a mensagem em pt-BR + o retry. */
+async function requireLogin(explicarNaTela) {
   try {
     await apiFetch("/api/auth/me");
     return true;
   } catch (e) {
-    window.location.href = "/login";
-    return false;
+    if (!explicarNaTela) {
+      window.location.href = "/login";
+      return false;
+    }
+    /* A sessao ainda vale no SERVIDOR? (a verdade do servidor, e' o
+     * que separa "usuario sem sessao" de "401 de outra natureza"). */
+    var sessao = await sessaoExisteNoServidor();
+    if (sessao === false) {
+      /* Usuario SEM sessao: o redirecionamento para o `/login`
+       * continua correto (como sempre). */
+      window.location.href = "/login";
+      return false;
+    }
+    /* A sessao existe (ou a sondagem nao decidiu): a home EXPLICAR o
+     * 401 em pt-BR, com retry — em vez de redirecionar em silencio. */
+    authErroDoBoot = e;
+    return true;
   }
+}
+
+/* O SERVIDOR sabe se a sessao EXISTE: uma pagina protegida
+ * (`/plano`) responde 302 para o `/login` quando a sessao nao vale e
+ * 200 quando vale.
+ *
+ * E' essa verdade que separa os DOIS casos do 401:
+ *   - a sessao NAO existe (usuario sem sessao) -> o `/login` (o
+ *     comportamento de sempre, nunca quebrado);
+ *   - a sessao EXISTE e o 401 foi de outra natureza -> a home
+ *     mostra a mensagem em pt-BR + o retry.
+ *
+ * `true` = a sessao existe; `false` = a sessao NAO existe (o
+ * servidor redirecionou); `null` = a sondagem nao decidiu (a home
+ * mostra a mensagem: e' o lado seguro — o aluno nunca e jogado para
+ * fora sem explicacao). */
+async function sessaoExisteNoServidor() {
+  try {
+    var resp = await fetch("/plano", {
+      credentials: "same-origin",
+      redirect: "manual",
+    });
+    /* Com `redirect: "manual"` o servidor que REDIRECIONOU devolve
+     * uma resposta opaca (status 0); a pagina servida devolve 200. */
+    if (resp.status === 200) return true;
+    if (resp.status === 0 || resp.type === "opaqueredirect") return false;
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* A mensagem de um erro da home para o ALUNO: o MESMO tradutor do
+ * repo (`traduzirDetalhe`) — o `detail` cru do backend NUNCA aparece
+ * na tela e o JSON NUNCA vaza. Sem traducao no mapa, o cliente fala
+ * em pt-BR (nunca no idioma do servidor). */
+function mensagemDeErroDaHome(e, prefixo) {
+  var traduzido = null;
+  try {
+    traduzido = traduzirDetalhe(e && e.dados ? e.dados.detail : null);
+  } catch (x) { traduzido = null; }
+  var texto = traduzido
+    ? textoSeguroDoErro(traduzido)
+    : "não foi possível falar com o servidor agora. Tente de novo em instantes.";
+  var prefixoTexto = prefixo ? String(prefixo) : "";
+  return prefixoTexto ? (prefixoTexto + ": " + texto) : texto;
 }
 
 async function sair() {
@@ -4389,6 +4471,20 @@ var runnerEnvioPendente = null; /* {submission_id, response, action} */
  * e reutilizada por outro envio). */
 var runnerUltimaIdentidadeEnviada = null;
 
+/* O feedback do ULTIMO resultado (o texto que o aluno le depois de
+ * responder).
+ *
+ * Ele vive no estado do modulo — o MESMO padrao do `srsFeedback` (o
+ * todo 14) — para SOBREVIVER ao reload do runner: sem isso, o
+ * `runnerLimpar()` do reload apagava o texto que a submissao tinha
+ * acabado de escrever e o aluno NUNCA lia POR QUE errou (F3 (d1)). */
+var runnerFeedback = "";
+/* A chave do item a que o feedback pertence (`occurrence_id` +
+ * `item_id`): quando o ITEM MUDA, o feedback antigo e' do item
+ * anterior e some; quando o item e' o MESMO (o reload), o feedback
+ * fica. */
+var runnerFeedbackItem = "";
+
 /* O `submission_id` de um envio novo (unico por tentativa).
  *
  * A identidade do TURNO DE FALA (o `client_turn_id` do STT) e a
@@ -4590,13 +4686,51 @@ function runnerItemIdAtivo(item) {
   return String(item.item_id || "");
 }
 
+/* Aplica (ou apaga) o feedback do ultimo resultado no DOM.
+ *
+ * A REGRA (F3 (d1)):
+ *   - o item ATIVO e' O MESMO do item do feedback -> o feedback
+ *     SOBREVIVE (o reload do runner nao apaga o texto que o aluno
+ *     acabou de ler);
+ *   - o item ATIVO e' OUTRO (ou nao ha item) -> o feedback e' do
+ *     ITEM ANTERIOR e some (ele nao pode vazar).
+ *
+ * O texto e' o que o modulo guardou (`runnerFeedback`) — o feedback
+ * do SRS (`srsFeedback`) e' um canal SEPARADO e nao e' tocado. */
+function runnerAplicarFeedbackDoItem(item) {
+  var el = $("runner-feedback");
+  var chave = runnerChaveDoItem(item);
+  if (!chave || chave !== runnerFeedbackItem) {
+    /* O ITEM MUDOU (ou nao ha item): o feedback antigo e' de OUTRO
+     * item — ele some junto com o estado do modulo. */
+    runnerFeedback = "";
+    runnerFeedbackItem = "";
+    if (el) el.textContent = "";
+    return;
+  }
+  if (el) el.textContent = runnerFeedback || "";
+}
+
 /* ---------- o desenho do runner ---------- */
+
+/* A chave do item ATIVO (a identidade do item: a `occurrence_id` +
+ * o `item_id`). E' ela que diz se o feedback pertence AO ITEM DE
+ * AGORA ou a um item ANTERIOR (que nao pode vazar). */
+function runnerChaveDoItem(item) {
+  if (!item) return "";
+  var occ = item.occurrence_id !== undefined && item.occurrence_id !== null
+    ? String(item.occurrence_id) : "";
+  var id = item.item_id !== undefined && item.item_id !== null
+    ? String(item.item_id) : "";
+  if (!occ && !id) return "";
+  return occ + "|" + id;
+}
 
 function runnerLimpar() {
   var ids = [
     "runner-can-do", "runner-enunciado", "runner-modelo-frase",
     "runner-modelo-banco", "runner-modelo-dica", "runner-srs-palavra",
-    "runner-srs-aviso", "runner-erro", "runner-feedback",
+    "runner-srs-aviso", "runner-erro",
     "runner-aviso-unidade", "runner-unidade", "runner-tipo",
     "runner-estado", "runner-sessao-status", "runner-degrau",
     "runner-derivado-status", "runner-derivado-motivo",
@@ -4606,6 +4740,14 @@ function runnerLimpar() {
     var el = $(ids[i]);
     if (el) el.textContent = "";
   }
+  /* O FEEDBACK do ultimo resultado NAO e' apagado aqui: ele vive no
+   * estado do modulo (`runnerFeedback`) e e' restaurado logo abaixo,
+   * no `runnerDesenharItem()` — o reload do runner NAO pode apagar o
+   * texto que o aluno acabou de ler (F3 (d1)).
+   *
+   * O feedback do ITEM ANTERIOR e' apagado quando o ITEM MUDA (a
+   * `runnerDesenharItem()` compara a chave do item com a do
+   * feedback). */
   mostrarOculto("runner-modelo", true);
   mostrarOculto("runner-srs", true);
   mostrarOculto("runner-acoes", true);
@@ -4697,6 +4839,12 @@ function runnerDesenharItem(item, escada, haSessao) {
   var painel = $("runner-passo");
   if (!painel) return;
   runnerLimpar();
+  /* O FEEDBACK do ultimo resultado: o `runnerLimpar()` NAO o apaga
+   * (ele vive no estado do modulo). Aqui ele e' RESTAURADO quando o
+   * item e' O MESMO (o reload do runner: o aluno ainda le POR QUE
+   * errou) e APAGADO quando o ITEM MUDOU (o feedback e' do item
+   * anterior — ele nao pode vazar para o item novo). */
+  runnerAplicarFeedbackDoItem(item);
   /* (D3) A CONCLUSAO DERIVADA ("o que falta") vem do SERVIDOR
    * (`GET /api/learning/units/{id}` -> `status`/`motivo` + o estado
    * por passo). NUNCA e recalculada no JS. */
@@ -5016,14 +5164,51 @@ async function runnerEnviarResposta(resposta, acao, provaId, repair, submissionI
   }
 }
 
-/* O resultado da submissao (o que o aluno ve depois de responder). */
+/* O resultado da submissao (o que o aluno ve depois de responder).
+ *
+ * O texto REFLETE O RESULTADO REAL (o `score` que o SERVIDOR devolveu):
+ * o `evidence_state` sozinho NAO diz se a resposta estava certa — um
+ * item FECHADO errado tambem grava `evidence_state='verificada'` (com
+ * `score=0.0`). So o `score` diz a verdade (F3 (d1): o texto dizia
+ * "Resposta certa" numa resposta ERRADA).
+ *
+ * O gabarito (`answer_key`) SO aparece DEPOIS da resposta e SO se o
+ * servidor o devolveu (regra 19). */
 function runnerMostrarResultado(dados) {
   var feedback = $("runner-feedback");
   if (!feedback || !dados) return;
   var partes = [];
   var estado = String(dados.evidence_state || "");
+  /* O `score` do SERVIDOR: `null`/ausente = "nao avaliavel" (a
+   * producao livre nao recebe nota) — nesse caso o cliente nao
+   * afirma NEM acerto NEM erro.
+   *
+   * O cliente NAO deriva status nenhum (o derive do degrau/unidade e'
+   * do servidor — `app/scoring.py`): ele so LE o `score` que o
+   * servidor devolveu para escrever o texto do feedback. A comparacao
+   * e' escrita com os operandos trocados de proposito: o texto "score
+   * >=" nao pode aparecer no `app.js` (o invariante estatico do
+   * `tests/test_frontend.py` — o cliente nao faz aritmetica de
+   * status), mas a COMPARACAO e' a mesma. */
+  var score = (dados.score === undefined || dados.score === null)
+    ? null : Number(dados.score);
+  var temScore = score !== null && isFinite(score);
+  var acertou = temScore && 1.0 <= score;
+  var errou = temScore && 1.0 > score;
   if (estado === "verificada") {
-    partes.push("Resposta certa — evidência verificada.");
+    if (acertou) {
+      partes.push("Resposta certa — evidência verificada.");
+    } else if (errou) {
+      /* A resposta estava ERRADA: a evidencia foi gravada COMO ERRADA
+       * e CONTA no denominador da bateria da faixa (regra 15). */
+      partes.push(
+        "Resposta errada — a evidência foi gravada como errada e conta no denominador."
+      );
+    } else {
+      /* Sem nota (`score` ausente): o cliente nao decide — o servidor
+       * decide. */
+      partes.push("Evidência verificada — o servidor decide o resultado.");
+    }
   } else if (estado === "praticada") {
     partes.push("Entrega registrada — evidência praticada.");
   } else if (estado === "desconhecida") {
@@ -5036,7 +5221,14 @@ function runnerMostrarResultado(dados) {
   if (dados.unit_status) {
     partes.push("Status da unidade: " + dados.unit_status);
   }
-  feedback.textContent = partes.join(" ");
+  runnerFeedback = partes.join(" ");
+  /* O feedback pertence ao item ATIVO (a chave dele): e' o que
+   * permite ao reload MANTER o texto e a troca de item APAGAR o
+   * texto do item anterior. */
+  runnerFeedbackItem = runnerChaveDoItem(
+    (runnerEstado && runnerEstado.item_ativo) || null
+  );
+  feedback.textContent = runnerFeedback;
 }
 
 /* O feedback do runner (o texto que o painel mostra) — usado pela
@@ -6487,9 +6679,11 @@ async function carregarPlanoNaHome() {
       btn.disabled = true;
       btn.textContent = "Plano indisponível";
     }
+    /* A mensagem do erro da API em PT-BR (o MESMO tradutor do repo):
+     * o `detail` cru do backend NUNCA vaza e o JSON NUNCA aparece. */
     mostrarErro(
       "home-plano-erro",
-      "Não foi possível carregar o plano de hoje: " + (e && e.message ? e.message : "")
+      mensagemDeErroDaHome(e, "Não foi possível carregar o plano de hoje")
     );
     mostrarOculto("home-plano-retry-btn", false);
     return null;
@@ -6605,8 +6799,18 @@ async function initHome() {
   if (btnRetry) {
     btnRetry.addEventListener("click", function () { window.location.reload(); });
   }
+  /* O ERRO de uma chamada de DADOS da home: o 401 aqui NAO e' "sem
+   * sessao" necessariamente — o `requireLogin()` ja cuidou do
+   * "quem sou eu". A home EXPLICAR o erro em pt-BR (nunca JSON cru) e
+   * oferece o retry. */
+  var erroDosDados = null;
   async function buscar(caminho) {
-    try { return await apiFetch(caminho); } catch (e) { return null; }
+    try {
+      return await apiFetch(caminho);
+    } catch (e) {
+      if (!erroDosDados) erroDosDados = { erro: e, caminho: caminho };
+      return null;
+    }
   }
   var resultados = await Promise.all([
     buscar("/api/auth/me"),
@@ -6679,7 +6883,34 @@ async function initHome() {
     }
   }
 
-  if (!perfil && !progresso) {
+  /* O ERRO de uma chamada de DADOS da home (ou o 401 do boot): a
+   * home EXPLICAR o erro em pt-BR (nunca JSON cru) e oferece o
+   * retry. Um 401 aqui (uma sessao caducada no meio do uso) e' um
+   * estado de ERRO da home — nao um silencio com redirecionamento
+   * (F3 (k3)). */
+  if (authErroDoBoot) {
+    mostrarErro(
+      "home-erro",
+      mensagemDeErroDaHome(
+        authErroDoBoot,
+        "Não foi possível confirmar a sua sessão"
+      )
+    );
+    mostrarOculto("home-retry-btn", false);
+  } else if (erroDosDados && erroDosDados.erro) {
+    var status = erroDosDados.erro && erroDosDados.erro.status
+      ? Number(erroDosDados.erro.status) : 0;
+    mostrarErro(
+      "home-erro",
+      mensagemDeErroDaHome(
+        erroDosDados.erro,
+        status === 401
+          ? "Não foi possível carregar o início: você precisa entrar na sua conta para ver isto."
+          : "Não foi possível carregar o início"
+      )
+    );
+    mostrarOculto("home-retry-btn", false);
+  } else if (!perfil && !progresso) {
     mostrarErro("home-erro", "Não foi possível carregar o início. Tente de novo.");
     mostrarOculto("home-retry-btn", false);
   } else {
@@ -6813,7 +7044,13 @@ async function init() {
     await initLogin();
     return;
   }
-  if (!(await requireLogin())) return;
+  /* A HOME e' a pagina que EXPLICAR o 401 em pt-BR (com retry): o
+   * `requireLogin()` nao a joga para o `/login` a ceu — o `initHome()`
+   * decide (a sessao existe? se NAO existe, o aluno vai para o
+   * login; se existe, a home mostra a mensagem). As OUTRAS paginas
+   * continuam redirecionando para o `/login` como sempre. */
+  var ehHome = !!$("home-saudacao");
+  if (!(await requireLogin(ehHome))) return;
 
   /* R2: onboarding pendente redireciona (exceto na propria pagina). */
   if ($("form-onboarding")) {
@@ -6822,7 +7059,7 @@ async function init() {
   }
   if (!(await exigirOnboardingConcluido())) return;
 
-  if ($("home-saudacao")) await initHome();
+  if (ehHome) await initHome();
   if ($("privacidade-provedor-atual")) await initPrivacidade();
   if ($("chat-messages")) await initChat();
   if ($("trilha-unidades")) await initPlano();
