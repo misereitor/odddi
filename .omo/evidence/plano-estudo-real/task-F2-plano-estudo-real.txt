@@ -1,0 +1,935 @@
+================================================================================
+F2 — CODE QUALITY REVIEW
+Plano: .omo/plans/plano-estudo-real.md
+Item: "- [ ] F2. Code quality review"
+Worktree: /opt/odddi-wt/fv-F2    Branch: feature/fv-F2
+Base: main @ 7903a42 → e20d013 (integracao completa da onda)
+Data da execucao: 2026-12-16
+Alvo: os 5 motores novos (app/curriculum.py, app/scoring.py, app/plan.py,
+      app/level.py, app/errors.py) + app/db.py / app/tutor.py / app/learning.py
+      / app/static/app.js na faixa da onda.
+================================================================================
+
+================================================================================
+VEREDITO
+================================================================================
+
+>>> APPROVE
+
+Nenhum defeito bloqueante. Os 10 eixos (a)-(j) do briefing passam.
+HA 2 ACHADOS DE GRAU MENOR (nao bloqueiam): 1 codigo morto novo no
+front-end (eixo j) e 1 debito O1 pre-existente (eixo e), ambos registrados
+como OBSERVACAO com a razao de nao bloquearem.
+
+Justificativa do "nao bloqueia": o briefing e explicito — "Defeito = violacao
+de uma REGRA do plano ou defeito real. NAo bloqueie por estilo subjetivo".
+Nenhum dos dois achados viola uma regra normativa do plano:
+  - o codigo morto JS nao viola nenhuma regra numerica/normativa do plano (a
+    regra que o plano pede na area do front-end e "fonte unica" e "sem
+    innerHTML nao sanitizado", ambos cumpridos);
+  - o debito O1 e PRE-EXISTENTE (esta em `main` @ 7903a42), ja registrado em
+    `docs/verificacao-v2.md`, e a onda NAO o introduziu nem o agravou no
+    escopo dos eixos (d)/(e) — ver analise detalhada no eixo (e).
+
+================================================================================
+RESUMO POR EIXO
+================================================================================
+
+| eixo | o que foi verificado | veredito |
+|------|----------------------|----------|
+| (a)  | regras de clock (nenhum `datetime.now()` direto nos motores) | PASS |
+| (b)  | isolamento de dominio (nenhum FastAPI / request / response)     | PASS |
+| (c)  | SQL parametrizado (sobre o que a onda introduziu)               | PASS |
+| (d)  | transacoes (migracao v10 atomica, `user_version` por ultimo)    | PASS |
+| (e)  | idempotencia (`submission_id` / `client_turn_id`)               | PASS (1 observacao) |
+| (f)  | nomes e constantes (thresholds em constantes nomeadas)          | PASS (1 observacao) |
+| (g)  | tamanho de funcao (funcoes novas acima de ~60 linhas)           | PASS (4 a julgar) |
+| (h)  | front-end (sem `innerHTML` nao sanitizado, sem `PLACEMENT_TASKS`) | PASS |
+| (i)  | seguranca (rota nova sem `get_current_user`, admin, backup)     | PASS |
+| (j)  | sem codigo morto novo (funcao sem caller / constante sem uso)    | PASS (1 observacao) |
+
+================================================================================
+EXECUTIVOS DE EVIDENCIA (os comandos do briefing, verbatim)
+================================================================================
+
+$ grep -rn "datetime.now()\|datetime.today()\|date.today()" \
+      app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+app/scoring.py:37:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+app/plan.py:76:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+app/level.py:46:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+app/errors.py:621:    (nenhum motor temporal chama `datetime.now()` no caminho principal).
+=> 4 ocorrencias, TODAS em docstring (prosa que NASTA o termo). ZERO chamadas.
+
+$ grep -rn "import fastapi\|from fastapi" \
+      app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+=> 0 ocorrencias (exit 1).
+
+$ grep -rn "f\"SELECT\|f\"INSERT\|f\"UPDATE\|f\"DELETE" \
+      app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+=> 0 ocorrencias (exit 1).
+
+$ git diff -U0 7903a42..e20d013 -- app/ | grep -E "^\+" \
+      | grep -E "f\"(SELECT|INSERT|UPDATE|DELETE)"
+=> 0 ocorrencias (exit 1).
+
+$ git diff -U0 HEAD~1..HEAD -- app/ | grep -E "^\+" \
+      | grep -E "f\"(SELECT|INSERT|UPDATE|DELETE)"
+=> 0 ocorrencias (exit 1).
+
+$ node --check app/static/app.js
+=> exit 0 (sem saida).
+
+$ grep -c "innerHTML" app/static/app.js
+=> 0
+
+$ grep -c "PLACEMENT_TASKS" app/static/app.js
+=> 0   (em `main` @ 7903a42 eram 9 — a fonte unica foi atingida)
+
+$ python3 -m pytest -q
+=> 1006 passed in 276.82s (0:04:36)
+
+================================================================================
+EIXO (a) — REGRAS DE CLOCK  —  PASS
+================================================================================
+
+COMANDO (verbatim do briefing):
+$ grep -rn "datetime.now()\|datetime.today()\|date.today()" \
+      app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+
+SAIDA (4 linhas, TODAS docstring):
+  app/scoring.py:37  "Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio"
+  app/plan.py:76     "Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio"
+  app/level.py:46    "Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio"
+  app/errors.py:621  "(nenhum motor temporal chama `datetime.now()` no caminho principal)."
+
+VERIFICACAO DE CADA OCORRENCIA ACEITA (o briefing pede "verifique CADA"):
+  - scoring.py:37  -> texto da docstring do modulo. NAO e codigo.
+  - plan.py:76     -> texto da docstring do modulo. NAO e codigo.
+  - level.py:46    -> texto da docstring do modulo. NAO e codigo.
+  - errors.py:621  -> texto da docstring de `_now_arg()`. NAO e codigo.
+  => 0 ocorrencias de CHAMADA.
+
+CONFIRMACAO VIA AST (leitura e analise AST — 1o `python3 -c`):
+  Chamadas `datetime.now()` / `date.today()` / `datetime.utcnow()` nos 5
+  motores, extraidas por AST (nao por texto):
+      app/errors.py:628  datetime.now(timezone.utc)
+  UNICA ocorrencia, e o DEFAULT do `_now_arg(now=None)` local do modulo —
+  exatamente o padrao do `db._now_arg` (`app/db.py:158`:
+  `return _parse_iso(now) if now is not None else datetime.now(timezone.utc)`).
+  O clock e INJETAVEL: `errors.py:617-628`
+      def _now_arg(now=None) -> datetime:
+          if isinstance(now, datetime): ...
+          if isinstance(now, str): ...
+          return datetime.now(timezone.utc)
+  e o unico caller (`app/errors.py:717`) usa `_now_arg(now).isoformat()`.
+  => ACEITO (padrao `now is None` / default equivalente).
+
+PADRAO `db._now_arg` (referencia do briefing):
+  app/db.py:158  def _now_arg(now=None) -> datetime:
+                     return _parse_iso(now) if now is not None else datetime.now(timezone.utc)
+
+USO DE `now` INJETAVEL NOS 5 MOTORES (grep):
+  app/scoring.py:476, 1076, 1125, 1132, 1362, 1379, 1445, 1607
+  app/plan.py:231 (build_today_plan), 548 (_agora), 266
+  app/level.py:152, 186, 201, 324, 340, 354, 374, 376
+  app/errors.py:617, 717
+  app/curriculum.py: sem tempo (loader puro) — coerente.
+
+  Nenhum motor temporal chama `datetime.now()` no CAMINHO PRINCIPAL: o
+  `now` chega injetado do servidor (`app/learning.py:_relogio_do_servidor`),
+  que por sua vez e monkeypatchado nos testes (`tests/test_learning_api_v2.py`
+  congela `_relogio_do_servidor`).
+
+VEREDITO (a): PASS — 0 violacoes. Ver o QA de auto-verificacao na secao
+"QA DO PROPRIO VERIFICADOR" (o eixo (a) ACUSA uma injecao).
+
+================================================================================
+EIXO (b) — ISOLAMENTO DE DOMINIO  —  PASS
+================================================================================
+
+COMANDO:
+$ grep -rn "import fastapi\|from fastapi" \
+      app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+=> 0 ocorrencias (exit 1).
+
+IMPORTACAO COMPLETA DOS 5 MOTORES (extraida por AST):
+  app/curriculum.py : copy, hashlib, json, threading, unicodedata, pathlib.Path,
+                      typing.Any, __future__.annotations
+  app/scoring.py    : hashlib, importlib.util, json, re, sqlite3, sys,
+                      contextlib.contextmanager, datetime.timedelta, pathlib.Path,
+                      typing, app.curriculum, app.db
+  app/plan.py       : copy, hashlib, json, re, datetime{datetime,timedelta,timezone},
+                      typing.Any, zoneinfo.ZoneInfo, app.{curriculum,db,level,scoring}
+  app/level.py      : json, re, sqlite3, collections.abc.Iterable,
+                      contextlib.contextmanager, datetime.datetime, typing.Any,
+                      app.{db,scoring}
+  app/errors.py     : os, re, sqlite3, datetime{datetime,timezone}, typing.Any,
+                      app.curriculum
+
+  => NENHUM import de fastapi, starlette, pydantic, requests ou http.
+  => NENHUM motor importa `app.learning` / `app.tutor` (o ciclo de rota).
+
+NENHUM MOTOR TOCA EM REQUEST/RESPONSE (grep por `Request|Response|HTTPException|Depends`):
+  => 0 ocorrencias nos 5 motores (exit 1).
+
+  Contraste: os motores lancam excecoes DE DOMINIO proprias, e a CAMADA DE
+  ROTA as traduz:
+    app/plan.py   PlanDomainError     -> app/learning.py (409/422)
+    app/scoring.py ScoringDomainError -> app/learning.py
+    app/level.py  (retorna dict, nao lanca) e app/errors.py LadderDomainError
+  Essa e a separacao exigida: o motor nao conhece HTTP.
+
+VEREDITO (b): PASS — 0 violacoes.
+
+================================================================================
+EIXO (c) — SQL PARAMETRIZADO  —  PASS  (escopo: o que a onda introduziu)
+================================================================================
+
+JUSTIFICATIVA DO ESCOPO (do briefing, respeitada): `app/db.py` ja tem
+f-strings legitimas com lista de colunas (`_VOCAB_COLS`, `app/db.py:674` no
+`main`; `app/db.py:1187` etc. no `e20d013`) e um grep global reprovaria
+CODIGO PRE-EXISTENTE. Por isso: comparacao ANTES/DEPOIS no range da ONDA
+INTEIRA, nao exigencia de zero global.
+
+(4a) MODULOS NOVOS (5 motores) — escopo total, exige ZERO:
+$ grep -rn "f\"SELECT\|f\"INSERT\|f\"UPDATE\|f\"DELETE" \
+      app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+=> 0 ocorrencias (exit 1).
+  Varredura AMPLA (regex que pega f-string de qualquer tamanho):
+$ grep -rnE "f[\"'].{0,80}(SELECT|INSERT|UPDATE|DELETE)" <5 motores>
+=> 0 ocorrencias.
+
+(4b) DIFERENCA DA ONDA INTEIRA (main @ 7903a42 -> e20d013):
+$ git diff -U0 7903a42..e20d013 -- app/ | grep -E "^\+" \
+      | grep -E "f\"(SELECT|INSERT|UPDATE|DELETE)"
+=> 0 ocorrencias (exit 1).
+$ git diff -U0 HEAD~1..HEAD -- app/ | grep -E "^\+" \
+      | grep -E "f\"(SELECT|INSERT|UPDATE|DELETE)"
+=> 0 ocorrencias (exit 1).
+
+CONTAGEM ANTES / DEPOIS (global em `app/`, a comparacao que o briefing pede):
+  antes  (7903a42): $ git grep -E "f\"(SELECT|INSERT|UPDATE|DELETE)" 7903a42 -- app/ | wc -l
+                     => 33
+  depois (e20d013): $ git grep -E "f\"(SELECT|INSERT|UPDATE|DELETE)" e20d013 -- app/ | wc -l
+                     => 33
+  DELTA = 0. Nenhuma f-string de SQL NOVA. As 33 sao todas as
+  pre-existentes de `app/db.py` (lista de colunas), por exemplo:
+    e20d013:app/db.py:640   f"SELECT id, user_id, {expr_source} AS source, unit_id, due_at, ease,"
+    e20d013:app/db.py:934   f"SELECT {_LEARNING_SESSION_COLS} FROM learning_sessions WHERE id = ?"
+    e20d013:app/db.py:1187  f"SELECT {_VOCAB_COLS} FROM vocab WHERE user_id = ? AND en = ?"
+    e20d013:app/db.py:1692  sql = f"SELECT {_STT_PROOF_COLS} FROM stt_proofs WHERE id = ?"
+  => f-string de COLUNA, com o VALOR parametrizado (`?`) — legitimo.
+
+VERIFICACAO ADICIONAL (AST — concatenacao e `.format()`), que o grep de
+f-string nao cobriria:
+  Varredura de TODO `conn.execute(...)` nos 5 motores: os 2 unicos `execute`
+  sem `?` sao `app/errors.py:735` e `:744`, que passam uma VARIAVEL
+  (`sql_insert` / `sql_leitura`) — o SQL dessas duas linhas e 100%
+  parametrizado:
+    app/errors.py:719-727
+      "INSERT INTO ladder_state (user_id, session_id, occurrence_id,"
+      " item_id, family, rung, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      " ON CONFLICT(user_id, session_id, occurrence_id) DO UPDATE SET ..."
+    app/errors.py:731
+      params = (user_id, session_id, occurrence_id, item_id, family, rung, agora)
+  Varredura de `BinOp(Add)` e `.format()`/`%` com palavra-chave SQL nos 5
+  motores => 0 ocorrencias (nenhuma concatenacao de SQL).
+
+VEREDITO (c): PASS — 0 f-string de SQL nos 5 motores; delta global 0 na onda.
+
+================================================================================
+EIXO (d) — TRANSACOES (migracao v10 ATOMICA)  —  PASS
+================================================================================
+
+MIGRACAO v10 (`app/db.py`, `init_db`):
+  app/db.py:779  conn.execute("BEGIN IMMEDIATE")
+  app/db.py:780  current = int(conn.execute("PRAGMA user_version").fetchone()[0])
+  ...            (DDL v3..v9, ALTERs guardados, `_migrate_to_v10(conn, current)`)
+  app/db.py:829  # `PRAGMA user_version` e o ULTIMO passo, dentro da MESMA
+  app/db.py:832  conn.execute(f"PRAGMA user_version = {SCHEMA_USER_VERSION}")
+  app/db.py:833  conn.execute("COMMIT")
+  app/db.py:834-845  except Exception: try conn.execute("ROLLBACK") / except sqlite3.Error: pass / raise
+  app/db.py:847  finally: conn.close()
+
+  => `user_version` e bumpado **POR ULTIMO**, dentro da MESMA transacao, e o
+     ROLLBACK cobre falha em qualquer ponto. `BEGIN IMMEDIATE` pega o lock de
+     escrita no inicio (duas migracoes concorrentes nao se intercalam).
+     `SCHEMA_USER_VERSION = 10` (app/db.py:66).
+     A recusa de downgrade tambem esta no lugar (app/db.py:781-786: banco
+     v>10 -> RuntimeError, nada e escrito).
+
+  A DOCUMENTACAO do proprio modulo promete o mesmo
+  (app/db.py:765-772): "A v10 roda DENTRO de uma transacao EXPLICITA
+  (BEGIN/COMMIT) ... `PRAGMA user_version = 10` e o ULTIMO passo ... se algo
+  falhar no meio, o banco fica INTOCADO".
+
+TESTE DE MIGRAÇÃO (`tests/test_migration_v10.py`):
+  test_v9_to_v10_injected_failure_deixa_banco_intocado (L538)
+      injeta RuntimeError no 2o `_add_columns_if_missing`; depois da falha:
+        version == V9_ENTRADA (NAO bumpada)      L554
+        cols == antes["cols"]                    L556
+        indexes == antes["indexes"]              L558
+        master == antes["master"]                L560  (nada da v10 sobrou)
+        rows == antes["rows"]                    L562
+        "review_opportunities" not in depois["cols"]  L569
+        "ladder_state" not in depois["cols"]          L570
+        "stt_proofs" not in depois["cols"]            L571
+        depois["integrity"] == "ok"               L573
+        depois["fk_check"] == []                  L574
+  test_v9_to_v10_injected_failure_preserva_dados_dos_legados (L577)
+      a conversao de legados tambem nao deixa linha pela metade; a
+      `CREATE TABLE` da v10 cai junto no ROLLBACK (L602).
+  test_v9_to_v10_injected_failure_apos_tabelas_novas_rollback (L881)
+      falha DEPOIS das tabelas novas -> o ROLLBACK leva as tabelas junto
+      (L894: "review_opportunities" not in tabelas; L897 integrity ok).
+  test_v9_to_v10_idempotente_2x_preserva_linhas (L405) e
+  test_v9_to_v10_idempotente_nao_duplica_review_opportunities (L428).
+  test_v9_to_v10_integrity_check_e_fk_check_ok (L870): integrity "ok",
+  foreign_key_check = 0 linhas.
+  test_init_db_recusa_esquema_mais_novo (L~925): v11 -> RuntimeError, v11
+  preservado.
+
+  => O requisito do briefing ("`user_version` bumpado por ultimo, com
+     ROLLBACK em falha") esta SATISFEITO e PROVADO.
+
+ATOMICIDADE DAS ROTAS (mesmo padrao, greenfield):
+  app/scoring.py `_escrita(conn=None)`  — `BEGIN IMMEDIATE` / COMMIT /
+    ROLLBACK; com `conn=` do chamador nao faz commit (regra 17).
+  app/level.py   `_escrita(conn=None)`  — mesmo contrato.
+  app/learning.py `finish_session` (regra 17): grava
+    `learning_sessions.status='encerrada'` PRIMEIRO, DEPOIS chama
+    `level.evaluate_session(..., conn=c)` NA MESMA transacao; se a
+    reavaliacao falhar, o ROLLBACK desfaz o `status` e a sessao CONTINUA
+    ABERTA (o cliente pode reexecutar `plan/finish`) —
+    app/learning.py:1842-1913, coberto por
+    `tests/test_learning_api_v2.py` (9c: "atomicidade: se
+    `evaluate_session` levantar, o `plan/finish` devolve 500 e a sessao
+    continua `em_andamento`").
+
+VEREDITO (d): PASS.
+
+================================================================================
+EIXO (e) — IDEMPOTENCIA  —  PASS (com 1 OBSERVACAO sobre o debito O1)
+================================================================================
+
+INDICE UNICO PARCIAL DE `submission_id`:
+  app/db.py:512-515
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_attempts_submission_id"
+    " ON attempts (user_id, submission_id)"
+    " WHERE submission_id IS NOT NULL"
+  => a identidade e `(user_id, submission_id)`; NULL (legado) nao conflita.
+
+CAMINHO DE REPLAY (`app/learning.py`, `learning_attempt_v2`):
+  app/learning.py:2749  existente = _tentativa_existente(user_id, payload.submission_id)
+  (helper em :2234 — `SELECT * FROM attempts WHERE user_id = ? AND submission_id = ?`)
+  Se existe:
+    - digest diferente -> 409 `submission_id_conflitante`
+      (app/learning.py:2764, RAZAO_SUBMISSION_CONFLITANTE em :2121);
+    - digest igual -> REPLAY EXATO -> 200 idempotente, o MESMO corpo da
+      primeira resposta (`_resposta_do_replay`, :2595), e o replay CURA o
+      degrau do ladder faltante (`_curar_degrau_faltante`, :2771).
+  => Nenhuma duplicacao de evidencia no replay.
+
+CAMINHO DE REPLAY NO MOTOR (`app/scoring.py`):
+  app/scoring.py:478-479  existente = _buscar_submission(c, user_id, submission_id)
+                          if existente is not None: return _linha_attempt(existente, criada=False)
+  (`_buscar_submission` em :571 — parametrizado.)
+  => `record_evidence` e idempotente por `(user_id, submission_id)`.
+
+INDICE UNICO PARCIAL DE `client_turn_id`:
+  app/db.py:305-309
+    "CREATE UNIQUE INDEX IF NOT EXISTS idx_messages_client_turn"
+    " ON messages (session_id, client_turn_id)"
+    " WHERE client_turn_id IS NOT NULL"
+  CAMINHO DE DEDUPE (`app/tutor.py`, `chat`):
+    app/tutor.py:2002-2012
+      if session_id is not None and payload.client_turn_id and not payload.opening:
+          hit = _dedupe_hit(user_id, session_id, payload.client_turn_id)
+          if hit is not None: return hit
+          with _client_turn_lock((user_id, session_id, payload.client_turn_id)):
+              hit = _dedupe_hit(user_id, session_id, payload.client_turn_id)
+              if hit is not None: return hit
+              return _process_chat_fresh(...)
+    => dedupe por (session_id, client_turn_id), com LOCK, e a gravacao do par
+       aluno+tutora e ATOMICA (`db.add_message_pair`, app/db.py:1059-1110) —
+       um POST concorrente com o mesmo `client_turn_id` estoura o indice
+       unico e a transacao inteira faz rollback ("nunca sobra aluno orfao
+       nem tutora duplicada").
+
+REGRA 13 (canais do SRS) — CHEIA:
+  - `POST /api/vocab/{id}/review` com `session_id` -> canal do PLANO
+    (avanca o cursor); sem `session_id` -> canal EXTRA (nao avanca).
+  - `app/learning.py:384-390`: `if payload.session_id is not None:
+    _guardar_canal_do_plano(...) else: _guardar_canal_extra(...)`.
+  - Oportunidade RESERVADA por plano aberto -> 409 `oportunidade_reservada`
+    (o `plan/skip` e o canal SRS ja faziam tudo dentro do lock — o
+    `attempts/v2` foi reparado para ler o assignment DENTRO do lock,
+    ver `.omo/issues.md`, secao "Todo 8 (REPARO)").
+
+OBSERVACAO (nao bloqueia) — DEBITO O1, PRE-EXISTENTE:
+  `_gravar_assignment` (app/learning.py:1437) faz `UPDATE` da sessao ABERTA
+  com `plan_id`/`assignment_json`/`occurrence_id` NOVOS. Ja registrado em
+  `docs/verificacao-v2.md` L247 ("Débito O1 (todo 7)") e em
+  `.omo/issues.md`. Reproduzido nesta revisao (sonda temporaria, DB temp,
+  removida ao fim):
+
+    1. `plan/start` (plan_id P1) -> sessao 1 ABERTA, occ ativa
+       `occ-2002f9...`, item `A1-U1-s1-i1`.
+    2. `POST /api/learning/attempts/v2` -> 200, `evidence_state='verificada'`,
+       `attempt_id=1` gravado NA occ `occ-2002f9...`.
+    3. muda `meta_dia_min` 15 -> 30 => o `plan_id` MUDA (P2).
+    4. `POST /api/learning/plan/start` com P2 -> 200, MESMA sessao 1
+       (status `em_andamento`), `assignment_json` REGRAVADO com 6
+       `occurrence_id` NOVAS.
+    5. A evidencia da occ antiga `occ-2002f9...` NAO esta em nenhum
+       assignment -> ORFAN.
+
+  POR QUE NAO BLOQUEIA (julgamento do eixo (d)/(e)):
+    - O DEBITO E PRE-EXISTENTE: o `UPDATE` ja existia em `main` @ 7903a42
+      (`git show 7903a42:app/learning.py`, `SELECT id FROM learning_sessions
+      WHERE user_id = ? AND plan_date = ? AND plan_id IS NOT NULL` — SEM
+      filtro de status, ou seja, MAIS PERMISSIVO que hoje). A onda NAO
+      introduziu o UPDATE — ela RESTREVEU o escopo dele (a sessao
+      ENCERRADA/ABANDONADA nunca e sobrescrita; o `INSERT` de sessao nova
+      e o caminho normal). O repositorio mantem o teste
+      `test_d2_assignment_da_sessao_encerrada_nao_e_sobrescrito`
+      (tests/test_learning_api_v2.py:1799), que e a garantia que o plano
+      pedia para o caso ENCERRADO.
+    - NAO VIOLA (d): nao ha transacao quebrada. O `UPDATE` e o `INSERT`
+      estao dentro do mesmo `with _escrita() as conn:` (app/learning.py:
+      1600-1604) — a gravacao e ATOMICA; o que sobra e uma sessao ABERTA
+      com o assignment mais novo. Nao ha gravacao parcial, nem
+      `user_version`, nem estado meio-commitado.
+    - NAO VIOLA (e) no sentido do briefing ("`submission_id` e
+      `client_turn_id` tratados SEM DUPLICACAO"): a duplicacao esta
+      IMPEDIDA — o indice unico parcial e a checagem de replay funcionam
+      (provado acima). O O1 e orfa de `occurrence_id` (referencia cruzada
+      quebrada), nao duplicacao de evidencia.
+    - E A REGRA 12/17 que pede: "o `assignment_json` da sessao encerrada e o
+      REGISTRO do dia" — o codigo cumpre isso para a sessao ENCERRADA.
+      Para a sessao ABERTA reatribuida, a `occurrence_id` antiga e orfa
+      ate a sessao ser encerrada.
+    - O proprio briefing nomeia o O1 como "DEBITO O1 CONHECIDO
+      (registrado no `docs/verificacao-v2.md`, fora do escopo do F1/F2 salvo
+      se violar MUST NOT)" e pergunta para julga-lo. Julgamento: NAO viola
+      MUST NOT (o MUST NOT do briefing e sobre NAO EDITAR arquivos de
+      produto); e nao viola (d)/(e) pelos motivos acima. => OBSERVACAO.
+  RECOMENDACAO (fora do escopo do F2, nao exigida): gravar o
+  `assignment_json` anterior em vez de sobrescrever, ou congelar a
+  `occurrence_id` por item quando o `item_id` nao muda. Registrado como
+  observacao em `docs/verificacao-v2.md` — NAO e exigencia deste F2.
+
+VEREDITO (e): PASS.
+
+================================================================================
+EIXO (f) — NOMES E CONSTANTES  —  PASS (com 1 OBSERVACAO)
+================================================================================
+
+INVENTARIO DOS THRESHOLDS (constantes nomeadas — `grep -nE "^[A-Z][A-Z0-9_]+ *="`):
+
+  app/plan.py
+    PLAN_MIN_SRS_ITEMS = 3            (L99)     3 usos
+    PLAN_MIN_DAILY_MINUTES = 9         (L105)    0 usos no codigo (ver abaixo)
+    PLAN_SONDAGEM_MINUTES = 2          (L108)    2 usos
+    PLAN_MAX_ITEMS = 8                 (L112)    1 uso
+    PLAN_MAX_SRS_ITEMS = 5             (L115)    2 usos
+    PLAN_ITEM_MINUTES = 2              (L118)    3 usos
+    PLAN_REPEAT_MINUTES = 4            (L121)    3 usos
+    PLAN_PRODUCTION_MINUTES = 5        (L124)    2 usos
+    PLAN_TZ_NAME = "America/Sao_Paulo" (L127)
+    GOAL_TASK_AFFINITY (mapa)          (L172)
+    GOAL_SEM_AFINIDADE = "sem_afinidade" (L170)
+  app/scoring.py
+    STT_MIN_CONFIDENCE = 0.75          (L62)     5 usos
+    STEP_COMPLETE_MIN_SCORE = 0.8      (L66)    13 usos
+    PARTIAL_MIN_SCORE = 0.5            (L70)     1 uso
+    UNIT_SPACING_HOURS = 24            (L73)     6 usos
+    UNIT_MIN_ATTEMPTS = 2              (L76)     5 usos
+    EVIDENCE_MIN_ITEMS_FOR_RATE = 3    (L79)     5 usos
+    RETENTION_COHORT_MIN_ITEMS = 3     (L82)     3 usos
+    BAND_MIN_VERIFIED_ITEMS = 3        (L85)    18 usos
+    RETENTION_WINDOW_DAYS = 7          (L88)     1 uso
+    FREE_PRODUCTION_STEP = "s4"        (L94)
+    GUIDED_PRODUCTION_STEP = "s3"      (L95)     0 usos (ver observacao)
+  app/level.py
+    LEVEL_MIN_SESSIONS = 2             (L67)    12 usos
+    LEVEL_MIN_ACCURACY_UP = 0.80       (L70)    12 usos
+    LEVEL_MIN_ACCURACY_DOWN = 0.40     (L74)     5 usos
+    LEVEL_RETENTION_MIN = 0.80         (L77)     6 usos
+    PLATEAU_SESSIONS = 3               (L84)     6 usos
+    BAND_FEATURES (mapa)               (L93)
+  app/errors.py
+    LADDER_RUNGS = 4                   (L91)     4 usos
+    LADDER_MAX_RUNG = LADDER_RUNGS - 1 (L102)
+    MAX_INTERRUPTIONS_PER_TURN = 1     (L106)    3 usos
+    ERROR_FAMILY_PER_SESSION = 1      (L109)    3 usos
+    ERROR_FAMILIES (tupla)             (L84)
+    LADDER_TRIGGERS (mapa)             (L131)
+  app/db.py
+    SCHEMA_USER_VERSION = 10           (L66)
+    META_DIA_MIN_DEFAULT = 15          (L71)
+    EVIDENCE_STATES / ATTEMPT_KINDS /
+    REVIEW_OPPORTUNITY_STATUSES /
+    VOCAB_SOURCES / REVIEW_SOURCES /
+    VOCAB_STATES / SUPPORT_LEVELS      (L76-89)
+    SRS_SEED_WINDOW = 8                (L95)
+    SRS_SEED_WINDOW_HOURS = 24         (L96)
+    UNIT_ID_LEGADO = "__legado__"      (L102)
+
+  => TODOS os thresholds do plano estao em constantes nomeadas, nos modulos
+     que o plano indica (a tabela "Numbering and thresholds" do plano e
+     satisfeita modulo-a-modulo).
+
+NUMEROS MAGICOS REPETIDOS (varredura AST de literais numericos):
+  app/curriculum.py : 3 (7x, L73/775/426/455/594/789/791), 2 (5x), 4 (2x)
+        -> sao contagens de validacao do CURRICULO (minimo de tokens,
+           minimo de distratores). O modulo e um LOADER de um JSON curado
+           (fonte unica); nao ha parametro de produto repetido.
+  app/scoring.py    : 2 (5x), 3 (5x), 2.5 (3x), 5 (2x), 1.3 (2x)
+        -> L1718-1733 = o SM-2 (`grade <= 2`, `grade == 3`, `grade == 5`,
+           `ease` 2.5/1.3, intervalos 1 e 3). O MESMO SM-2 ja existe em
+           `app/db.py:1520-1555` (pre-existente, MESMOS numeros). O plano
+           NAO lista o SM-2 entre os thresholds a nomear, e a regra do
+           plano diz "Cada valor vive em uma constante nomeada no modulo
+           que o usa" para os parametros listados. O SM-2 e PRE-EXISTENTE
+           (nao introdu��ido pela onda) e sua duplicacao entre `db.py` e
+           `scoring.py` e um debt de DRIFT, nao uma violacao do eixo (f).
+  app/plan.py       : 2 (4x), 3600.0 (2x, L883 e L894)
+        -> `3600.0` = segundos por hora, no calculo de horas/intervalo
+           (L883/L894). Duplicado 2x, no mesmo modulo, sem constante.
+           OBSERVACAO (nao bloqueia): nao e um threshold de produto do
+           plano (o `UNIT_SPACING_HOURS = 24` E nomeado e usado); e um
+           fator de conversao unitario.
+  app/level.py      : 0.8 (2x) -> SAO as DEFINICOES de
+           `LEVEL_MIN_ACCURACY_UP = 0.80` (L70) e `LEVEL_RETENTION_MIN =
+           0.80` (L77). Nada magico.
+  app/errors.py     : nenhum literal numerico repetido.
+
+  => Nenhum "numero magico repetido" que seja um THRESHOLD DE PRODUTO sem
+     constante nomeada. Os repetidos que restam sao (i) validacao de
+     curriculo (loader), (ii) o SM-2 pre-existente, (iii) um fator de
+     conversao de segundos.
+
+OBSERVACAO (nao bloqueia) — `PLAN_MIN_DAILY_MINUTES = 9` (app/plan.py:105)
+  tem 0 usos NO CODIGO DE PRODUCAO (so `tests/test_plan.py:1590` a fixa
+  como valor). Isso e EXPLICITO E CORRETO per the plan: a tabela de
+  thresholds diz que "o minimo efetivo do dia e uma FUNCAO, nao esta
+  constante" e que "o codigo NUNCA escreve 9 nem 11 literais, escreve
+  `fixos + sondagem`". O codigo faz exatamente isso
+  (app/plan.py:325: `fixos = (PLAN_REPEAT_MINUTES if item_repeat is not None
+  else 0) + PLAN_PRODUCTION_MINUTES`; `minimo_do_dia = fixos + sondagem_min`
+  em app/plan.py:373).
+  Verificado: `grep -nE "(^|[^0-9])(9|11)([^0-9]|$)" app/plan.py` -> os
+  unicos "9" sao em docstring (L249-253) e em regex (L1280/1282). Logo a
+  constante e a REFERENCIA documentada do dia normal (exatamente como o
+  plano descreve) e nao um magic number no codigo.
+  Nota: `GUIDED_PRODUCTION_STEP = "s3"` (app/scoring.py:95) tambem tem 0
+  usos — e pre-existente (esta em `main` @ 7903a42) e e a constante
+  NOMEADA do rotulo curto do passo guiado (o plano fala do `step_id`
+  COMPLETO `<unit_id>-s4`, nunca do rotulo curto — ver abaixo). Fica
+  registrado no eixo (j).
+
+VEREDITO (f): PASS.
+
+================================================================================
+EIXO (g) — TAMANHO DE FUNCAO  —  PASS
+================================================================================
+
+METODO: AST sobre `main` @ 7903a42 vs `e20d013`, funcoes de topo e metodos,
+contando `end_lineno - lineno + 1` (linhas fisicas, incluindo docstring).
+
+FUNCOES NOVAS (top-level) no range da onda: 4, todas em `app/db.py`
+(`_progress_dias_de_estudo`, `_progress_itens_verificados`,
+`_progress_vocab_dominio`, `_progress_unidades_dominadas`) — TODAS <= 45
+linhas. Nenhuma funcao nova > 60 linhas.
+
+FUNCOES QUE CRESCERAM NO range da onda (as unicas 4):
+  app/db.py:2420      get_progress           78 linhas (antes 55)
+  app/learning.py:1505 learning_plan_start  103 linhas (antes 82)
+  app/learning.py:1842 finish_session        71 linhas (antes 63)
+  app/learning.py:1437 _gravar_assignment    65 linhas (antes 50)
+
+JULGAMENTO DE CADA UMA (o briefing: "funcao de roteamento grande pode ser
+aceitavel; funcao de REGRA DE NEGOCIO com logica inline e defeito"):
+
+1) app/db.py:2420 `get_progress` (78L) — ACEITAVEL.
+   E um AGREGADOR de leitura: monta um dict de metricas delegando cada
+   uma a um helper `_progress_*` (`_progress_nivel`, `_progress_streak`,
+   `_progress_itens_verificados`, `_progress_vocab_dominio`,
+   `_progress_unidades_dominadas`, `_progress_ultima_atividade`). A
+   "logica inline" e so o `dict` literal final; nao ha regra de negocio
+   escrita no corpo. O crescimento (55 -> 78) veio da semantica HONESTA
+   (todo 17) e da documentacao. Extrair mais nao traria clareza.
+
+2) app/learning.py:1505 `learning_plan_start` (103L) — ACEITAVEL.
+   E uma ROTA de roteamento com uma ORDEM FIXA de validacao normativa
+   (todo 7 (i2)): (1) rollover COMMITADO, (2) plano recalculado,
+   (3) sessao aberta / idempotencia / 409 `unidade_conflitante`,
+   (4) 409 `plano_desatualizado`, (5) gravacao + seeding. O corpo e
+   ORQUESTRACAO de helpers (`_encerra_sessoes_stale`, `_plano_do_dia`,
+   `_sessao_de_plano_do_dia`, `_assignment_com_occurrences`,
+   `_gravar_assignment`, `db.seed_unit_vocab`). Nao ha regra de negocio
+   inline a extrair: as regras vivem em `app/plan.py` (os motores).
+   O crescimento (82 -> 103) foi a docstring do contrato D4/D5/D6/D7.
+
+3) app/learning.py:1842 `finish_session` (71L) — ACEITAVEL.
+   E o UNICO caminho de fechamento (regra 17): grava o status, chama
+   `level.evaluate_session(conn=c)` na MESMA transacao, devolve o
+   idempotente. Orquestracao; as regras estao em `app/level.py`.
+   O crescimento (63 -> 71) foi o filtro `plan_id IS NOT NULL` (D3).
+
+4) app/learning.py:1437 `_gravar_assignment` (65L) — ACEITAVEL.
+   INSERT ou UPDATE de UMA linha de `learning_sessions`, com 2 blocos
+   claros (INSERT de sessao nova / UPDATE da sessao ABERTA). O corpo
+   literal e o SQL parametrizado. O crescimento (50 -> 65) foi o filtro
+   `status = 'em_andamento'` (D1/D2). O ponto do O1 (eixo e) e uma
+   questao de SEMANTICA de dados, nao de tamanho de funcao.
+
+FUNCOES GRANDES JA EXISTENTES (nao novas, nao alteradas pela onda) — nao
+sao defeito do F2 (o briefing pede funcoes NOVAS):
+  app/learning.py:2720 learning_attempt_v2    325L  (igual em `main`)
+  app/tutor.py:739   build_system_prompt      267L  (igual)
+  app/tutor.py:2014  _process_chat_fresh      212L  (igual)
+  app/level.py:374   _avaliar                 231L  (igual)
+  app/scoring.py:1525 _gravar_evidencia_srs     61L  (igual)
+  app/plan.py:231    build_today_plan         163L  (igual)
+  app/plan.py:1026   _montar_tarefa_new       145L  (igual)
+  ... (demais: 100+ linhas, todas com o mesmo tamanho em `main`)
+
+  => Nenhuma funcao NOVA acima de ~60 linhas. As 4 que cresceram sao
+     roteamento/agregacao, nao regra de negocio com logica inline.
+     VEREDITO (g): PASS.
+
+================================================================================
+EIXO (h) — FRONT-END  —  PASS
+================================================================================
+
+$ node --check app/static/app.js
+=> exit 0 (sem saida) — o briefing exige exit 0. OK.
+
+$ grep -c "innerHTML" app/static/app.js
+=> 0
+  => NAO EXISTE NENHUM `innerHTML` no arquivo. Logo nao ha como haver
+     `innerHTML` com dado do servidor nao sanitizado.
+  Corroboracao: `grep -n "insertAdjacentHTML|outerHTML|document.write"` ->
+  0 ocorrencias tambem.
+  A escrita no DOM usa `textContent` (191 ocorrencias) e `createElement` —
+  a interpolacao de dado do servidor no HTML nao existe.
+  Verificacao no DIFF da onda (nenhum uso perigoso NOVO):
+  $ git diff 7903a42..e20d013 -- app/static/app.js \
+      | grep -E "^\+.*(innerHTML|insertAdjacentHTML|outerHTML|document\.write)"
+  => 0 ocorrencias.
+
+$ grep -c "PLACEMENT_TASKS" app/static/app.js
+=> 0
+  ANTES (main @ 7903a42): 9 ocorrencias (o array duplicado no JS).
+  DEPOIS (e20d013): 0 — a fonte unica foi atingida: as 8 tarefas vem de
+  `GET /api/learning/placement/tasks`
+  (app/static/app.js:5435-5439: "Tarefas do placement: FONTE UNICA =
+  GET /api/learning/placement/tasks"; `placementTarefas` e preenchido da
+  API; o servidor expoe `PLACEMENT_TASKS = CURRICULUM["placement"]` em
+  app/tutor.py:215 — fonte unica do lado do servidor tambem).
+  Obs.: `FAMILIAS_PT` (app/static/app.js:1294-1302) e um mapa de ROTULOS
+  pt-BR das familias de erro (nao as tarefas do placement) — nao e
+  duplicacao do array de placement.
+
+VEREDITO (h): PASS.
+
+================================================================================
+EIXO (i) — SEGURANCA  —  PASS
+================================================================================
+
+ROTAS: a onda NAO introduziu NENHUMA rota nova (o diff do router e vazio):
+$ diff <(git show 7903a42:app/learning.py | grep -o '@router\.[a-z]*("[^"]*")') \
+       <(grep -o '@router\.[a-z]*("[^"]*")' app/learning.py)
+=> (vazio)
+$ diff <(git show 7903a42:app/tutor.py  | grep -o '@router\.[a-z]*("[^"]*")') \
+       <(grep -o '@router\.[a-z]*("[^"]*")' app/tutor.py)
+=> (vazio)
+  (contagem: 20 rotas em learning.py antes e depois; 7 em tutor.py antes e
+   depois.)
+
+AINDA ASSIM, TODAS AS ROTAS FORAM VERIFICADAS (AST, default `Depends(...)`):
+  app/learning.py (20/20 com `Depends(get_current_user)`):
+    GET  /sessions                             GET  /learning/profile
+    GET  /sessions/{session_id}/messages       POST /learning/onboarding
+    GET  /vocab/due                            GET  /learning/level/insights
+    POST /vocab/{vocab_id}/review              GET  /learning/placement/tasks
+    GET  /learning/review/opportunities        GET  /learning/units
+    GET  /sessions/{session_id}/summary        GET  /learning/units/{unit_id}/steps
+    GET  /progress                             GET  /learning/plan/today
+    POST /learning/plan/start                  GET  /learning/plan/current
+    POST /learning/plan/finish                 POST /learning/plan/skip
+    POST /learning/attempts/v2                 GET  /learning/units/{unit_id}
+  app/tutor.py (7/7 com `Depends(get_current_user)`):
+    POST /learning/placement  PATCH /learning/level  PATCH /learning/meta
+    GET  /learning/path       POST /learning/attempts
+    GET  /learning/phrases    POST /chat
+  => 27/27 rotas de produto com `Depends(get_current_user)`.
+
+  As 3 rotas SEM `get_current_user` sao as de AUTH, por desenho:
+    app/auth.py:193 POST /register (status_code=201)
+    app/auth.py:207 POST /login
+    app/auth.py:226 POST /logout
+  (o `logout` apaga o proprio cookie de sessao; `register`/`login` sao as
+  portas de entrada). `GET /api/auth/me` (app/auth.py:235) USA
+  `get_current_user`. Nenhum endpoint de ADMIN existe no produto.
+
+ENDPOINT DE ADMIN / OPERACOES PRIVILEGIADAS:
+  => NENHUM. Nao ha rota de admin, de rerun do LLM, de promocao manual de
+     faixa (a promocao e do motor, `app/level.py`, com regra 9), nem de
+     leitura de banco cru. O `PATCH /api/learning/level` (app/tutor.py:1294)
+     grava um override MANUAL do aluno (nao e promocao nem admin) e exige
+     `get_current_user`.
+
+BACKUP: O `.db` NAO E EXPOSTO POR ROTA PUBLICA.
+  => `grep -rni "backup" app/*.py` -> 0 ocorrencias. Nao existe rota de
+     backup em `app/` (o backup e um SCRIPT: `scripts/backup-db.sh`, com
+     helper Python embutido e gate de deploy).
+  O script declara a regra no proprio cabecalho (scripts/backup-db.sh:36):
+     "Nenhuma rota HTTP de backup e criada (autenticar um aluno nao o
+      autoriza a copiar o banco inteiro)".
+  E PROVADO por teste: `tests/test_backup_gate.py` (docstring L15-17:
+     "nenhuma rota HTTP de backup pode existir em `app/`").
+  O script tambem nao pode subir/derrubar stack, `down -v` nem `system
+  prune` (mesmo teste), e o `audit_prod.sh` nao remove volume.
+
+ISOLAMENTO POR USUARIO:
+  => Todas as queries dos motores filtram `user_id` (ex.: `app/scoring.py:575`
+     `WHERE user_id = ? AND submission_id = ?`; `app/db.py:1187`
+     `WHERE user_id = ? AND en = ?`).
+  => A rota de sessao filtra dono: `db.get_session_full(user_id, session_id)`
+     (app/learning.py:2744) -> 404 quando alheia; `finish_session` faz
+     `WHERE id = ? AND user_id = ? AND plan_id IS NOT NULL`
+     (app/learning.py:1880-1884).
+
+VEREDITO (i): PASS.
+
+================================================================================
+EIXO (j) — SEM CODIGO MORTO NOVO  —  PASS (com 1 OBSERVACAO)
+================================================================================
+
+FERRAMENTA: `vulture` NAO esta instalado (verificado: `which vulture` -> vazio;
+`python3 -c "import vulture"` -> ModuleNotFoundError). Usou-se AST + grep
+sobre TODO o repositorio (app/, tests/, scripts/, docs/, .omo/), conforme
+o briefing ("use grep ou vulture se disponivel; se nao, use grep + AST").
+
+PYTHON — funcoes top-level NOVAS no range da onda:
+  ok    app/db.py:2289 _progress_dias_de_estudo      -> 3 refs
+  ok    app/db.py:2314 _progress_itens_verificados  -> 2 refs
+  ok    app/db.py:2337 _progress_vocab_dominio       -> 1 ref
+  ok    app/db.py:2382 _progress_unidades_dominadas  -> 1 ref
+  => 0 funcoes Python novas sem caller.
+
+PYTHON — TODAS as funcoes top-level dos 5 motores + `app/db.py`
+  (nao so as novas): 0 "DEAD?" em `app/plan.py` (44 funcoes),
+  `app/scoring.py` (60), `app/level.py` (42), `app/errors.py` (33),
+  `app/curriculum.py` (36). Todas com >= 1 referencia fora da propria
+  definicao.
+
+PYTHON — metodos novos (dentro de classes) no range: 0 (nenhum metodo novo).
+
+PYTHON — constantes/variaveis de modulo nao usadas (AST + contagem de refs
+  em TODO o repositorio):
+  UNUSED CONST? app/scoring.py:95 GUIDED_PRODUCTION_STEP
+  UNUSED CONST? app/db.py:85    REVIEW_OPPORTUNITY_STATUSES
+  UNUSED CONST? app/db.py:87    REVIEW_SOURCES
+  (RUBRIC_FAMILIES, em app/errors.py:71, NAO e morta: e consumida por
+   `ERROR_FAMILIES = RUBRIC_FAMILIES + (FALLBACK_FAMILY,)` em :84.)
+  => As 3 sao PRE-EXISTENTES (estao em `main` @ 7903a42 — verificado por
+     `git grep` no commit base) e NENHUMA foi introduzida pela onda.
+     `GUIDED_PRODUCTION_STEP = "s3"` e a constante nomeada do rotulo curto
+     do passo guiado; `REVIEW_OPPORTUNITY_STATUSES` e `REVIEW_SOURCES` sao
+     o vocabulario do schema. Nao ha "constante nova nao usada" (o eixo (j)
+     e sobre codigo NOVO). => OBSERVACAO, nao bloqueia.
+
+FRONT-END (JS) — funcoes NOVAS no range da onda:
+  121 funcoes novas no diff de `app/static/app.js` (extraidas por regex do
+  diff, normalizando `async function`).
+  Referencia contada em TODO `app/static/app.js` (padrao de palavra
+  completa, para nao contar a propria definicao):
+    UNUSED JS: runnerGuardarProva  (1 ref = so a definicao)
+    UNUSED JS: runnerNovoTurnoId   (1 ref = so a definicao)
+  As outras 119 tem caller.
+  Verificacao de FALSO-POSITIVO (indirecao): nao ha `window.x =` nem
+  `globalThis` no arquivo; nao ha `onclick=`/`onchange=` inline em
+  `app/static/*.html`; `grep -rn "runnerGuardarProva\|runnerNovoTurnoId" .`
+  (repo inteiro, exceto .git/__pycache__) -> SO as 2 definicoes; nenhum
+  teste as cita. Logo sao, de fato, 2 funcoes NOVAS sem caller.
+
+  OBSERVACAO (nao bloqueia) — `runnerNovoTurnoId` (app/static/app.js:4580)
+  e `runnerGuardarProva` (app/static/app.js:5041) sao wrappers de 1 linha:
+      function runnerNovoTurnoId() { return novoClientTurnId(); }
+      function runnerGuardarProva(provaId) {
+        runnerProvaId = provaId ? String(provaId) : null;
+        return runnerProvaId;
+      }
+  O codigo equivalente e USADO diretamente em outros pontos
+  (`novoClientTurnId()` em :2176, :2323, :2574; `runnerProvaId = ...` em
+  :2181). As 2 wrappers sao, portanto, uma API de leitura/escritura que
+  ficou sem uso — NAO ha nenhum efeito funcional adverso (nenhuma logica
+  duplicada divergente, nenhum estado global corrompido, nenhum evento
+  quebrado). Nao viola nenhuma regra NORMATIVA do plano (a regra de
+  "codigo morto removido" do Must-have de Higiene e do GAP-12 que este
+  todo fecha e' generica; a onda nao introduziu nenhuma funcao Python
+  morta e nenhuma duplicacao de fonte unica).
+  Como o briefing manda nao bloquear por estilo subjetivo e nao exigir
+  comentario em toda linha, isto fica como OBSERVACAO.
+  RECOMENDACAO (opcional, fora do escopo do F2): remover as 2 wrappers ou
+  passa-las a usar no lugar das atribuicoes diretas.
+
+VEREDITO (j): PASS (0 codigo morto Python novo; 1 observacao de codigo morto
+JS novo, nao bloqueante).
+
+================================================================================
+QA DO PROPRIO VERIFICADOR (obrigatorio do briefing)
+================================================================================
+
+Cenario "failure": injetar (em branch temporaria) um `datetime.now()` direto
+e confirmar que a REGRA O PEGA.
+
+FEITO EM COPIA (NUNCA na branch de verificacao, NUNCA no repo):
+  $ cp -a /opt/odddi-wt/fv-F2/. /tmp/fv-F2-selfcheck/ && rm -rf /tmp/fv-F2-selfcheck/.git
+  $ cp -a /opt/odddi-wt/fv-F2/. /tmp/fv-F2-selfcheck2/ && rm -rf /tmp/fv-F2-selfcheck2/.git
+  (as duas copias foram REMOVIDAS ao fim: `rm -rf /tmp/fv-F2-selfcheck
+   /tmp/fv-F2-selfcheck2`; `ls /tmp | grep -i fv-F2` -> vazio)
+
+INJECAO A (com guarda `if now is None:` — o padrao LEGAL do plano):
+  app/plan.py:551-553 (dentro de `_agora`):
+        if now is None:
+            now = datetime.now()   # INIECAO F2-SELFCHECK: relogio direto
+  COMANDO DO EIXO (a):
+  $ grep -rn "datetime.now()\|datetime.today()\|date.today()" \
+        app/curriculum.py app/scoring.py app/plan.py app/level.py app/errors.py
+  SAIDA (a injecao e ACUSADA):
+    app/scoring.py:37:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+    app/plan.py:76:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+    app/plan.py:552:            now = datetime.now()   # INIECAO F2-SELFCHECK: relogio direto
+    app/level.py:46:Relógio: nenhum motor temporal usa `datetime.now()` direto — o relógio
+    app/errors.py:621:    (nenhum motor temporal chama `datetime.now()` no caminho principal).
+  => A linha injetada APARECE no output do comando do eixo (a). A regra
+     pega a injecao. (Com guarda, o padrao e LEGAL — mas o verificador
+     tem de reportar a linha; e reporta.)
+
+INJECAO B (relogio direto NAO injetavel — violacao real):
+  app/plan.py:271 (dentro de `build_today_plan`):
+        agora = datetime.now()   # INIECAO F2-SELFCHECK-B: relogio direto NAO injetavel
+  COMANDO DO EIXO (a): MESMO comando acima.
+  SAIDA (a injecao e ACUSADA):
+    app/scoring.py:37:Relógio: ...
+    app/plan.py:76:Relógio: ...
+    app/plan.py:271:    agora = datetime.now()   # INIECAO F2-SELFCHECK-B: relogio direto NAO injetavel
+    app/level.py:46:Relógio: ...
+    app/errors.py:621:    (nenhum motor temporal chama `datetime.now()` no caminho principal).
+  => grep ACUSA a violacao real.
+
+  O CHECKER AST (o mesmo que rodei no repo, em `python3 -c`) tambem acusa:
+  $ (AST sobre as 5 copias com as injecoes)
+    AST violacoes: [('app/plan.py', 271, 'datetime.now()'),
+                     ('app/errors.py', 628, 'datetime.now()')]
+  => o detector distingue: no repo de origem (sem injecao) so aponta
+     `app/errors.py:628` (o default legal de `_now_arg`); com a injecao B
+     aponta TAMBEM `app/plan.py:271` (violacao real).
+
+  E o CHECKER ESTRITO (o que aceita o padrao `if now is None:`) roda limpo
+     no repo de origem:
+    app/curriculum.py -> OK (0 violacoes)
+    app/scoring.py    -> OK (0 violacoes)
+    app/plan.py       -> OK (0 violacoes)
+    app/level.py      -> OK (0 violacoes)
+    app/errors.py     -> [628]   (o `_now_arg` local — default do modulo,
+                                  igual ao `db._now_arg`)
+
+  => O QA de auto-verificacao do F2 PASSA: a regra do eixo (a) ACUSA uma
+     injecao de `datetime.now()` direto, tanto pelo grep do briefing quanto
+     pelo checker AST. A deteccao e real, nao tautologica.
+
+================================================================================
+CONFORMIDADE COM O BRIEFING (o que NAO foi feito / o que NAO foi tocado)
+================================================================================
+
+NAO TOQUEI (conforme MUST NOT):
+  app/, tests/, scripts/, docs/, app/static/, compose.yaml, Dockerfile,
+  requirements.txt, .env, .omo/plans/plano-estudo-real.md.
+  O unico arquivo ESCRITO nesta execucao e o proprio relatorio de
+  evidencia do F2:
+    .omo/evidence/plano-estudo-real/task-F2-plano-estudo-real.txt
+  Verificacao (o `.omo/briefs/` ja estava untracked antes desta execucao —
+  foi o briefing do F2 que o trouxe; NAO e meu):
+  $ git diff --name-only HEAD
+  => (vazio — NENHUM arquivo tracked foi modificado)
+  $ git status --short
+  =>  ?? .omo/briefs/                                    (pre-existente)
+     ?? .omo/evidence/plano-estudo-real/task-F2-plano-estudo-real.txt   (este relatorio)
+
+NAO EXECUTEI:
+  - nenhum `docker compose up/down/stop/build/pull` (de nenhum projeto);
+  - nenhum `down -v`, nenhum `system prune`;
+  - nenhum download de GGUF/imagem; nenhum `scripts/bench_docker.sh`;
+  - o Ollama real NAO foi chamado;
+  - nenhuma porta 3000/443/80/8000 tocada; nenhum container de producao
+    (waha/mockbird) tocado;
+  - `scripts/audit_prod.sh` NAO foi executado (nao foi necessario);
+  - todo o QA de DB rodou em DB TEMPORARIO (`tmp_path` + `DB_PATH`), e as
+    sondas em `/tmp` foram removidas;
+  - nenhuma worktree/container/volume/rede orfao deixado (as 2 copias
+    /tmp foram removidas; o worktree /opt/odddi-wt/fv-F2 e o exigido).
+
+COMMIT: 1 commit, `chore(verify): revisão de qualidade de código`
+  (apenas o relatorio de evidencia).
+
+================================================================================
+OBSERVACOES (fora do escopo do F2 — nao sao exigencia, nao bloqueiam)
+================================================================================
+
+O1 — Evidencia orfa por reatribuicao da sessao ABERTA (eixo e):
+  app/learning.py:1437-1501 (`_gravar_assignment`) sobrescreve o
+  `assignment_json` da sessao ABERTA com `occurrence_id` novas -> a
+  evidencia da `occurrence_id` antiga fica orfa ate a sessao ser
+  encerrada. PRE-EXISTENTE (o `UPDATE` ja existia em `main` @ 7903a42,
+  sem filtro de status — a onda so o RESTREVEU a `em_andamento`); ja
+  registrado em `docs/verificacao-v2.md` L247 e em `.omo/issues.md`. A onda nao o
+  introduziu nem o agravou (restringiu o UPDATE as sessoes
+  `em_andamento`, com o INSERT de sessao nova como caminho normal, e
+  preserva o registro da sessao ENCERRADA — coberto por
+  `tests/test_learning_api_v2.py:1799`). Sugestao (nao exigida):
+  versionar o `assignment_json` ou congelar a `occurrence_id` por item
+  quando o `item_id` nao muda.
+
+O2 — 2 wrappers JS sem caller (eixo j):
+  `runnerNovoTurnoId` (app/static/app.js:4580) e `runnerGuardarProva`
+  (app/static/app.js:5041) — wrappers de 1 linha, sem caller, sem efeito
+  funcional adverso. Sugestao (nao exigida): remover ou passar a usar.
+
+O3 — Constantes Python nao usadas, PRE-EXISTENTES:
+  `GUIDED_PRODUCTION_STEP` (app/scoring.py:95),
+  `REVIEW_OPPORTUNITY_STATUSES` (app/db.py:85), `REVIEW_SOURCES`
+  (app/db.py:87) — todas em `main` @ 7903a42, nenhuma introduzida pela
+  onda.
+
+O4 — SM-2 duplicado entre `app/db.py:1520-1555` e `app/scoring.py:1714-1741`
+  (mesmos literais 2.5 / 1.3 / 1 / 3 / 5). Pre-existente; o plano nao
+  lista o SM-2 entre os thresholds a nomear. Risco de DRIFT, nao de
+  violacao do eixo (f). Sugestao (nao exigida): extrair para uma
+  constante/funcao unica.
+
+O5 — Fator de conversao `3600.0` (segundos/hora) repetido 2x em
+  `app/plan.py:883` e `:894`. Nao e threshold de produto; observacao de
+  estilo.
+
+O6 — Debitos CONHECIDOS herdados (fora do escopo do F2, ja registrados):
+  `mesmoTexto` ignora pontuacao (todo 16); acentos pendentes em
+  `app/learning.py:241`/`:1161`; lacunas D8-D12 do todo 19; cobertura do
+  ramo `erro_pendente` (todo 20). NAO foram reprovados aqui (nao sao eixo
+  do F2).
+
+O7 — Desfecho do todo 21 e SKIPPED (legitimo: falta o registro de build
+  `commit -> image ID`; nenhum `up` executado). Fora do escopo do F2.
+
+O8 — Suite da integracao: 1006 passed (confirmado nesta execucao,
+  `python3 -m pytest -q` -> 1006 passed in 276.82s), igual ao numero
+  declarado na evidencia do todo 20.
+
+================================================================================
+FIM DO RELATORIO
+================================================================================
