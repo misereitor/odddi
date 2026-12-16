@@ -2172,12 +2172,23 @@ async function aoPararGravacao() {
     /* (todo 15 (7c)) A IDENTIDADE do turno: o `client_turn_id` (que
      * vira `submission_id`) e o `session_id` da sessao de PLANO vaem
      * no `/api/stt` — sem eles a prova nasceria sem dono e a submissao
-     * seria 422 (a voz quebraria em vez de degradar). */
+     * seria 422 (a voz quebraria em vez de degradar).
+     *
+     * A identidade do TURNO DE FALA e a `novoClientTurnId()`: ela viaja
+     * como `submission_id` quando a fala vira a resposta do passo (a
+     * transcricao editavel). A identidade do ENVIO e a
+     * `runnerNovoEnvioId()` (via `runnerIdentidadeDoEnvio`) — ela e
+     * outra: o envio por TEXTO nunca compartilha a identidade com o
+     * turno falado. */
     var turnoId = novoClientTurnId();
     var sessaoPlano = runnerSessaoId;
     var dados = await transcreverGravacao(blob, { client_turn_id: turnoId, session_id: sessaoPlano });
     clearInterval(procTimer);
     transcricaoTurnoId = turnoId;
+    /* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
+     * `/api/stt` devolveu e que vai na submissao) — ela e guardada
+     * direto no estado (`runnerProvaId`) e consumida no payload
+     * (`if (provaId) corpo.stt_proof_id = String(provaId);`). */
     runnerProvaId = dados && dados.stt_proof_id ? String(dados.stt_proof_id) : null;
     transcriptState = {
       transcript: dados.transcript || "",
@@ -4378,7 +4389,12 @@ var runnerEnvioPendente = null; /* {submission_id, response, action} */
  * e reutilizada por outro envio). */
 var runnerUltimaIdentidadeEnviada = null;
 
-/* O `submission_id` de um envio novo (unico por tentativa). */
+/* O `submission_id` de um envio novo (unico por tentativa).
+ *
+ * A identidade do TURNO DE FALA (o `client_turn_id` do STT) e a
+ * `novoClientTurnId()` — ela viaja como `submission_id` quando a fala
+ * vira a resposta do passo. A identidade do ENVIO e esta aqui: ela e
+ * gerada por envio e nunca e compartilhada com o turno falado. */
 function runnerNovoEnvioId() {
   return novoClientTurnId();
 }
@@ -4572,13 +4588,6 @@ function runnerItemFechado(item) {
 function runnerItemIdAtivo(item) {
   if (!item) return "";
   return String(item.item_id || "");
-}
-
-/* A identidade do turno de FALA (o `client_turn_id` do STT) — ela
- * viaja como `submission_id` quando a fala e a resposta do passo.
- * (A identidade do ENVIO e a `runnerNovoEnvioId`.) */
-function runnerNovoTurnoId() {
-  return novoClientTurnId();
 }
 
 /* ---------- o desenho do runner ---------- */
@@ -4898,6 +4907,8 @@ function runnerPayloadDeItem(resposta, submissionId, acao, provaId, repair) {
     submission_id: submissionId,
     action: acao,
   };
+  /* O `stt_proof_id` da fala transcrita (a prova que o `/api/stt`
+   * devolveu e que vai na submissao). */
   if (provaId) corpo.stt_proof_id = String(provaId);
   if (repair) corpo.repair = true;
   return corpo;
@@ -5034,13 +5045,6 @@ function runnerFeedbackDoPasso() {
   var el = $("runner-feedback");
   if (el && el.textContent) return el.textContent;
   return "Resposta enviada.";
-}
-
-/* (todo 15 (7c)) O `stt_proof_id` da fala transcrita (a prova que o
- * `/api/stt` devolveu e que vai na submissao). */
-function runnerGuardarProva(provaId) {
-  runnerProvaId = provaId ? String(provaId) : null;
-  return runnerProvaId;
 }
 
 /* "Tentar de novo": o reparo (repair: true) com uma `submission_id`
