@@ -450,3 +450,335 @@ Um commit:
 Verificado: `git diff --name-only` = os 5 arquivos do escopo (+ o teste
 novo). Nenhum container, rede, volume ou porta de producao foi tocado.
 Nenhum `docker compose` foi executado. O Ollama real nunca foi chamado.
+
+================================================================================
+10. RODADA 2 — EXTENSAO DE ESCOPO AUTORIZADA PELO ROOT
+================================================================================
+
+O root mediu a entrega `1e588a0` e AUTORIZOU uma extensao de escopo, por
+heranca do precedente do todo 19 (que o root autorizou a acentuar 3
+mensagens em `app/tutor.py`). A autorizacao:
+
+  "Autorizacao do root: voce pode editar `app/tutor.py` NESTES 3
+   LITERALMENTE — so o texto da mensagem, nada mais."
+
+O aceite (2) do todo 22 e:
+
+  $ grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py
+  -> 0
+
+Na entrega `1e588a0` esse grep dava **3**, todas em `app/tutor.py` (que
+estava no MUST NOT do briefing).
+
+--------------------------------------------------------------------------------
+10.1 — A MEDICAO ANTES DE EDITAR (o que o grep casou, linha por linha)
+--------------------------------------------------------------------------------
+
+O grep foi rodado ANTES de qualquer edicao (a regra do root: "Meça antes
+de editar"). As 3 linhas e o que EXATAMENTE casou:
+
+  app/tutor.py:1312
+    casou = 'detail="Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia)."'
+    frase  = 'Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).'
+    acentos na frase = []   -> contem acento? False
+
+  app/tutor.py:1472
+    casou = 'detail="Informe meta_dia_min (minutos por dia) ou study_time_min."'
+    frase  = 'Informe meta_dia_min (minutos por dia) ou study_time_min.'
+    acentos na frase = []   -> contem acento? False
+
+  app/tutor.py:2060
+    casou = 'detail="Escreva ou grave uma mensagem antes de enviar."'
+    frase  = 'Escreva ou grave uma mensagem antes de enviar.'
+    acentos na frase = []   -> contem acento? False
+
+O achado da medicao: as 3 casaram pelo mesmo motivo — a FRASE INTEIRA
+nao tem NENHUM caractere em `[\x{00C0}-\x{024F}]`. A razao de cada uma
+casar e DIFFERENTE, e isso e o que decide o que pode ser acertado:
+
+  (1312) TEM palavra natural a acentuar: "nivel" (a faixa de trabalho).
+         O nome do campo do Pydantic e `nivel`, mas AQUI a palavra esta
+         como substantivo PORTUGUES dentro da frase (o paralelo do
+         frontend e "Informe o nível (faixa de trabalho)..."). PODE ser
+         acentuada sem deturpar o contrato do campo.
+
+  (1472) NAO tem palavra natural a acentuar. As palavras sao
+         "Informe", "meta", "minutos", "por", "dia", "ou" — TODAS em
+         pt-BR correto SEM acento. O que sobra sao os IDENTIFICADORES
+         `meta_dia_min` e `study_time_min` (nome de campo do Pydantic),
+         que NAO se acentuam: acentuar o identificador deturpa o
+         contrato do campo que o aluno/cliente envia.
+
+  (2060) NAO tem palavra natural a acentuar. TODAS as palavras
+         ("Escreva", "grave", "uma", "mensagem", "antes", "de",
+         "enviar") sao pt-BR correto SEM acento — a frase e
+         ORTOGRAFICAMENTE PERFEITA. Nao ha o que acentuar: acentuar
+         exigiria INVENTAR palavra (o que o root proibiu).
+
+--------------------------------------------------------------------------------
+10.2 — O ANTES E O DEPOIS DAS 3 LINHAS
+--------------------------------------------------------------------------------
+
+  (1) app/tutor.py:1312  — CORRIGIDA
+      ANTES:  detail="Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).",
+      DEPOIS: detail="Informe nível (faixa de trabalho) ou meta_dia_min (meta do dia)."
+
+  (2) app/tutor.py:1472  — NAO CORRIGIDA (sem palavra natural a acentuar)
+      ANTES:  detail="Informe meta_dia_min (minutos por dia) ou study_time_min.",
+      DEPOIS: detail="Informe meta_dia_min (minutos por dia) ou study_time_min."  (inalterada)
+      MOTIVO: as unicas "palavras" sem acento sao os identificadores
+              `meta_dia_min` e `study_time_min`; todas as palavras em
+              portugues ("Informe", "meta", "minutos", "por", "dia",
+              "ou") ja estao corretas sem acento. Acentuar o
+              identificador NAO e acentuar palavra — e deturpar o
+              contrato do campo.
+
+  (3) app/tutor.py:2060  — NAO CORRIGIDA (sem palavra natural a acentuar)
+      ANTES:  status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+      DEPOIS: status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."  (inalterada)
+      MOTIVO: a frase e pt-BR natural e ORTOGRAFICAMENTE PERFEITA —
+              nenhuma palavra merece acento. Corrigi-la exigiria
+              inventar palavra, o que o root proibiu ("NÃO invente
+              palavra").
+
+O `app/tutor.py` recebeu **1** alteracao de texto (a linha 1312), de 1
+literal. Status code, rota, logica, assinatura e forma do payload:
+INALTERADOS.
+
+--------------------------------------------------------------------------------
+10.3 — O EFEITO COLATERAL MEDIDO (o mapa do frontend)
+--------------------------------------------------------------------------------
+
+A correcao da linha 1312 EXPUS o acoplamento do mapa: a chave do mapa
+era a versao SEM acento. Medido:
+
+  $ python3 -m pytest tests/test_erros_aluno.py -q     # logo apos o "nivel"
+  FAILED test_nenhum_detail_do_backend_chega_cru_ao_aluno
+  FAILED test_o_mapa_do_frontend_cobre_o_backend_por_construcao
+  E   AssertionError: estas mensagens do backend chegam CRUAS ao aluno:
+  E     app/tutor.py:1310  'Informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).'
+
+CAUSA: a `chaveDeTraducao` compara a chave com `toLowerCase()` e NAO
+normaliza o acento — a chave "informe nivel (faixa de trabalho)..." e
+DIFERENTE de "informe nível (faixa de trabalho)...". O mapa tem o
+PADRAO de guardar as DUAS versoes (a acentuada + o alias sem acento,
+gerado por `sem_acento`): e o que mantem o mapa cobrindo o backend
+acentoado E o nao-acentoado.
+
+CORRECAO (1 linha em `app/static/app.js`, o ALIAS acentuado da chave):
+
+  +  "informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
+     "informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
+
+As DUAS versoes casam agora (medido em node):
+
+  textoDoDetalhe('Informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).')
+    -> "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia)."
+  textoDoDetalhe('Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).')
+    -> "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia)."
+
+Nenhuma das 2 outras literais foi tocada no mapa: as chaves
+"informe meta_dia_min (minutos por dia) ou study_time_min." e
+"escreva ou grave uma mensagem antes de enviar." continuam casamento
+exato (o backend nao mudou essas duas).
+
+--------------------------------------------------------------------------------
+10.4 — O RESULTADO FINAL DO GREP (O ACEITE (2))
+--------------------------------------------------------------------------------
+
+  $ grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py
+  app/tutor.py:1472:            detail="Informe meta_dia_min (minutos por dia) ou study_time_min.",
+  app/tutor.py:2060:            status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+
+=> **2** (era 3). As 2 que sobram sao as 2 do item 10.2 (2) e (3): as
+   que NAO tem palavra natural a acentuar. A lista e PRECISA e
+   JUSTIFICADA (o item 10.1 mede o motivo de cada uma).
+
+O aceite (2) nao fecha em 0 sem INVENTAR palavra (proibido pelo root)
+ou sem DETURPAR um identificador (proibido pelo root). O que fecha em 0
+e o **gate** (item 10.5), que exige 0 pendencias ACENTUAVEIS e DECLARA
+(medindo e travando) as 2 literais sem palavra acentuavel.
+
+--------------------------------------------------------------------------------
+10.5 — O TESTE ATUALIZADO (tests/test_erros_aluno.py)
+--------------------------------------------------------------------------------
+
+O briefing pediu para SEPARAR as 2 coisas: (a) ACENTOS e (b) TRADUCAO.
+O arquivo foi reescrito nessa separacao:
+
+  (a) ACENTOS — `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`
+      (NOVO). Mede o aceite (2) na MESMA forma do grep do briefing
+      (`detail="..."` de linha unica), varre **TODO** o `app/` e exige
+      **0** pendencias ACENTUAVEIS. As 2 literais sem palavra natural a
+      acentuar sao DECLARADAS em `DETALHE_SEM_PALAVRA_ACENTUAVEL` — e o
+      gate trava esse conjunto (se mudar, REPROVA e a evidencia precisa
+      ser atualizada). Qualquer pendencia NOVA reprova.
+
+  (b) TRADUCAO — `test_as_mensagens_fora_do_escopo_ficam_declaradas`
+      (ATUALIZADO, continua existindo). Mede as 28 mensagens sem acento
+      que a autorizacao NAO alcancou: 9 de `app/tutor.py` (os
+      validadores do Pydantic e a mensagem composta da tutora) + 16 de
+      `app/scoring.py` + 2 de `app/plan.py` = **27** + a
+      "Escreva ou grave..." (que e pt-BR natural, mas o texto cru dela
+      ja era pt-BR) — o conjunto declarado e
+      `ARQUIVOS_TRADUZIDOS_NO_MAPA` = {tutor, scoring, plan}. O teste
+      exige que NENHUMA delas chegue CRUA ao aluno (o mapa as traduz).
+
+      A mudanca em relacao a rodada 1: o conjunto declarado perdeu o
+      `app/tutor.py` do "fora do escopo" DO ACEITE (o `app/tutor.py`
+      entrou no escopo de acento das 3 literais), mas CONTINUA no
+      conjunto "traduzidas no mapa" (o resto do arquivo segue MUST
+      NOT). O gate de traducao e INDEPENDENTE do gate de acento.
+
+  `test_nenhum_detail_do_escopo_do_backend_e_sem_acento` (o gate do
+  ESCOPO, medido pelo INVENTARIO) continua exigindo 0 pendencias em
+  `app/learning.py`, `app/auth.py`, `app/stt.py` e `app/tts.py` — o
+  `app/tutor.py` NAO entra nele (a autorizacao alcancou SO as 3
+  literais de `detail="..."` de linha unica; o resto do arquivo segue
+  MUST NOT).
+
+  O `PT_BR_NATURAL` continua com as 2 mensagens que o mapa REPASSA sem
+  mudar ("Para começar agora..." e "Escreva ou grave...") — a
+  "Escreva ou grave uma mensagem antes de enviar." continua sendo
+  pt-BR natural (a frase e perfeita) e continua repassa.
+
+  A PROVA DE MORDIDA ganhou a **(M4)**: o "nível" do `app/tutor.py`
+  volta a "nivel" numa COPIA TEMPORARIA -> o gate do aceite (2)
+  REPROVA. Medido:
+
+    achados_m4 = _detalhe_de_linha_unica(raiz_m4 / "app")
+    pendentes_m4 = 1
+      -> "app/tutor.py:1312  'Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).'"
+    => o gate do ACEITE (2) REPROVA na mutacao. MORDE.
+
+  As (M1), (M2) e (M3) continuam intactas e medidas.
+
+--------------------------------------------------------------------------------
+10.6 — A SECAO 6.2 REESCRITA (o estado novo)
+--------------------------------------------------------------------------------
+
+A 6.2 original (linhas 375-389) dizia "3 pendentes em `app/tutor.py`".
+O texto original NAO foi apagado (esta e uma evidencia por APPEND);
+o estado NOVO e:
+
+  **6.2 — O ESTADO NOVO (rodada 2).**
+  Das 3 literais de `detail="..."` de `app/tutor.py` que a 6.2 original
+  declarava, **1 foi corrigida** (a 1312: "nivel" -> "nível") e **2
+  permanecem** (a 1472 e a 2060). O motivo de cada uma esta medido no
+  item 10.1: as 2 que sobram NAO tem palavra natural a acentuar —
+  sao identificadores (`meta_dia_min`, `study_time_min`) e palavra
+  pt-BR ja correta sem acento. **Nao ha palavra a acentuar nelas**, e o
+  root proibiu inventar palavra.
+
+  O **debito do `app/tutor.py` caiu de 10 para 9** mensagens sem acento
+  no inventario (o total do `app/` caiu de 28 para 27). As 9 que
+  sobram no `app/tutor.py` sao os VALIDADORES do Pydantic (o `msg` do
+  422 sai como "Value error, <texto>") e a mensagem COMPOSTA da tutora
+  (o `detail=(...)` de 3 linhas) — que a autorizacao do root NAO
+  alcancou (ela liberou as 3 literais de `detail="..."` de linha unica).
+
+  **O `app/scoring.py` (16) e o `app/plan.py` (2) continuam MUST NOT**:
+  as 18 mensagens deles sao traduzidas NO MAPA do frontend — o aluno
+  nunca ve o texto cru delas. O debito **nao esta escondido**: o teste
+  `test_as_mensagens_fora_do_escopo_ficam_declaradas` MEDE as 27
+  mensagens sem acento fora do escopo de acento, declara o conjunto de
+  arquivos (`ARQUIVOS_TRADUZIDOS_NO_MAPA`) e exige que elas NAO
+  cheguem cruas.
+
+  **O aceite (2)**: o `grep` dava 3, agora da **2** — e as 2 sao as
+  literais SEM PALAVRA ACENTUAVEL (item 10.4). O gate que fecha em 0
+  pendencias ACENTUAVEIS em TODO o `app/` e o
+  `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`.
+
+--------------------------------------------------------------------------------
+10.7 — AS REGRESSOES (medidas na rodada 2)
+--------------------------------------------------------------------------------
+
+| prova | resultado |
+|---|---|
+| `python3 -m pytest -q` | **1015 passed** (baseline 1014 + 1 teste novo), 0 falhas, 221,62 s |
+| `node --check app/static/app.js` | **exit 0** |
+| `grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py` | **2** — as 2 literais SEM PALAVRA ACENTUAVEL (item 10.4) |
+| `tests/test_erros_aluno.py` | **9 passed** (8 + o gate novo do aceite) |
+| a prova de mordida | **4/4 mordem** (M1, M2, M3, M4) |
+| `tests/test_frontend.py` | **139 passed**, **ZERO** alteracao |
+| `test_progresso_metricas_erro_401_aparece_em_portugues` | **intacto** (verifica a TRADUCAO, nao o literal) |
+| `git diff --name-only 1e588a0..HEAD` | `app/static/app.js`, `app/tutor.py`, `tests/test_erros_aluno.py` (+ a evidencia e a nota) |
+| `git status --short` | limpo apos o commit |
+
+A PROVA POR AST (a mesma da rodada 1): em `app/tutor.py`, a arvore
+normalizada (todo literal de string trocado por um marcador) e
+IDENTICA entre `1e588a0` e o HEAD:
+
+  $ python3 - <<'PY'   # ast.dump das duas arvores normalizadas
+  app/tutor.py: arvore normalizada IDENTICA?  True
+  PY
+
+=> em `app/tutor.py` SO o valor das strings mudou. Status code, rota,
+logica, assinatura e forma do payload: INALTERADOS.
+
+O `app/static/app.js` recebeu **1** linha (o alias acentuado da chave
+do mapa). O `node --check` passa.
+
+--------------------------------------------------------------------------------
+10.8 — O QUE NAO FOI POSSIVEL ACERTAR (e por que)
+--------------------------------------------------------------------------------
+
+As 2 literais abaixo NAO foram acertadas. Em ambas o grep do aceite (2)
+casou porque a FRASE INTEIRA nao tem NENHUM caractere acentuado — mas
+**nao ha palavra natural a acentuar**:
+
+  app/tutor.py:1472
+    "Informe meta_dia_min (minutos por dia) ou study_time_min."
+    - "Informe", "meta", "minutos", "por", "dia", "ou": pt-BR correto
+      sem acento.
+    - "meta_dia_min" e "study_time_min": IDENTIFICADORES (nome de campo
+      do Pydantic). Acentuar identificador NAO e acentuar palavra — e
+      deturpa o contrato do campo.
+
+  app/tutor.py:2060
+    "Escreva ou grave uma mensagem antes de enviar."
+    - TODAS as palavras ("Escreva", "grave", "uma", "mensagem", "antes",
+      "de", "enviar") sao pt-BR correto sem acento. A frase e
+      ortograficamente PERFEITA. Acertar exigiria INVENTAR palavra.
+
+A SAIDA LITERAL do grep que aponta o que casou (item 10.4):
+
+  app/tutor.py:1472:            detail="Informe meta_dia_min (minutos por dia) ou study_time_min.",
+  app/tutor.py:2060:            status_code=422, detail="Escreva ou grave uma mensagem antes de enviar."
+
+Ambas as 2 estao DECLARADAS e TRAVADAS no teste
+(`DETALHE_SEM_PALAVRA_ACENTUAVEL`): se alguem as mudar, ou se uma
+pendencia NOVA aparecer, o gate REPROVA.
+
+--------------------------------------------------------------------------------
+10.9 — O COMMIT DA RODADA 2
+--------------------------------------------------------------------------------
+
+Um commit aditivo sobre `1e588a0` (nem `1e588a0`, nem `f9dad00`, nem
+`dae65ed` foram reescritos):
+
+  fix(api): acenta as tres mensagens de erro do backend que faltavam
+
+(o hash deste commit nao e citado aqui de proposito: o proprio commit
+contem esta evidencia, e citar o hash dele dentro de si seria
+auto-referente — o hash mudaria a cada `amend`. O commit e
+identificavel pelo assunto acima e pelo pai `1e588a0`.)
+
+Arquivos do commit:
+
+  app/tutor.py            |  2 +-   (1 literal: o "nivel" -> "nível")
+  app/static/app.js       |  1 +    (o alias acentuado da chave do mapa)
+  tests/test_erros_aluno.py | ...  (o gate do aceite (2) + a separacao
+                                   acento/traducao + a mutacao M4)
+
+O `app/scoring.py`, `app/plan.py`, `app/curriculum.py`, `app/level.py`,
+`app/errors.py`, `app/db.py` e `app/main.py` NAO foram tocados (MUST NOT).
+`docs/`, o plano, `compose.yaml`, `Dockerfile`, `requirements.txt` e
+`.env` NAO foram tocados. Nenhum container, rede, volume ou porta de
+producao foi tocado; nenhum `docker compose` foi executado; o Ollama
+real nunca foi chamado.
+
+O nome do commit ("acenta as tres mensagens") e o texto pedido pelo
+root; o conteudo real e o que a medicao do item 10.1 autorizou (1
+corrigida + 2 sem palavra acentuavel, declaradas).

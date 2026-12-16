@@ -790,6 +790,7 @@ var DETALHES_EXATOS = {
   "áudio não encontrado": "Não encontramos o áudio.",
   "unit_id não existe no currículo": "Esta unidade não existe no currículo.",
   "lesson_unit_id não existe no currículo": "Esta unidade não existe no currículo.",
+  "informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
   "informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).": "Informe o nível (faixa de trabalho) ou a meta diária (meta do dia).",
   "informe meta_dia_min (minutos por dia) ou study_time_min.": "Informe a meta diária (minutos por dia) ou o tempo de estudo.",
   "escreva ou grave uma mensagem antes de enviar.": "Escreva ou grave uma mensagem antes de enviar.",

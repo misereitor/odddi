@@ -140,3 +140,122 @@ esse texto). Declarado na evidencia.
 `compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`, `docs/`, o
 plano. Nenhum container/rede/volume/porta de producao tocado; nenhum
 `docker compose`; o Ollama real nunca foi chamado.
+
+---
+
+# Rodada 2 — extensao de escopo autorizada pelo root
+
+O root mediu a entrega `1e588a0` e AUTORIZOU editar `app/tutor.py` nas
+**3 literais** do aceite (2) — so o texto. A autorizacao herdou o
+precedente do todo 19 (o root ja tinha autorizado 3 acentos em
+`app/tutor.py` la).
+
+## O que a MEDICAO decidiu (e nao a instrucao)
+
+O briefing do root trazia 3 "correcoes exigidas", mas mandava MEDIR
+antes de editar. A medicao mostrou que **as 3 linhas casam pelo mesmo
+motivo** (a frase inteira sem nenhum caractere acentuado) e que o
+motivo e diferente em cada uma:
+
+| linha | palavra natural a acentuar? | decisao |
+|---|---|---|
+| 1312 `Informe nivel (faixa de trabalho)...` | **SIM** — "nivel" (substantivo pt-BR) | corrigida -> "nível" |
+| 1472 `Informe meta_dia_min (minutos por dia)...` | **NAO** — so identificadores | **deixada como esta** |
+| 2060 `Escreva ou grave uma mensagem antes de enviar.` | **NAO** — frase ja perfeita | **deixada como esta** |
+
+O grep do aceite (2) foi de **3 -> 2**. As 2 que sobram nao tem o que
+acentuar: acentuar `meta_dia_min` deturpa o contrato do campo, e
+inventar palavra foi proibido.
+
+## A armadilha que quase passou: o mapa do frontend
+
+Achar que era so trocar o texto no backend e **ERRADO**. O `nível`
+quebrou o gate de traducao:
+
+  FAILED test_nenhum_detail_do_backend_chega_cru_ao_aluno
+    app/tutor.py:1310  'Informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).'
+
+CAUSA: a `chaveDeTraducao` compara com `toLowerCase()` e **NAO**
+normaliza o acento. `"informe nivel ..."` e `"informe nível ..."` sao
+chaves DIFERENTES. O mapa guarda as DUAS versoes (a acentuada + o
+alias sem acento, gerado por `sem_acento`) — e por isso que acentuar o
+backend obriga a **acrescentar a chave acentuada no mapa**, nao a
+substituir.
+
+**Regra que fica:** quando voce acentua uma mensagem no backend, o
+mapa do frontend precisa da chave NOVA acentuada ALIAS da antiga sem
+acento. Se voce trocar a chave, a mensagem volta crua ao aluno.
+
+## O que o `grep` do aceite mede (e o que ele NAO mede)
+
+O aceite (2) e `grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"'
+app/*.py` — ele so ve o `detail="..."` de **LINHA UNICA** (35 dos 43
+`detail=`). Ele **nao ve**:
+
+- os `detail=(` de 3 linhas (8 no `app/`) — o `A tutora esta
+  indisponivel...` mora la;
+- os VALIDADORES do Pydantic (o `msg` do 422 sai como "Value error,
+  ..."), que NAO tem `detail=` nenhum;
+- os erros de DOMINIO (`ScoringDomainError`/`PlanDomainError`).
+
+Por isso o grep dar 2 **nao significa** "o app tem 2 pendencias". O
+inventario (leitura AST) e que ve as **106** mensagens, e ele mede
+**27** sem acento (9 tutor + 16 scoring + 2 plan). Os 2 gates sao
+complementares: o grep (o aceite) e o inventario (o debito real).
+
+## Como separar (a) ACENTOS de (b) TRADUCAO
+
+O briefing pediu para nao misturar as duas garantias, e a separacao
+ficou assim:
+
+- **(a) acento** — `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`
+  (novo): mede o aceite (2) na forma do grep, varre TODO o `app/`, exige
+  0 pendencias ACENTUAVEIS. As 2 literais sem palavra acentuavel sao
+  DECLARADAS em `DETALHE_SEM_PALAVRA_ACENTUAVEL` e o gate **trava** esse
+  conjunto (se mudar, reprova).
+- **(b) traducao** — `test_as_mensagens_fora_do_escopo_ficam_declaradas`
+  (atualizado, continua existindo): as 27 mensagens sem acento que a
+  autorizacao NAO alcancou (tutor + scoring + plan) tem de estar
+  traduzidas no mapa — o aluno nunca ve o texto cru.
+
+O `app/tutor.py` saiu do conjunto "fora do escopo" **do acento** (as 3
+literais entraram) e CONTINUA no conjunto "traduzidas no mapa" (o resto
+do arquivo segue MUST NOT). Sao coisas diferentes: acento e traducao
+podem fechar em momentos diferentes.
+
+## A mutacao (M4) — o gate novo precisa morder
+
+Um gate novo que nunca foi provado reprovar e um gate decorativo. A
+(M4) reverte o "nível" -> "nivel" numa copia temporaria e prova que o
+gate do aceite reprova. Medido: 1 pendencia. As (M1), (M2) e (M3)
+continuam intactas.
+
+## Numeros (rodada 2, medidos)
+
+| prova | resultado |
+|---|---|
+| `python3 -m pytest -q` | **1015 passed** (baseline 1014 + 1) |
+| `node --check app/static/app.js` | exit 0 |
+| `grep` do aceite (2) | **2** (era 3) — as 2 sem palavra acentuavel |
+| pendencias ACENTUAVEIS no `app/` | **0** |
+| inventario (AST) sem acento | **27** (era 28): 9 tutor + 16 scoring + 2 plan |
+| traduzidas pelo mapa | **104** (+ 2 identicas) |
+| crudas ao aluno | **0** |
+| `tests/test_frontend.py` | 139 passed, ZERO alteracao |
+| prova de mordida | **4/4** |
+
+## O commit
+
+  fix(api): acenta as tres mensagens de erro do backend que faltavam
+
+Aditivo sobre `1e588a0` (pai). `1e588a0`, `f9dad00` e `dae65ed` NAO
+foram reescritos. (O hash nao e citado aqui: o proprio commit contem
+esta nota — citar o hash dele dentro de si seria auto-referente.)
+
+## Nao tocado
+
+`app/scoring.py`, `app/plan.py`, `app/curriculum.py`, `app/level.py`,
+`app/errors.py`, `app/db.py`, `app/main.py`, `docs/`, o plano,
+`compose.yaml`, `Dockerfile`, `requirements.txt`, `.env`. Nenhum
+container/rede/volume/porta de producao tocado; nenhum `docker
+compose`; o Ollama real nunca foi chamado.

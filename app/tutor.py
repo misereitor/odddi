@@ -1309,7 +1309,7 @@ def patch_level(payload: LevelPatchRequest, current_user: dict = Depends(get_cur
     if payload.nivel is None and payload.meta_dia_min is None:
         raise HTTPException(
             status_code=422,
-            detail="Informe nivel (faixa de trabalho) ou meta_dia_min (meta do dia).",
+            detail="Informe nível (faixa de trabalho) ou meta_dia_min (meta do dia).",
         )
     if payload.nivel is None:
         # SÓ a meta: a faixa NÃO é tocada (nem `nivel`, nem

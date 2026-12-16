@@ -23,10 +23,27 @@ copiadas):
 O gate MORDE: `test_gate_morde_quando_a_mutacao_roda` refaz as duas
 metades numa COPIA TEMPORARIA do repo com o backend mutado e prova
 que o gate reprova.
+
+RODADA 2 (extensao de escopo autorizada pelo root): o `app/tutor.py`
+entrou no escopo de acento (as 3 literais de `detail="..."` de linha
+unica). Os DOIS lados do debito sao medidos SEPARADAMENTE:
+
+  (a) ACENTO — o aceite (2) do briefing, na forma do grep, medido em
+      TODO o `app/`: `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`.
+      As 2 literais que casam com o grep e que NAO tem palavra natural
+      a acentuar sao DECLARADAS (`DETALHE_SEM_PALAVRA_ACENTUAVEL`) — o
+      texto delas e pt-BR correto sem acento e o resto sao
+      identificadores, que nao se acentuam.
+  (b) TRADUCAO — as 28 mensagens sem acento que a autorizacao NAO
+      alcancou (`app/tutor.py`, `app/scoring.py`, `app/plan.py`) sao
+      traduzidas NO MAPA do frontend (o aluno nunca ve o texto cru) e
+      isso e medido e DECLARADO em
+      `test_as_mensagens_fora_do_escopo_ficam_declaradas`.
 """
 
 import ast
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -54,17 +71,88 @@ PT_BR_NATURAL = {
 }
 
 # O ESCOPO DE EDICAO do backend no todo 22: `app/learning.py`,
-# `app/auth.py`, `app/stt.py` e `app/tts.py`. O `app/tutor.py`,
-# `app/scoring.py` e `app/plan.py` NAO podem ser editados (MUST NOT do
-# briefing) — as mensagens deles sao traduzidas NO MAPA do frontend (o
-# aluno nunca ve o texto cru), mas o texto no backend continua sem
+# `app/auth.py`, `app/stt.py` e `app/tts.py` — os 4 arquivos em que o
+# briefing autorizou acentuar TUDO.
+#
+# O `app/scoring.py` e o `app/plan.py` NAO podem ser editados (MUST NOT
+# do briefing) — as mensagens deles sao traduzidas NO MAPA do frontend
+# (o aluno nunca ve o texto cru), mas o texto no backend continua sem
 # acento. Isso e DECLARADO, nao escondido.
+#
+# O `app/tutor.py` ENTROU no escopo pela AUTORIZACAO do root (extensao
+# de escopo herdada do precedente do todo 19): as 3 literais de
+# `detail="..."` de LINHA UNICA daquele arquivo foram acertadas. O
+# RESTO do `app/tutor.py` (os validadores do Pydantic e a mensagem
+# composta da tutora) continua MUST NOT — por isso `app/tutor.py` NAO
+# entra no conjunto abaixo (que e medido pelo INVENTARIO, o qual
+# enxerga as 5 portas de erro). O acento das 3 literais autorizadas e
+# medido pelo gate do ACEITE (2), que varre TODO o `app/`:
+# `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`.
 ARQUIVOS_COM_ACENTO_OBRIGATORIO = {
     "app/learning.py",
     "app/auth.py",
     "app/stt.py",
     "app/tts.py",
 }
+
+# Os arquivos cujas mensagens sem acento ficam TRADUZIDAS NO MAPA (o
+# aluno nunca ve o texto cru) e sao DECLARADAS como tal: `app/tutor.py`
+# (as 9 mensagens que a autorizacao NAO alcancou) + `app/scoring.py` +
+# `app/plan.py`.
+ARQUIVOS_TRADUZIDOS_NO_MAPA = {
+    "app/tutor.py",
+    "app/scoring.py",
+    "app/plan.py",
+}
+
+# A FORMA REAL do aceite (2) do briefing:
+#   grep -rnP 'detail="(?![^"]*[\x{00C0}-\x{024F}])[^"]*"' app/*.py
+# ou seja: TODO `detail="..."` (de LINHA UNICA) de TODO o `app/` tem que
+# conter ALGUM caractere acentuado. Este e o gate do ACEITE.
+#
+# O `ARQUIVOS_COM_ACENTO_OBRIGATORIO` acima e o gate do ESCOPO (o
+# escopo ampliado: `app/learning.py`, `app/auth.py`, `app/stt.py` e
+# `app/tts.py`, medidos pelo INVENTARIO, que enxerga as 5 portas de
+# erro).
+_DETAIL_LINHA_UNICA = re.compile(r'detail="([^"]*)"')
+
+# As 2 literais de `detail="..."` que casam com o aceite (2) e que NAO
+# tem PALAVRA NATURAL a acentuar — o texto delas e pt-BR CORRETO sem
+# acento, e as "palavras" que sobram sao IDENTIFICADORES (que nao se
+# acentuam). Acentua-las exigiria inventar palavra ou deturpar o
+# identificador, entao elas ficam COMO ESTO e sao DECLARADAS aqui.
+#
+# MEDIDO (o grep do aceite (2) depois da correcao):
+#   app/tutor.py:1472  "Informe meta_dia_min (minutos por dia) ou study_time_min."
+#   app/tutor.py:2060  "Escreva ou grave uma mensagem antes de enviar."
+#
+# "Informe", "meta", "minutos", "por", "dia", "ou", "Escreva", "grave",
+# "uma", "mensagem", "antes", "de", "enviar" — TODAS as palavras sao
+# pt-BR correto SEM acento; o resto sao identificadores (`meta_dia_min`,
+# `study_time_min`). Acentuar o identificador deturpa o contrato do
+# campo; inventar palavra muda o sentido da mensagem.
+DETALHE_SEM_PALAVRA_ACENTUAVEL = {
+    "Informe meta_dia_min (minutos por dia) ou study_time_min.",
+    "Escreva ou grave uma mensagem antes de enviar.",
+}
+
+
+def _detalhe_de_linha_unica(app_dir: Path) -> list:
+    """TODOS os `detail="..."` de LINHA UNICA do `app/` (o aceite (2)).
+
+    Cada item: {arquivo, linha, texto}.
+    """
+    achados = []
+    for caminho in sorted(app_dir.glob("*.py")):
+        for numero, linha in enumerate(
+                caminho.read_text(encoding="utf-8").splitlines(), 1):
+            for encontrado in _DETAIL_LINHA_UNICA.finditer(linha):
+                achados.append({
+                    "arquivo": f"app/{caminho.name}",
+                    "linha": numero,
+                    "texto": encontrado.group(1),
+                })
+    return achados
 
 
 # ---------------------------------------------------------------------------
@@ -333,18 +421,68 @@ def test_nenhum_detail_do_backend_chega_cru_ao_aluno():
                     for c in crus))
 
 
+def test_nenhum_detail_de_linha_unica_do_app_e_sem_acento():
+    """(b) O ACEITE (2): NENHUM `detail="..."` de linha unica de TODO o
+    `app/` e SEM ACENTO.
+
+    Este e o aceite literal do briefing:
+
+      $ grep -rnP 'detail="(?![^"]*[\\x{00C0}-\\x{024F}])[^"]*"' app/*.py
+      -> 0
+
+    O gate le o `app/*.py` REAL (a MESMA forma do grep) e exige **0**
+    pendencias ACENTUAVEIS em TODO o `app/` — nao so no escopo.
+
+    As 2 literais que casam com o grep e que NAO tem palavra natural a
+    acentuar sao DECLARADAS em `DETALHE_SEM_PALAVRA_ACENTUAVEL` (o
+    texto delas e pt-BR correto sem acento; o resto sao
+    identificadores). Qualquer OUTRA pendencia — ou qualquer mudanca
+    nesse conjunto declarado — REPROVA o gate.
+    """
+    achados = _detalhe_de_linha_unica(APP_DIR)
+    # O gate nao pode esvaziar e ainda assim passar (a protecao que
+    # segura o "gate decorativo").
+    assert len(achados) >= 30, (
+        "a leitura dos `detail=` de linha unica ficou pequena demais "
+        f"({len(achados)}) — o gate parou de ver o codigo real")
+    sem_acento = [a for a in achados if not _tem_acento(a["texto"])]
+    # As pendencias que sobram tem que ser EXATAMENTE as declaradas.
+    declaradas = [a for a in sem_acento
+                  if a["texto"] in DETALHE_SEM_PALAVRA_ACENTUAVEL]
+    nao_declaradas = [a for a in sem_acento
+                      if a["texto"] not in DETALHE_SEM_PALAVRA_ACENTUAVEL]
+    assert not nao_declaradas, (
+        "estes `detail=` do backend ainda estao SEM ACENTO:\n"
+        + "\n".join(f"  {a['arquivo']}:{a['linha']}  {a['texto']!r}"
+                    for a in nao_declaradas))
+    # E o conjunto declarado e ESTAVEL (se mudar, a evidencia precisa
+    # ser atualizada).
+    assert {a["texto"] for a in declaradas} == DETALHE_SEM_PALAVRA_ACENTUAVEL, (
+        "o conjunto DECLARADO das literais sem palavra acentuavel mudou "
+        f"({sorted({a['texto'] for a in declaradas})}) — a evidencia do "
+        "todo 22 precisa ser atualizada")
+
+
 def test_nenhum_detail_do_escopo_do_backend_e_sem_acento():
-    """(b) NENHUMA mensagem do backend do ESCOPO do todo 22 e SEM ACENTO.
+    """(b2) NENHUMA mensagem do backend do ESCOPO do todo 22 e SEM
+    ACENTO.
 
-    Este e o aceite (2) do briefing: o `detail` que o aluno le tem que
-    estar em pt-BR acentuado.
+    Este e o mesmo aceite (2), medido pelo INVENTARIO (a leitura AST,
+    que enxerga as 5 portas de erro) e restrito ao escopo em que o
+    briefing autorizou acentuar TUDO: `app/learning.py`, `app/auth.py`,
+    `app/stt.py` e `app/tts.py`.
 
-    O escopo e `app/learning.py`, `app/auth.py`, `app/stt.py` e
-    `app/tts.py` (os 4 arquivos que o briefing autoriza a acentuar).
-    `app/tutor.py`, `app/scoring.py` e `app/plan.py` estao no MUST NOT:
-    as mensagens deles sao traduzidas NO MAPA do frontend (o aluno nunca
-    ve o texto cru), mas o texto no backend continua sem acento — e
-    isso e DECLARADO em `test_as_mensagens_fora_do_escopo_ficam_declaradas`.
+    O `app/tutor.py` nao entra aqui: a AUTORIZACAO do root alcancou
+    SO as 3 literais de `detail="..."` de linha unica, e o resto
+    (os validadores do Pydantic e a mensagem composta da tutora)
+    continua MUST NOT. O acento das 3 literais autorizadas e medido pelo
+    gate do ACEITE (2), que varre TODO o `app/`:
+    `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`.
+
+    As mensagens do `app/scoring.py` e do `app/plan.py` continuam MUST
+    NOT: elas sao traduzidas NO MAPA do frontend (o aluno nunca ve o
+    texto cru), mas o texto no backend continua sem acento — e isso e
+    DECLARADO em `test_as_mensagens_fora_do_escopo_ficam_declaradas`.
     """
     itens = inventario_do_backend(REPO_ROOT)
     sem_acento = [i for i in itens
@@ -360,24 +498,28 @@ def test_as_mensagens_fora_do_escopo_ficam_declaradas():
     """(c) As mensagens FORA do escopo de edicao (MUST NOT) sao
     CONHECIDAS e estao todas traduzidas no mapa do frontend.
 
-    O gate nao esconde o debito: ele mede e declara. Se um dia o
-    `app/tutor.py` (ou o `app/scoring.py`/`app/plan.py`) for liberado
-    para edicao, este teste passa a exigir o acento tambem la.
+    O gate nao esconde o debito: ele mede e declara.
+
+    Sao 3 arquivos: `app/tutor.py` (as 9 mensagens que a AUTORIZACAO do
+    root NAO alcancou — os validadores do Pydantic e a mensagem
+    composta da tutora), `app/scoring.py` (16) e `app/plan.py` (2).
+    As mensagens deles sao traduzidas NO MAPA do frontend (o aluno nunca
+    ve o texto cru), mas o texto no backend continua sem acento.
+
+    Esta garantia e SEPARADA da do acento (o aceite (2), medido em
+    `test_nenhum_detail_de_linha_unica_do_app_e_sem_acento`): acento
+    e traducao sao coisas diferentes, e uma pode fechar antes da outra.
     """
     itens = inventario_do_backend(REPO_ROOT)
     fora = [i for i in itens
-            if i["arquivo"] not in ARQUIVOS_COM_ACENTO_OBRIGATORIO
+            if i["arquivo"] in ARQUIVOS_TRADUZIDOS_NO_MAPA
             and not _tem_acento(i["exemplo"])]
     # O conjunto e ESTAVEL e declarado: se mudar, o teste falha (e a
     # evidencia precisa ser atualizada).
-    esperados = {
-        "app/scoring.py",
-        "app/plan.py",
-        "app/tutor.py",
-    }
-    assert {i["arquivo"] for i in fora} <= esperados, (
-        "uma mensagem sem acento saiu do conjunto declarado: "
-        f"{sorted({i['arquivo'] for i in fora} - esperados)}")
+    assert {i["arquivo"] for i in fora} == ARQUIVOS_TRADUZIDOS_NO_MAPA, (
+        "o conjunto declarado das mensagens fora do escopo mudou: "
+        f"{sorted({i['arquivo'] for i in fora})} (esperado "
+        f"{sorted(ARQUIVOS_TRADUZIDOS_NO_MAPA)})")
     # E elas NAO chegam cruas ao aluno (o mapa as traduz).
     traduzidos = traduz_no_node(REPO_ROOT, fora)
     crus = [t for t in traduzidos
@@ -448,12 +590,14 @@ def _copia_do_repo(destino: Path) -> Path:
 def test_gate_morde_quando_a_mutacao_roda(tmp_path):
     """O gate MORDE: com o backend mutado, o gate REPROVA.
 
-    Tres mutacoes, cada uma medida:
+    Quatro mutacoes, cada uma medida:
     (M1) o backend volta a emitir "Nao encontrado" (sem acento) — o
          gate de ACENTO reprova (o detalhe sem acento nao pode voltar);
     (M2) uma chave do mapa do frontend e removida — o gate de
          TRADUCAO reprova (a mensagem volta crua);
     (M3) uma mensagem INTEIRA sai do mapa — o gate de TRADUCAO reprova.
+    (M4) o "nível" do `app/tutor.py` volta a "nivel" — o gate do
+         ACEITE (2) reprova (a pendencia de acento volta).
     """
     node = shutil.which("node")
     if node is None:
@@ -506,6 +650,26 @@ def test_gate_morde_quando_a_mutacao_roda(tmp_path):
     assert crus_m3, (
         "a mutacao (M3) nao produziu nenhum detail cru -> o gate de "
         "traducao nao morde")
+
+    # --- (M4) o "nível" do app/tutor.py volta a "nivel" ---
+    # O gate do ACEITE (2) e medido na FORMA do grep do briefing
+    # (o `detail="..."` de linha unica), e ele varre TODO o `app/`.
+    raiz_m4 = _copia_do_repo(tmp_path / "m4")
+    caminho = raiz_m4 / "app" / "tutor.py"
+    texto = caminho.read_text(encoding="utf-8")
+    acento = ('detail="Informe nível (faixa de trabalho) ou '
+               'meta_dia_min (meta do dia).",')
+    sem_acento = ('detail="Informe nivel (faixa de trabalho) ou '
+                  'meta_dia_min (meta do dia).",')
+    assert acento in texto
+    caminho.write_text(texto.replace(acento, sem_acento), encoding="utf-8")
+    achados_m4 = _detalhe_de_linha_unica(raiz_m4 / "app")
+    pendentes_m4 = [a for a in achados_m4
+                     if not _tem_acento(a["texto"])
+                     and a["texto"] not in DETALHE_SEM_PALAVRA_ACENTUAVEL]
+    assert pendentes_m4, (
+        "a mutacao (M4) nao produziu nenhuma pendencia de acento no "
+        "aceite (2) -> o gate do aceite nao morde")
 
 
 def test_o_frontend_ainda_traduz_o_401_do_fastapi():
