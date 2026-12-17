@@ -203,14 +203,17 @@ def test_static_assets_served(client):
 def test_r5_enviar_bloqueado_durante_fala_tem_feedback_visivel():
     """R5: clicar/Enter em Enviar com a tutora falando nao cai em silencio.
 
-    O pill mostra o aviso de Interromper, o botao Enviar fica marcado como
-    bloqueado durante a sintese/o audio e Interromper libera na hora (pill
-    volta para Pronta). A trava de duplo envio continua intacta.
+    (todo 5) A fala da tutora NAO bloqueia mais o envio: a mensagem
+    INTERROMPE a Mia e sai na hora (decisao B). O que continua
+    bloqueado e' o POST em andamento (`envioEmAndamento`) — a trava de
+    duplo envio continua intacta. O pill mostra o aviso do "Falar
+    agora" e a classe `bloqueado-fala` continua no fonte (ela marca o
+    estado do POST pendente).
     """
     js = (STATIC_DIR / "app.js").read_text(encoding="utf-8")
     css = (STATIC_DIR / "style.css").read_text(encoding="utf-8")
     for marcador in (
-        "A tutora ainda está falando — toque em Interromper para falar agora.",
+        "A tutora ainda está falando — toque em Falar agora para responder.",
         "bloqueadoFala",
         "falaTutoraEmAndamento",
         "sincronizarBotaoEnviar",
@@ -218,7 +221,10 @@ def test_r5_enviar_bloqueado_durante_fala_tem_feedback_visivel():
         "bloqueado-fala",
         "mostrarFeedbackFalaBloqueada",
         "avisarEnvioBloqueado()",
-        "if (envioEmAndamento || falaTutoraEmAndamento)",
+        # (todo 5) O guard foi DIVIDIDO: o POST em andamento recusa (a
+        # trava de duplo envio); a fala da tutora e' INTERROMPIDA.
+        "if (envioEmAndamento) {",
+        "if (falaTutoraEmAndamento) {",
         "falaTutoraController.abort()",
         'definirPillEstado(tinhaFala ? "pronta" : "pausada")',
         'ev.key === "Enter"',
@@ -226,6 +232,14 @@ def test_r5_enviar_bloqueado_durante_fala_tem_feedback_visivel():
         "if (btnEnviar) btnEnviar.disabled = true;",
     ):
         assert marcador in js, marcador
+    # O guard ANTIGO (a trava de duplo envio enfraquecida) nao pode
+    # voltar dentro de `tentarEnviarMensagem`.
+    corpo = js[js.index("async function tentarEnviarMensagem"):]
+    corpo = corpo[:corpo.index("\n}\n") + 3]
+    assert "if (envioEmAndamento || falaTutoraEmAndamento)" not in corpo, (
+        "o guard combinado nao pode voltar: o POST bloqueia, a fala e' "
+        "interrompida"
+    )
     assert "button.bloqueado-fala" in css
 
 
@@ -239,7 +253,7 @@ const m = require(process.argv[1]);
 const assert = require("assert");
 assert.strictEqual(
   m.textoEstadoPill("bloqueadoFala"),
-  "A tutora ainda está falando — toque em Interromper para falar agora."
+  "A tutora ainda está falando — toque em Falar agora para responder."
 );
 assert.strictEqual(m.PILL_TEXTOS.bloqueadoFala, m.textoEstadoPill("bloqueadoFala"));
 assert.strictEqual(m.textoEstadoPill("pronta"), "Pronta para ouvir");
