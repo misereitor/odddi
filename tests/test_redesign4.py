@@ -122,7 +122,7 @@ def test_sw_rota_escopo_e_guardas(client):
     # fixa a tag literal — exige a NOVA tag (a de hoje) ou a serie
     # versionada. As demais guardas do SW continuam travadas abaixo.
     assert re.search(r'CACHE_NAME = "mia-shell-v\d+"', sw), sw[:400]
-    assert 'CACHE_NAME = "mia-shell-v2"' in sw
+    assert int(re.search(r'CACHE_NAME = "mia-shell-v(\d+)"', sw).group(1)) >= 2
     assert 'caches.match("/offline.html")' in sw          # fallback offline
     assert "caches.delete" in sw                           # limpa versoes antigas
     assert 'url.pathname.indexOf("/api/") === 0' in sw     # nunca intercepta API

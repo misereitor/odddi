@@ -328,7 +328,7 @@ def test_units_devolve_34_unidades_com_status_derivado(client):
     resp = client.get("/api/learning/units")
     assert resp.status_code == 200, resp.text
     unidades = resp.json()["units"]
-    assert len(unidades) == 34
+    assert len(unidades) == 35
     for unidade in unidades:
         assert unidade["status"] in ("nao_iniciada", "em_andamento", "dominada")
         assert unidade["id"]
@@ -337,7 +337,7 @@ def test_units_devolve_34_unidades_com_status_derivado(client):
         assert unidade["can_do"]
     ids = [u["id"] for u in unidades]
     assert ids[0] == "A1-U1"
-    assert len(set(ids)) == 34
+    assert len(set(ids)) == 35
 
 
 def test_units_status_muda_para_em_andamento_com_evidencia(client):

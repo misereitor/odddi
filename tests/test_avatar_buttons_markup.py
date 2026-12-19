@@ -49,7 +49,7 @@ ESPERADO_ATRIBUTOS = {
 
 CLASSES_ESPERADAS = {"secundario", "btn-falar-agora", "oculto"}
 
-ALVOS = ("btn-falar-agora-voz", "btn-falar-agora-texto")
+ALVOS = ("btn-falar-agora-texto",)
 
 # Tags que nunca recebem filhos (o HTML do repo e bem formado).
 VAZIAS = frozenset(
@@ -210,7 +210,6 @@ def test_o_html_tem_os_marcadores_do_plano():
     """Presenca literal dos marcadores exigidos pelo plano."""
     html = _html()
     for marcador in (
-        'id="btn-falar-agora-voz"',
         'id="btn-falar-agora-texto"',
         "Falar agora",
         'type="button"',
@@ -309,15 +308,9 @@ def test_botao_do_texto_vem_apos_o_details_e_antes_do_fim_da_aba_texto():
     )
 
 
-def test_botao_do_voz_mora_no_dock_da_aba_voz():
-    html = _html()
-    botao = _botao(html, "btn-falar-agora-voz")
-    ancestrais = botao.ids_dos_ancestrais()
-    assert "voz-painel" in ancestrais, (
-        "#btn-falar-agora-voz precisa morar na aba Voz (#voz-painel); "
-        "ancestrais: %r" % ancestrais
-    )
-    assert "voz-ou-digite" not in ancestrais
+def test_botao_falar_agora_do_voz_saiu_do_html():
+    """O botao redundante do dock da aba Voz foi removido: o PTT cobre o caso."""
+    assert 'id="btn-falar-agora-voz"' not in _html()
 
 
 # ------------------------------------------------------------------

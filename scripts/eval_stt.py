@@ -8,6 +8,10 @@ Uso:
       # (re)gera os wavs via edge-tts (rede) + ffmpeg; uso SOMENTE como
       # gerador de fixture offline. Sem --generate, os wavs versionados
       # em tests/fixtures/audio/ sao usados como estao.
+  python3 scripts/eval_stt.py --amostras amostras_stt
+      # avalia gravacoes REAIS (wav/mp3/m4a/ogg/webm/...). Se existir um
+      # .txt ao lado do audio com o que foi realmente falado, calcula WER.
+      # Ex.: amostras_stt/gagueira-01.webm + amostras_stt/gagueira-01.txt
 
 LIMITACAO registrada: voz sintetizada (edge-tts) != sotaque humano real
 (nem EN com sotaque BR). Este eval prova pipeline + WER sintetico,
@@ -21,6 +25,7 @@ mesmo engine do endpoint, sem HTTP/auth).
 
 import argparse
 import json
+import os
 import re
 import subprocess
 import sys
@@ -77,13 +82,101 @@ def generate_fixtures(cases_doc: dict, root: Path) -> None:
         print(f"gerado {dst}")
 
 
+def _wer_do_texto(ref: str, hyp: str):
+    ref_tokens = normalize(ref)
+    if not ref_tokens:
+        return None
+    erros = word_edit_distance(ref_tokens, normalize(hyp))
+    return erros / len(ref_tokens)
+
+
+AUDIO_EXTS = {".wav", ".mp3", ".m4a", ".ogg", ".opus", ".webm", ".flac", ".aac"}
+
+
+def _transcrever(audio: Path, lang: str, provider: str) -> dict:
+    """Transcreve pelo engine local ou por uma API compativel com a OpenAI."""
+    if provider == "api":
+        wav = stt.convert_to_wav16k(str(audio))
+        try:
+            return stt.ApiWhisper().transcribe(wav, None if lang == "auto" else lang)
+        finally:
+            try:
+                Path(wav).unlink()
+            except OSError:
+                pass
+    return stt.transcribe_file(audio, lang=lang)
+
+
+def avaliar_amostras(diretorio: Path, lang: str, out: Path | None,
+                     provider: str = "local") -> int:
+    """Transcreve gravacoes reais e mede WER quando ha um .txt de referencia."""
+    audios = sorted(p for p in diretorio.iterdir() if p.suffix.lower() in AUDIO_EXTS)
+    if not audios:
+        print(f"nenhum audio em {diretorio}", file=sys.stderr)
+        return 2
+    resultados = []
+    for audio in audios:
+        ref_path = audio.with_suffix(".txt")
+        ref = ref_path.read_text(encoding="utf-8").strip() if ref_path.exists() else ""
+        result = _transcrever(audio, lang, provider)
+        wer = _wer_do_texto(ref, result["transcript"]) if ref else None
+        item = {
+            "audio": str(audio),
+            "ref": ref or None,
+            "hyp": result["transcript"],
+            "lang_detected": result["lang_detected"],
+            "confidence": result.get("confidence"),
+            "wer": wer,
+        }
+        resultados.append(item)
+        sufixo = f" wer={wer:.3f}" if wer is not None else ""
+        print(f"{audio.name}{sufixo} hyp={result['transcript']!r}")
+        if ref:
+            print(f"  ref={ref!r}")
+    com_ref = [r["wer"] for r in resultados if r["wer"] is not None]
+    relatorio = {
+        "model": os.environ.get("STT_API_MODEL") if provider == "api" else stt.model_name(),
+        "lang": lang,
+        "n": len(resultados),
+        "wer_medio": (sum(com_ref) / len(com_ref)) if com_ref else None,
+        "amostras": resultados,
+    }
+    if out:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(json.dumps(relatorio, ensure_ascii=False, indent=2), encoding="utf-8")
+        print(f"escrito {out}")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cases", required=True)
+    parser.add_argument("--cases")
+    parser.add_argument("--amostras", help="diretorio com gravacoes reais (.txt opcional ao lado)")
+    parser.add_argument("--lang", default="auto", help="auto|en|pt (modo --amostras)")
+    parser.add_argument("--provider", choices=("local", "api"), default="local",
+                        help="local (engine do app) ou api (STT_API_* compativel OpenAI)")
+    parser.add_argument("--model", default=None,
+                        help="sobrescreve STT_API_MODEL no modo --provider api")
     parser.add_argument("--out", default=None)
     parser.add_argument("--generate", action="store_true",
                         help="(re)gerar wavs via edge-tts antes de rodar")
     args = parser.parse_args()
+    if args.model:
+        os.environ["STT_API_MODEL"] = args.model
+
+    root = Path.cwd()
+    if args.amostras:
+        diretorio = Path(args.amostras)
+        if not diretorio.is_absolute():
+            diretorio = root / diretorio
+        out_path = None
+        if args.out:
+            out_path = Path(args.out)
+            if not out_path.is_absolute():
+                out_path = root / out_path
+        return avaliar_amostras(diretorio, args.lang, out_path, args.provider)
+    if not args.cases:
+        parser.error("informe --cases ou --amostras")
 
     root = Path.cwd()
     cases_path = Path(args.cases)
@@ -101,7 +194,7 @@ def main() -> int:
         if not audio.exists():
             print(f"fixture ausente: {audio} (rode com --generate)", file=sys.stderr)
             return 2
-        result = stt.transcribe_file(audio, lang=case["lang"])
+        result = _transcrever(audio, case["lang"], args.provider)
         ref_tokens = normalize(case["text"])
         hyp_tokens = normalize(result["transcript"])
         errors = word_edit_distance(ref_tokens, hyp_tokens)
@@ -112,7 +205,7 @@ def main() -> int:
             "ref": case["text"],
             "hyp": result["transcript"],
             "lang_detected": result["lang_detected"],
-            "confidence": result["confidence"],
+            "confidence": result.get("confidence"),
             "needs_confirmation": result["needs_confirmation"],
             "wer": wer,
         })

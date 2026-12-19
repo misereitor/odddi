@@ -48,10 +48,14 @@ Adapter API (Todo 7, desligado por padrao):
   ok|fallback, status HTTP) SEM conteudo (nunca transcript/audio).
 """
 
+import atexit
 import contextlib
+import json
 import logging
 import math
 import os
+import select
+import struct
 import subprocess
 import tempfile
 import threading
@@ -59,6 +63,7 @@ import wave
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
 
 from app import db, scoring
 from app.auth import get_current_user
@@ -73,6 +78,14 @@ if not logger.handlers:  # uvicorn nao expoe INFO da app por padrao
 router = APIRouter(prefix="/api", tags=["stt"])
 
 DEFAULT_MODEL = "large-v3-turbo"
+DEFAULT_LOCAL_ENGINE = "whisper"
+DEFAULT_QWEN_ASR_MODEL = "Qwen/Qwen3-ASR-1.7B"
+DEFAULT_QWEN_ASR_PYTHON = str(
+    Path(__file__).resolve().parent.parent / ".venv-qwen-asr" / "bin" / "python"
+)
+QWEN_ASR_WORKER_SCRIPT = str(Path(__file__).resolve().parent / "qwen_asr_worker.py")
+QWEN_ASR_STARTUP_TIMEOUT_SECONDS = 180
+QWEN_ASR_REQUEST_TIMEOUT_SECONDS = 90
 # Modelo default do provider API (compativel OpenAI). Documentado em
 # .env.example; sobrescrevivel por STT_API_MODEL (ex.: gpt-4o-mini-transcribe
 # num endpoint compativel que aceite esse id).
@@ -112,6 +125,22 @@ def model_dir() -> str:
 
 def model_name() -> str:
     return os.environ.get("STT_MODEL") or DEFAULT_MODEL
+
+
+def configured_engine() -> str:
+    """Motor local de STT: 'qwen_asr' ou 'whisper' (default)."""
+    raw = (os.environ.get("STT_ENGINE") or DEFAULT_LOCAL_ENGINE).strip().lower()
+    if raw in {"qwen_asr", "qwen3_asr", "qwen"}:
+        return "qwen_asr"
+    return "whisper"
+
+
+def qwen_asr_model_name() -> str:
+    return (os.environ.get("QWEN_ASR_MODEL") or DEFAULT_QWEN_ASR_MODEL).strip()
+
+
+def qwen_asr_python() -> str:
+    return (os.environ.get("QWEN_ASR_PYTHON") or DEFAULT_QWEN_ASR_PYTHON).strip()
 
 
 def api_model_name() -> str:
@@ -426,6 +455,213 @@ class LocalWhisperEngine:
 LocalWhisper = LocalWhisperEngine
 
 
+class QwenASREngine:
+    """STT local via Qwen3-ASR em worker residente num venv isolado.
+
+    Evita conflito de versoes de `transformers` com OmniVoice mantendo o
+    modelo residente na GPU/CPU em subprocesso persistente sobre JSON lines.
+    """
+
+    supports_context = True
+
+    def __init__(
+        self,
+        python_bin: str | None = None,
+        worker_script: str | None = None,
+        startup_timeout: float | None = None,
+        request_timeout: float | None = None,
+    ):
+        self._python_bin = python_bin
+        self._worker_script = worker_script
+        self._startup_timeout = (
+            QWEN_ASR_STARTUP_TIMEOUT_SECONDS
+            if startup_timeout is None
+            else float(startup_timeout)
+        )
+        self._request_timeout = (
+            QWEN_ASR_REQUEST_TIMEOUT_SECONDS
+            if request_timeout is None
+            else float(request_timeout)
+        )
+        self._proc = None
+        self._device = None
+        self._lock = threading.Lock()
+        atexit.register(self.close)
+
+    def _resolve_paths(self) -> tuple[str, str]:
+        py = self._python_bin or qwen_asr_python()
+        script = self._worker_script or QWEN_ASR_WORKER_SCRIPT
+        return py, script
+
+    @staticmethod
+    def _readline_with_timeout(proc, timeout: float) -> str:
+        stdout = proc.stdout
+        if stdout is None:
+            return ""
+        ready, _, _ = select.select([stdout], [], [], timeout)
+        if not ready:
+            raise TimeoutError("tempo esgotado aguardando worker Qwen-ASR")
+        return stdout.readline()
+
+    def _kill_proc_locked(self) -> None:
+        proc = self._proc
+        self._proc = None
+        self._device = None
+        if proc is None:
+            return
+        with contextlib.suppress(Exception):
+            if proc.stdin and not proc.stdin.closed:
+                proc.stdin.close()
+        if proc.poll() is None:
+            with contextlib.suppress(Exception):
+                proc.wait(timeout=2)
+        if proc.poll() is None:
+            with contextlib.suppress(Exception):
+                proc.terminate()
+                proc.wait(timeout=2)
+        if proc.poll() is None:
+            with contextlib.suppress(Exception):
+                proc.kill()
+                proc.wait(timeout=1)
+
+    def close(self) -> None:
+        with self._lock:
+            self._kill_proc_locked()
+
+    def _build_worker_env(self) -> dict[str, str]:
+        env = os.environ.copy()
+        env.setdefault("QWEN_ASR_MODEL", qwen_asr_model_name())
+        # Evita HF_HOME=/root/.cache/huggingface/hub (que causaria .../hub/hub/).
+        hf_home = (env.get("HF_HOME") or "").strip()
+        if hf_home:
+            hf_path = Path(hf_home)
+            if hf_path.name == "hub" or any(hf_path.glob("models--*")):
+                env.pop("HF_HOME", None)
+                env.setdefault("HF_HUB_CACHE", str(hf_path))
+        return env
+
+    def _ensure_worker_locked(self):
+        if self._proc is not None and self._proc.poll() is None:
+            return self._proc
+        self._kill_proc_locked()
+        py_bin, script_path = self._resolve_paths()
+        if not Path(py_bin).is_file():
+            raise STTEngineError(
+                f"interpretador Qwen-ASR nao encontrado: {py_bin}"
+            )
+        if not Path(script_path).is_file():
+            raise STTEngineError(
+                f"worker Qwen-ASR nao encontrado: {script_path}"
+            )
+        logger.info(
+            "Iniciando worker Qwen-ASR modelo=%s python=%s",
+            qwen_asr_model_name(),
+            py_bin,
+        )
+        try:
+            proc = subprocess.Popen(
+                [py_bin, script_path],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=None,
+                text=True,
+                bufsize=1,
+                env=self._build_worker_env(),
+            )
+        except OSError as exc:
+            raise STTEngineError(f"falha ao iniciar worker Qwen-ASR: {exc}") from exc
+        self._proc = proc
+        try:
+            line = self._readline_with_timeout(proc, self._startup_timeout)
+            if not line:
+                raise STTEngineError("worker Qwen-ASR encerrou durante a inicializacao")
+            hello = json.loads(line)
+        except STTEngineError:
+            self._kill_proc_locked()
+            raise
+        except Exception as exc:
+            self._kill_proc_locked()
+            raise STTEngineError(f"falha no handshake Qwen-ASR: {exc}") from exc
+        if not isinstance(hello, dict) or not hello.get("ready"):
+            err = hello.get("error") if isinstance(hello, dict) else "resposta invalida"
+            self._kill_proc_locked()
+            raise STTEngineError(f"worker Qwen-ASR nao ficou pronto: {err}")
+        self._device = str(hello.get("device") or "cpu")
+        logger.info(
+            "STT: worker Qwen-ASR pronto device=%s model=%s",
+            self._device,
+            hello.get("model") or qwen_asr_model_name(),
+        )
+        return proc
+
+    def _request_once_locked(
+        self, wav_path: str, language: str | None, context: str | None
+    ) -> dict:
+        proc = self._ensure_worker_locked()
+        req = {
+            "wav_path": str(wav_path),
+            "language": language,
+            "context": (context or "").strip()[:300],
+            # Fidelidade: a transcricao e' a fala LITERAL do aluno (com
+            # gagueira, repeticoes e erros). O worker usa isso como
+            # instrucao ao modelo, independente de QWEN_ASR_ALLOW_CONTEXT.
+            "verbatim": True,
+        }
+        try:
+            assert proc.stdin is not None
+            proc.stdin.write(json.dumps(req, ensure_ascii=False) + "\n")
+            proc.stdin.flush()
+            line = self._readline_with_timeout(proc, self._request_timeout)
+        except (BrokenPipeError, OSError, TimeoutError) as exc:
+            self._kill_proc_locked()
+            raise _WorkerPipeError(str(exc)) from exc
+        if not line:
+            self._kill_proc_locked()
+            raise _WorkerPipeError("worker Qwen-ASR fechou stdout inesperadamente")
+        try:
+            payload = json.loads(line)
+        except ValueError as exc:
+            self._kill_proc_locked()
+            raise STTEngineError(f"resposta invalida do Qwen-ASR: {exc}") from exc
+        if not isinstance(payload, dict) or not payload.get("ok"):
+            err = payload.get("error") if isinstance(payload, dict) else "erro desconhecido"
+            raise STTEngineError(f"Qwen-ASR falhou: {err}")
+        transcript = str(payload.get("transcript") or "").strip()
+        return {
+            "transcript": transcript,
+            "lang_detected": payload.get("lang_detected"),
+            "avg_logprob": -0.10 if transcript else -99.0,
+            "device": payload.get("device") or self._device or "cpu",
+        }
+
+    def transcribe(
+        self, wav_path, language=None, context: str | None = None
+    ) -> dict:
+        with self._lock:
+            for attempt in range(2):
+                try:
+                    raw = self._request_once_locked(wav_path, language, context)
+                    logger.info(
+                        "STT: transcrito engine=qwen_asr device=%s lang=%s",
+                        raw.get("device"),
+                        language,
+                    )
+                    return raw
+                except _WorkerPipeError as exc:
+                    if attempt == 0:
+                        logger.warning(
+                            "STT: worker Qwen-ASR caiu (%s); reiniciando 1x", exc
+                        )
+                        continue
+                    raise STTEngineError(
+                        f"worker Qwen-ASR indisponivel apos retry: {exc}"
+                    ) from exc
+
+
+class _WorkerPipeError(Exception):
+    """Falha de comunicacao/EOF com worker Qwen-ASR (elegivel a restart 1x)."""
+
+
 class ApiWhisper:
     """Whisper via API compativel OpenAI (Todo 7, desligado por padrao).
 
@@ -467,6 +703,16 @@ class ApiWhisper:
                     files={"file": ("audio.wav", audio_bytes, "audio/wav")},
                     data=form,
                 )
+                if resp.status_code == 400 and "response_format" in resp.text:
+                    # Nem todo provedor aceita verbose_json: json simples
+                    # ainda devolve o texto (sem segments/idioma).
+                    form["response_format"] = "json"
+                    resp = client.post(
+                        f"{base}/audio/transcriptions",
+                        headers={"Authorization": f"Bearer {key}"},
+                        files={"file": ("audio.wav", audio_bytes, "audio/wav")},
+                        data=form,
+                    )
         except httpx.HTTPError as exc:
             raise STTApiError(f"falha de rede p/ provider API: {exc}") from exc
         if resp.status_code != 200:
@@ -512,12 +758,12 @@ def _avg_logprob_from_segments(segments) -> float:
     return weighted_sum / total_weight if total_weight else 0.0
 
 
-def _record_api_usage_safely(duration, outcome, status) -> None:
+def _record_api_usage_safely(duration, outcome, status, provider="api") -> None:
     """1 linha em api_usage por chamada API; falha de log nao derruba o STT
     (transcript ja obtido/fallback em curso), mas e logada como warning."""
     try:
         db.record_api_usage(
-            duration_sec=duration, provider="api", outcome=outcome, status=status
+            duration_sec=duration, provider=provider, outcome=outcome, status=status
         )
     except Exception as exc:  # tabela ausente/banco travado: nunca 500 p/ aluno
         logger.warning("STT: falha ao gravar api_usage (%s)", exc)
@@ -533,8 +779,17 @@ def get_engine():
     if _engine is None:
         with _engine_lock:
             if _engine is None:
-                _engine = LocalWhisperEngine()
+                if configured_engine() == "qwen_asr":
+                    _engine = QwenASREngine()
+                else:
+                    _engine = LocalWhisperEngine()
     return _engine
+
+
+def _transcribe_local(engine, wav_path: str, engine_lang, context: str | None = None) -> dict:
+    if getattr(engine, "supports_context", False):
+        return engine.transcribe(wav_path, engine_lang, context=context)
+    return engine.transcribe(wav_path, engine_lang)
 
 
 def convert_to_wav16k(src_path: str) -> str:
@@ -544,12 +799,24 @@ def convert_to_wav16k(src_path: str) -> str:
     ffmpeg nao decodificar a entrada (corrompido/renomeado)."""
     fd, dst = tempfile.mkstemp(prefix="stt-", suffix=".wav")
     os.close(fd)
+    # O audio ORIGINAL nunca e' alterado: so a copia enviada ao ASR passa
+    # por um filtro leve. `STT_DENOISE=0` devolve o wav cru (fidelidade
+    # maxima para depurar); o padrao remove ruido de fundo sem mexer na
+    # fala do aluno.
+    denoise = (os.environ.get("STT_DENOISE") or "1").strip().lower() not in (
+        "0", "false", "off", "nao", "não",
+    )
+    filtros = ["highpass=f=80,afftdn=nf=-30"] if denoise else []
+    args = [
+        "ffmpeg", "-y", "-v", "error", "-i", src_path,
+        "-vn", "-ac", "1", "-ar", "16000",
+    ]
+    if filtros:
+        args += ["-af", filtros[0]]
+    args += ["-f", "wav", dst]
     try:
         proc = subprocess.run(
-            [
-                "ffmpeg", "-y", "-v", "error", "-i", src_path,
-                "-vn", "-ac", "1", "-ar", "16000", "-f", "wav", dst,
-            ],
+            args,
             capture_output=True,
             text=True,
             timeout=FFMPEG_TIMEOUT_SECONDS,
@@ -579,6 +846,69 @@ def wav_duration_seconds(path: str):
             return wf.getnframes() / float(rate)
     except (wave.Error, EOFError, OSError):
         return None
+
+
+def measure_speech_metrics(wav_path: str, transcript: str) -> dict:
+    """Mede duracao total, trecho ativo de fala (inicio->fim sem silencio) e ritmo."""
+    total_sec = wav_duration_seconds(wav_path) or 0.0
+    active_sec = total_sec
+    try:
+        with wave.open(wav_path, "rb") as wf:
+            rate = wf.getframerate() or 16000
+            sampwidth = wf.getsampwidth()
+            nchannels = wf.getnchannels() or 1
+            raw_frames = wf.readframes(wf.getnframes())
+        if sampwidth == 2 and nchannels == 1 and raw_frames:
+            n_samples = len(raw_frames) // 2
+            samples = struct.unpack(f"<{n_samples}h", raw_frames[: n_samples * 2])
+            win = max(160, int(rate * 0.02))  # janelas de 20 ms
+            rms_list = []
+            for i in range(0, len(samples), win):
+                chunk = samples[i : i + win]
+                if not chunk:
+                    continue
+                sq = sum(s * s for s in chunk) / len(chunk)
+                rms_list.append(math.sqrt(sq))
+            if rms_list:
+                peak = max(rms_list)
+                thresh = max(250.0, peak * 0.08)
+                voiced = [idx for idx, val in enumerate(rms_list) if val >= thresh]
+                if voiced:
+                    active_sec = max(
+                        0.15, (voiced[-1] - voiced[0] + 1) * (win / float(rate))
+                    )
+    except (wave.Error, EOFError, OSError, struct.error):
+        active_sec = total_sec
+
+    words = [w for w in str(transcript or "").strip().split() if w]
+    word_count = len(words)
+    wps = round(word_count / active_sec, 2) if active_sec >= 0.15 and word_count else 0.0
+    if word_count >= 2 and wps >= 3.2:
+        pace = "fast"
+    elif word_count >= 2 and wps <= 1.2:
+        pace = "slow"
+    else:
+        pace = "steady"
+
+    return {
+        "duration_sec": round(float(total_sec), 2),
+        "active_sec": round(float(active_sec), 2),
+        "word_count": word_count,
+        "words_per_sec": wps,
+        "pace": pace,
+    }
+
+
+def _stt_json_response(payload: dict, wav_path: str) -> JSONResponse:
+    metrics = measure_speech_metrics(wav_path, str(payload.get("transcript") or ""))
+    headers = {
+        "X-Speech-Duration-Sec": str(metrics["duration_sec"]),
+        "X-Speech-Active-Sec": str(metrics["active_sec"]),
+        "X-Speech-Word-Count": str(metrics["word_count"]),
+        "X-Speech-Wps": str(metrics["words_per_sec"]),
+        "X-Speech-Pace": str(metrics["pace"]),
+    }
+    return JSONResponse(content=payload, headers=headers)
 
 
 def _lang_param_to_engine(lang: str):
@@ -624,6 +954,7 @@ def stt_endpoint(
     provider: str | None = Query(default=None, pattern="^(local|api)$"),
     client_turn_id: str | None = Query(default=None, max_length=64),
     session_id: int | None = Query(default=None),
+    context: str | None = Query(default=None, max_length=300),
 ):
     upload = file if file is not None else audio
     if upload is None:
@@ -690,7 +1021,9 @@ def stt_endpoint(
                     exc.status, current_user.get("id"),
                 )
                 try:
-                    raw = get_engine().transcribe(wav_path, engine_lang)
+                    raw = _transcribe_local(
+                        get_engine(), wav_path, engine_lang, context=context
+                    )
                 except STTEngineError:
                     logger.exception(
                         "STT: fallback local apos falha da API indisponivel user=%s",
@@ -707,7 +1040,9 @@ def stt_endpoint(
                     exc,
                 )
                 try:
-                    raw = get_engine().transcribe(wav_path, engine_lang)
+                    raw = _transcribe_local(
+                        get_engine(), wav_path, engine_lang, context=context
+                    )
                 except STTEngineError:
                     raise HTTPException(
                         status_code=503,
@@ -715,16 +1050,25 @@ def stt_endpoint(
                     )
             else:
                 _record_api_usage_safely(duration, "ok", 200)
-            return _resposta_com_prova(raw, current_user, client_turn_id, session_id)
+            return _stt_json_response(
+                _resposta_com_prova(raw, current_user, client_turn_id, session_id),
+                wav_path,
+            )
         try:
-            raw = get_engine().transcribe(wav_path, engine_lang)
+            raw = _transcribe_local(
+                get_engine(), wav_path, engine_lang, context=context
+            )
         except STTEngineError:
             logger.exception("STT: engine indisponivel para user=%s", current_user.get("id"))
             raise HTTPException(
                 status_code=503,
                 detail="transcrição indisponível no momento; tente de novo em instantes",
             )
-        return _resposta_com_prova(raw, current_user, client_turn_id, session_id)
+        _record_api_usage_safely(duration, "ok", 200, provider="stt:local")
+        return _stt_json_response(
+            _resposta_com_prova(raw, current_user, client_turn_id, session_id),
+            wav_path,
+        )
     finally:
         with contextlib.suppress(OSError):
             os.unlink(src_path)

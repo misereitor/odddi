@@ -4,21 +4,27 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#1f3a5f">
-<title>Privacidade — Inglês com a Mia</title>
+<title>Privacidade — Odddi · Inglês com a Mia</title>
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="icon" href="/static/icons/icon-192.png" type="image/png">
-<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/style.css?v=7">
 </head>
 <body>
 <header class="topo">
-  <span class="marca">Tutora de inglês</span>
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+    <span class="marca-sub">Tutora de inglês</span>
+  </a>
   <nav aria-label="Navegação principal">
-    <a href="/">Início</a>
-    <a href="/conversa">Conversar</a>
-    <a href="/plano">Plano</a>
-    <a href="/progresso">Progresso</a>
+    <a class="nav-dup" href="/">Início</a>
+    <a class="nav-dup" href="/plano">Plano</a>
+    <a class="nav-dup" href="/progresso">Progresso</a>
     <a href="/privacidade" aria-current="page">Privacidade</a>
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
@@ -43,7 +49,7 @@
     <h2 id="titulo-processamento">Onde suas falas são processadas</h2>
     <p id="privacidade-provedor-atual" role="status">Consultando a configuração atual deste servidor…</p>
     <p>Por padrão, tudo é processado <strong>neste computador</strong> (o servidor onde o app roda): o modelo de conversa é local, a transcrição da sua fala é local e a voz da Mia é local. Nada disso sai da máquina sem você saber.</p>
-    <p>Este servidor também pode ser configurado para usar um serviço externo de transcrição (via API), mas isso é <strong>opcional, desligado por padrão</strong> e exige todas as configurações do operador. A linha acima reflete a configuração real consultada agora — se um dia ela mudar, o texto muda junto.</p>
+    <p>Este servidor também pode ser configurado para usar um serviço externo de transcrição, conversa ou voz (via API), quando habilitado pelo operador. A linha acima reflete a configuração real consultada agora — se um dia ela mudar, o texto muda junto.</p>
   </section>
 
   <section class="cartao" aria-labelledby="titulo-audio">
@@ -79,11 +85,19 @@
   </section>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">
-  <a href="/">Início</a>
-  <a href="/conversa">Conversar</a>
-  <a href="/plano">Plano</a>
-  <a href="/progresso">Progresso</a>
+  <a href="/">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Início</span>
+  </a>
+  <a href="/plano">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+    <span>Plano</span>
+  </a>
+  <a href="/progresso">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Progresso</span>
+  </a>
 </nav>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

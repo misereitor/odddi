@@ -1,19 +1,99 @@
 {
   "schema_version": 2,
-  "active_work_id": "ingles-ia-local",
+  "active_work_id": "avatar-audio-bargein",
   "works": {
-    "ingles-ia-local": {
-      "work_id": "ingles-ia-local",
-      "active_plan": ".omo/plans/ingles-ia-local.md",
-      "plan_name": "ingles-ia-local",
+    "plano-estudo-real": {
+      "work_id": "plano-estudo-real",
+      "active_plan": ".omo/plans/plano-estudo-real.md",
+      "plan_name": "plano-estudo-real",
       "session_ids": [
-        "senpi:ses_d9a870a7bffeD8R48bVLjTK514"
+        "senpi:ses_d8f191a3dffeQJLXMDZre8wLKc"
       ],
       "status": "completed",
       "worktree_path": null,
-      "started_at": "2026-12-11T14:41:20.136490+00:00",
-      "current_wave": "redesign-R7-landed",
-      "completed_at": "2026-12-11T23:05:29.404706+00:00"
+      "started_at": "2026-12-14T10:52:41.038547+00:00",
+      "current_wave": "final-verification-wave",
+      "completed_at": "2026-12-16T06:46:29+00:00",
+      "plan_path": ".omo/plans/plano-estudo-real.md",
+      "final_wave": {
+        "F1": "APPROVE",
+        "F2": "APPROVE",
+        "F3": "APPROVE",
+        "F4": "APPROVE"
+      },
+      "checkboxes_done": "26/26"
+    },
+    "avatar-audio-bargein": {
+      "work_id": "avatar-audio-bargein",
+      "active_plan": ".omo/plans/avatar-audio-bargein.md",
+      "plan_name": "avatar-audio-bargein",
+      "session_ids": [
+        "senpi:ses_d7d2954afffeH4oOOMVERjIVDh"
+      ],
+      "status": "completed",
+      "worktree_path": null,
+      "started_at": "2026-12-17T10:55:00Z",
+      "current_wave": "complete",
+      "plan_sha256": "7536b644c5fbaee683b37b826fb8dc05f2e258699e5d258254c5bdda57be10a2",
+      "plan_sha256_approved_by": "momus ses_d7d2954b1ffeTt5Tld050soGDl + oracle ses_d7d2954afffeH4oOOMVERjIVDh (round 17, both APPROVED)",
+      "delivery_mode": "direct",
+      "attempt_dir": ".omo/evidence/avatar-audio-bargein",
+      "baseline": {
+        "log": ".omo/evidence/avatar-audio-bargein/baseline-avatar-audio-bargein.log",
+        "index": ".omo/evidence/avatar-audio-bargein/baseline-index.txt",
+        "files": ".omo/evidence/avatar-audio-bargein/baseline-files/"
+      },
+      "waves": [
+        "W1",
+        "W2",
+        "W3",
+        "W4",
+        "W5",
+        "F1",
+        "F2",
+        "F3",
+        "F4"
+      ],
+      "checkboxes_done": "13/13",
+      "updated_at": "2026-12-17T12:40:00Z",
+      "open_findings": [
+        {
+          "id": "concurrent-writer",
+          "status": "repair-dispatched",
+          "summary": "A second opencode session (pid 2542063, plan ingles-ia-local) edited the same checkout; it rewrote app/static/app.js at 14:40 and weakened tests/test_avatar_emotion_appjs.py. Todos 1/4/6 contracts were re-verified in the current file and survive; the weakened assertion was repaired (structural, 5/5 mutations detected) and verified.",
+          "evidence": ".omo/evidence/avatar-audio-bargein/task-1-repair-avatar-emotion.log"
+        }
+      ],
+      "plan_sha256_note": "the plan file was edited only to mark checkboxes and to append the F4 row 9 (restored verbatim by the orchestrator)",
+      "completed_at": "2026-12-17T20:10:00Z",
+      "commits": [
+        "1494779",
+        "dbe4282",
+        "b0b52be",
+        "ac0ce14",
+        "f4ce180",
+        "6c7f49d",
+        "6516c0d",
+        "17d06f8",
+        "a1af816"
+      ],
+      "head_before": "88c0f1a",
+      "head_after": "a1af816",
+      "uncommitted_by_design": [
+        "app/static/app.js",
+        "app/static/conversa.html",
+        "app/static/style.css",
+        "app/static/avatar3d/mia-bridge.mjs (the whole directory is untracked)"
+      ],
+      "pending_human_gate": [
+        "IS-1 gesture born with the voice (perceptual)",
+        "IS-2 gesture duration tied to the audio (perceptual)",
+        "IS-3 no gesture when the TTS is off (perceptual)",
+        "IS-5 barge-in hands over the microphone (perceptual)",
+        "IS-8 a long answer is fully spoken (perceptual)",
+        "IS-9 the state after an interruption (perceptual)"
+      ],
+      "known_pre_existing_failures": 5
     }
   }
 }

@@ -6,7 +6,7 @@
  * - Assets estaticos (css/js/icones/manifest/offline): network-first com
  *   atualizacao do cache; sem rede, serve o que esta no cache.
  * - Cache versionado; versoes antigas sao apagadas na ativacao. */
-var CACHE_NAME = "mia-shell-v2";
+var CACHE_NAME = "mia-shell-v4";
 var PRECACHE = [
   "/static/style.css",
   "/static/app.js",

@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Progresso — Tutora de inglês</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Você — Odddi · Inglês com a Mia</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
 <meta name="theme-color" content="#1f3a5f">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -12,111 +12,172 @@
 </head>
 <body>
 <header class="topo">
-  <span class="marca">Tutora de inglês</span>
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+  </a>
   <nav aria-label="Navegação principal">
-    <a href="/">Início</a>
-    <a href="/conversa">Conversar</a>
-    <a href="/plano">Plano</a>
-    <a href="/progresso" aria-current="page">Progresso</a>
+    <a class="nav-dup" href="/">Início</a>
+    <a class="nav-dup" href="/plano">Praticar</a>
+    <a class="nav-dup" href="/progresso" aria-current="page">Você</a>
     <a href="/privacidade">Privacidade</a>
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
 <main>
-  <h1>Progresso</h1>
-  <section class="cartao" aria-labelledby="titulo-progresso">
-    <h2 id="titulo-progresso">Seu progresso</h2>
-    <p id="progresso-erro" class="erro" role="alert"></p>
-    <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
-      <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
-      <dt>Origem da estimativa do nível</dt><dd data-campo="nivel_origem">Carregando...</dd>
-      <dt>Motivo do nível</dt><dd data-campo="nivel_motivo">Carregando...</dd>
-      <dt>Ajuste de apoio no plano</dt><dd data-campo="nivel_apoio">Carregando...</dd>
-      <dt>Acerto nos itens verificados</dt><dd data-campo="acerto">Carregando...</dd>
-      <dt>Retenção da revisão (7 dias)</dt><dd data-campo="retencao_7d">Carregando...</dd>
-      <dt>Dias com atividade</dt><dd data-campo="dias_estudo">Carregando...</dd>
-      <dt>Sequência de dias</dt><dd data-campo="streak">Carregando...</dd>
-      <dt>Palavras a revisar</dt><dd data-campo="vocab_due">Carregando...</dd>
-      <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
-      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
-      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
-      <dt>Unidades dominadas por nível</dt><dd data-campo="unidades_por_nivel">Carregando...</dd>
-      <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
-      <dt>Itens verificados</dt><dd data-campo="itens_verificados">Carregando...</dd>
-      <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
-    </dl>
-    <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
-    <h3>Como calculamos</h3>
-    <ul class="explicacoes-metricas">
-      <li>Nível: a faixa de trabalho que o motor está usando agora — do teste de nível, do questionário inicial, do seu ajuste manual ou da estimativa automática. A coluna “Origem” diz de onde veio a estimativa atual; “Motivo” explica a última decisão.</li>
-      <li>Ajuste de apoio no plano: quanto apoio a Mia vai te dar no plano de hoje (modelo de frase, item mais curto). Quando o motor percebe que você está estagnado na faixa, ele avisa aqui que está em plateau e o que mudou no plano.</li>
-      <li>Acerto nos itens verificados: acertos ÷ itens avaliados pelo servidor. Com menos de 3 itens avaliados aparece “—”: ainda não há evidência suficiente para dizer um percentual.</li>
-      <li>Retenção da revisão (7 dias): das palavras programadas para revisão na última semana, quantas você acertou. Com menos de 3 na fila aparece “—”.</li>
-      <li>Dias com atividade: quantos dias diferentes você estudou (mandou uma mensagem ou abriu uma sessão de estudo). A sequência de dias é a menor sequência consecutive desses dias.</li>
-      <li>Palavras a revisar: quantas palavras estão vencidas na sua fila de revisão agora.</li>
-      <li>Correções recebidas: mensagens da tutora com correção registrada.</li>
-      <li>Domínio de vocabulário: palavras revisadas com pelo menos 3 repetições no canal verificado pelo servidor. A sua nota de “não lembrei” não entra aqui — ela não é medida.</li>
-      <li>Unidades dominadas: unidades cuja prática livre foi entregue em dias diferentes e com todos os passos verificados completos. A coluna por nível mostra o mesmo total separado por faixa.</li>
-      <li>Sessões realizadas: quantidade de conversas salvas.</li>
-      <li>Itens verificados: itens avaliados pelo servidor com chave determinística (acerto ou erro). Não conta a sua tentativa de marcar a sessão como concluída.</li>
-      <li>Última atividade: data da mensagem, conversa ou tentativa mais recente.</li>
-    </ul>
-    <p><a href="/plano">Ver meu plano e estudar vocabulário de hoje</a></p>
-  </section>
+  <h1>Seu perfil</h1>
+
+  <div class="kpi-grid" aria-label="Resumo rápido">
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Nível atual</div>
+      <div class="kpi-valor" id="kpi-nivel">Carregando...</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Sequência de dias</div>
+      <div class="kpi-valor" id="kpi-streak">Carregando...</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Acerto verificado</div>
+      <div class="kpi-valor" id="kpi-acerto">Carregando...</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Unidades dominadas</div>
+      <div class="kpi-valor" id="kpi-unidades">Carregando...</div>
+    </div>
+  </div>
 
   <section class="cartao" id="configuracoes" aria-labelledby="titulo-configuracoes">
     <h2 id="titulo-configuracoes">Configurações</h2>
     <form id="form-configuracoes" class="autenticacao">
-      <label for="config-nome">Nome</label>
-      <input type="text" id="config-nome" placeholder="Como a Mia deve te chamar">
-      <label for="config-objetivo">Objetivo</label>
-      <select id="config-objetivo">
-        <option value="">Escolha um objetivo</option>
-        <option value="viagem">Viagem</option>
-        <option value="trabalho">Trabalho</option>
-        <option value="estudos">Estudos</option>
-        <option value="morar-fora">Morar fora</option>
-        <option value="hobby">Hobby</option>
-        <option value="outro">Outro</option>
-      </select>
-      <label for="config-apoio-pt">Apoio em português</label>
-      <select id="config-apoio-pt">
-        <option value="1">Muito apoio em português</option>
-        <option value="0">Pouco apoio em português</option>
-      </select>
-      <label for="config-modo-conversa">Modo da conversa</label>
-      <select id="config-modo-conversa">
-        <option value="aprender">Aprender com ajuda em português</option>
-        <option value="praticar">Praticar inglês com ajuda</option>
-        <option value="imersao">Imersão em inglês</option>
-      </select>
-      <label for="config-estilo">Estilo da tutora</label>
-      <select id="config-estilo">
-        <option value="acolhedora">Acolhedora</option>
-        <option value="direta">Direta (objetiva, com respeito)</option>
-      </select>
+      <label for="config-nome">Nome
+        <input type="text" id="config-nome" placeholder="Como a Mia deve te chamar">
+      </label>
+      <label for="config-objetivo">Objetivo
+        <select id="config-objetivo">
+          <option value="">Escolha um objetivo</option>
+          <option value="viagem">Viagem</option>
+          <option value="trabalho">Trabalho</option>
+          <option value="estudos">Estudos</option>
+          <option value="morar-fora">Morar fora</option>
+          <option value="hobby">Hobby</option>
+          <option value="outro">Outro</option>
+        </select>
+      </label>
+      <label for="config-apoio-pt">Apoio em português
+        <select id="config-apoio-pt">
+          <option value="1">Muito apoio em português</option>
+          <option value="0">Pouco apoio em português</option>
+        </select>
+      </label>
+      <label for="config-modo-conversa">Modo da conversa
+        <select id="config-modo-conversa">
+          <option value="aprender">Aprender com ajuda em português</option>
+          <option value="praticar">Praticar inglês com ajuda</option>
+          <option value="imersao">Imersão em inglês</option>
+        </select>
+      </label>
+      <label for="config-estilo">Estilo da tutora
+        <select id="config-estilo">
+          <option value="acolhedora">Acolhedora</option>
+          <option value="direta">Direta (objetiva, com respeito)</option>
+          <option value="dinamica">Dinâmica (se adapta ao seu ritmo)</option>
+          <option value="professora">Professora (calma e didática)</option>
+        </select>
+      </label>
       <p class="aviso">Sem opção agressiva: a tutora direta é objetiva, mas continua respeitosa.</p>
-      <label for="config-voz-en">Voz em inglês</label>
-      <select id="config-voz-en">
-        <option value="">Padrão da Mia</option>
-      </select>
-      <label for="config-voz-pt">Voz em português</label>
-      <select id="config-voz-pt">
-        <option value="">Padrão da Mia</option>
-      </select>
+
+      <div class="linha-acoes">
+        <label for="config-voz-en" style="flex:1 1 220px;">Voz em inglês
+          <select id="config-voz-en">
+            <option value="">Padrão da Mia</option>
+          </select>
+        </label>
+        <button type="button" id="btn-testar-voz-en" class="secundario">▶ Testar voz EN</button>
+      </div>
+      <div class="linha-acoes">
+        <label for="config-voz-pt" style="flex:1 1 220px;">Voz em português
+          <select id="config-voz-pt">
+            <option value="">Padrão da Mia</option>
+          </select>
+        </label>
+        <button type="button" id="btn-testar-voz-pt" class="secundario">▶ Testar voz PT</button>
+      </div>
+      <span id="config-voz-status" class="aviso" role="status"></span>
+
+      <div id="catalogo-vozes-painel" style="margin-top:14px;">
+        <h3 style="margin:0 0 4px; font-size:1rem;">Testar vozes disponíveis</h3>
+        <p class="aviso" style="margin-top:0;">Cada voz fala inglês e português. O catálogo reúne vozes ElevenLabs, Boson (vozes brasileiras) e OmniVoice (local). Use ▶ Testar EN ou ▶ Testar PT só para ouvir a amostra; para definir a voz da Mia, escolha nos menus acima e clique em Salvar.</p>
+        <div id="catalogo-vozes" aria-live="polite"><p class="aviso">Carregando vozes...</p></div>
+      </div>
+
       <button type="submit" id="btn-salvar-config">Salvar</button>
       <p id="config-retorno" class="aviso" role="status"></p>
       <p id="config-erro" class="erro" role="alert"></p>
     </form>
-    <p><a href="/privacidade">Privacidade e seus dados</a> — o que fica guardado, onde suas falas são processadas e como usar no celular.</p>
+    <p style="margin-top:10px;"><a href="/privacidade">Privacidade e seus dados</a> — o que fica guardado, onde suas falas são processadas e como usar no celular.</p>
   </section>
+
+  <details class="gaveta-discreta" style="margin-top:12px;">
+    <summary>Progresso detalhado e como calculamos</summary>
+    <section class="cartao" aria-labelledby="titulo-progresso" style="margin-top:8px;">
+      <h2 id="titulo-progresso">Seu progresso</h2>
+      <p id="progresso-erro" class="erro" role="alert"></p>
+      <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
+        <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
+        <dt>Origem da estimativa do nível</dt><dd data-campo="nivel_origem">Carregando...</dd>
+        <dt>Motivo do nível</dt><dd data-campo="nivel_motivo">Carregando...</dd>
+        <dt>Ajuste de apoio no plano</dt><dd data-campo="nivel_apoio">Carregando...</dd>
+        <dt>Acerto nos itens verificados</dt><dd data-campo="acerto">Carregando...</dd>
+        <dt>Retenção da revisão (7 dias)</dt><dd data-campo="retencao_7d">Carregando...</dd>
+        <dt>Dias com atividade</dt><dd data-campo="dias_estudo">Carregando...</dd>
+        <dt>Sequência de dias</dt><dd data-campo="streak">Carregando...</dd>
+        <dt>Palavras a revisar</dt><dd data-campo="vocab_due">Carregando...</dd>
+        <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
+        <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
+        <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+        <dt>Unidades dominadas por nível</dt><dd data-campo="unidades_por_nivel">Carregando...</dd>
+        <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
+        <dt>Itens verificados</dt><dd data-campo="itens_verificados">Carregando...</dd>
+        <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
+      </dl>
+      <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
+
+      <h3>Como calculamos</h3>
+      <ul class="explicacoes-metricas">
+        <li>Nível: a faixa de trabalho que o motor está usando agora — do teste de nível, do questionário inicial, do seu ajuste manual ou da estimativa automática. A coluna “Origem” diz de onde veio a estimativa atual; “Motivo” explica a última decisão.</li>
+        <li>Ajuste de apoio no plano: quanto apoio a Mia vai te dar no plano de hoje (modelo de frase, item mais curto). Quando o motor percebe que você está estagnado na faixa, ele avisa aqui que está em plateau e o que mudou no plano.</li>
+        <li>Acerto nos itens verificados: acertos ÷ itens avaliados pelo servidor. Com menos de 3 itens avaliados aparece “—”: ainda não há evidência suficiente para dizer um percentual.</li>
+        <li>Retenção da revisão (7 dias): das palavras programadas para revisão na última semana, quantas você acertou. Com menos de 3 na fila aparece “—”.</li>
+        <li>Dias com atividade: quantos dias diferentes você estudou (mandou uma mensagem ou abriu uma sessão de estudo). A sequência de dias é a menor sequência consecutive desses dias.</li>
+        <li>Palavras a revisar: quantas palavras estão vencidas na sua fila de revisão agora.</li>
+        <li>Correções recebidas: mensagens da tutora com correção registrada.</li>
+        <li>Domínio de vocabulário: palavras revisadas com pelo menos 3 repetições no canal verificado pelo servidor. A sua nota de “não lembrei” não entra aqui — ela não é medida.</li>
+        <li>Unidades dominadas: unidades cuja prática livre foi entregue em dias diferentes e com todos os passos verificados completos. A coluna por nível mostra o mesmo total separado por faixa.</li>
+        <li>Sessões realizadas: quantidade de conversas salvas.</li>
+        <li>Itens verificados: itens avaliados pelo servidor com chave determinística (acerto ou erro). Não conta a sua tentativa de marcar a sessão como concluída.</li>
+        <li>Última atividade: data da mensagem, conversa ou tentativa mais recente.</li>
+      </ul>
+      <p style="margin-top:12px;"><a class="botao-link secundario-link" href="/plano">Ver meu plano e estudar vocabulário de hoje</a></p>
+    </section>
+  </details>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">
-  <a href="/">Início</a>
-  <a href="/conversa">Conversar</a>
-  <a href="/plano">Plano</a>
-  <a href="/progresso" aria-current="page">Progresso</a>
+  <a href="/">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Início</span>
+  </a>
+  <a href="/plano">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+    <span>Praticar</span>
+  </a>
+  <a href="/progresso" aria-current="page">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Você</span>
+  </a>
 </nav>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

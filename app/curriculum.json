@@ -615,6 +615,37 @@
           "Do you like soccer?",
           "My weekend plan is to go to the beach."
         ]
+      },
+      {
+        "id": "A1-U9",
+        "titulo": "Artigos indefinidos (a/an)",
+        "can_do": "Usar a/an pelo som da primeira sílaba",
+        "vocabulario": [
+          {
+            "en": "car",
+            "pt": "carro"
+          },
+          {
+            "en": "apple",
+            "pt": "maçã"
+          },
+          {
+            "en": "hour",
+            "pt": "hora"
+          },
+          {
+            "en": "umbrella",
+            "pt": "guarda-chuva"
+          }
+        ],
+        "topicos_conversa": [
+          "Regra: 'a' antes de som de consoante e 'an' antes de som de vogal; o som manda, não a letra.",
+          "Casos especiais: 'an hour' (h mudo), 'a university' (som de 'iu'), 'an honest person'."
+        ],
+        "frases_modelo": [
+          "This is a car.",
+          "I have an umbrella."
+        ]
       }
     ],
     "A2": [

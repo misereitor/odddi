@@ -410,7 +410,7 @@ def test_path_a1_default_8_units_sequential_status(client):
     db.record_attempt(ana["id"], "A1-U2", 2, 5)  # tentativa incompleta
     path = client.get("/api/learning/path").json()
     assert path["nivel"] == "A1"
-    assert len(path["units"]) == 8
+    assert len(path["units"]) == 9
     status = {u["id"]: u["status"] for u in path["units"]}
     assert status["A1-U1"] == "concluida"
     assert status["A1-U2"] == "em_andamento"
@@ -476,10 +476,10 @@ def test_user_b_path_own_and_chat_other_session_404(client):
 def test_curriculum_structure_counts():
     units = CURRICULUM["units"]
     assert len(CURRICULUM["placement"]) == 8
-    for lvl, n_units, n_vocab in (("A1", 8, 12), ("A2", 8, 12)):
+    for lvl, n_units, n_vocab in (("A1", 9, 12), ("A2", 8, 12)):
         assert len(units[lvl]) == n_units
         for u in units[lvl]:
-            assert len(u["vocabulario"]) == n_vocab
+            assert len(u["vocabulario"]) == (4 if u["id"] == "A1-U9" else n_vocab)
             assert u["topicos_conversa"] and u["frases_modelo"]
     for lvl in ("B1", "B2", "C1"):
         assert len(units[lvl]) >= 6
@@ -487,3 +487,28 @@ def test_curriculum_structure_counts():
             assert len(u["vocabulario"]) >= 8
     ids = [u["id"] for lvl in units.values() for u in lvl]
     assert len(ids) == len(set(ids))
+
+
+def test_correcao_que_so_troca_numero_por_palavra_e_descartada():
+    # "6" e "six" sao a MESMA fala: nao existe correcao a fazer.
+    assert tutor._correction_tolerante({
+        "original": "I wake up at 6.",
+        "corrected": "I wake up at six.",
+        "explanation_pt": "O número deveria ser escrito por extenso.",
+    }) is None
+    # Um numero diferente e correcao de verdade: continua passando.
+    assert tutor._correction_tolerante({
+        "original": "I wake up at 6.",
+        "corrected": "I wake up at 7.",
+        "explanation_pt": "O número está diferente.",
+    }) is not None
+
+
+def test_o_llm_recebe_o_alvo_quando_a_unica_diferenca_e_o_numero():
+    fonte = Path(tutor.__file__).read_text(encoding="utf-8")
+    corpo = fonte[fonte.index("def _build_chat_messages"):]
+    corpo = corpo[:corpo.index("\ndef ", 1)]
+    assert "mesma_fala_normalizada(message_en, alvo_drill)" in corpo
+    assert "conteudo_aluno = alvo_drill" in corpo
+    # A mensagem original do aluno nao e sobrescrita, so a copia enviada.
+    assert "conteudo_aluno = message_en" in corpo

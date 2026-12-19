@@ -1,5 +1,9 @@
 # Currículo, escada de 4 passos e contrato de evidência
 
+> Para a trilha de carreira e o padrão de respostas, dicas e explicações,
+> consulte [Carreira: respostas, dicas e explicações](carreira-respostas-e-feedback.md).
+> A carreira é separada do plano legado descrito abaixo.
+
 Este documento explica **como o currículo curado vira o plano do dia**:
 de onde vem o conteúdo, como ele entra no prompt e no SRS, como o `goal`
 e a `meta_dia_min` moldam o plano, quais são os três estados de

@@ -285,6 +285,9 @@ const ctx = {
   /* O FETCH FALSO: ele REGISTRA o texto pedido (e' o contador de
    * pedidos do TTS) e devolve um blob. */
   fetch: function (url, opcoes) {
+    if (String(url).endsWith("/health")) {
+      return Promise.resolve({ok: true, json: function () { return Promise.resolve({}); }});
+    }
     let texto = "";
     let lang = "";
     try {

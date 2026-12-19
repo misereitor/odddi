@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Uso do sistema — Odddi</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
+<meta name="theme-color" content="#1f3a5f">
+<link rel="icon" href="/static/icons/icon-192.png" type="image/png">
+<style>
+  .admin-secao { margin-top: 18px; }
+  .admin-secao h2 { font-size: 1.05rem; margin: 0 0 8px; }
+  .admin-tabela { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+  .admin-tabela th, .admin-tabela td { text-align: left; padding: 8px 10px; border-bottom: 1px solid rgba(127,127,127,0.22); }
+  .admin-tabela th { font-weight: 700; }
+  .admin-tabela td.num, .admin-tabela th.num { text-align: right; white-space: nowrap; }
+  .admin-rolagem { overflow-x: auto; border: 1px solid rgba(127,127,127,0.22); border-radius: 12px; }
+  .admin-erro { margin-top: 12px; }
+  .admin-filtro { display: flex; gap: 8px; align-items: center; margin-top: 10px; }
+</style>
+</head>
+<body>
+<header class="topo">
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+  </a>
+  <nav aria-label="Navegação principal">
+    <a class="nav-dup" href="/">Início</a>
+    <a class="nav-dup" href="/progresso">Você</a>
+    <a href="/admin" aria-current="page">Uso</a>
+    <button type="button" id="btn-sair">Sair</button>
+  </nav>
+</header>
+<main>
+  <h1>Uso do sistema</h1>
+  <p class="muted">Consumo registrado de LLM, TTS e STT. Restrito ao usuário mestre.</p>
+
+  <section class="admin-secao cartao" aria-labelledby="carreira-titulo">
+    <h2 id="carreira-titulo">Gerenciar carreira</h2>
+    <p>Cadastre níveis, unidades e aulas. Salve versões em rascunho antes de publicar. Arquivar preserva o histórico.</p>
+    <p id="carreira-admin-status" role="status" aria-live="polite"></p>
+    <form id="carreira-entidade-form">
+      <label for="carreira-tipo">Tipo</label>
+      <select id="carreira-tipo"><option value="levels">Nível</option><option value="units">Unidade</option><option value="lessons">Aula</option></select>
+      <label for="carreira-existente">Carregar item existente</label>
+      <select id="carreira-existente"><option value="">Novo item</option></select>
+      <label for="carreira-id">Identificador (letras, números, hífen ou sublinhado)</label>
+      <input id="carreira-id" required maxlength="80" pattern="[a-zA-Z0-9_-]+">
+      <label for="carreira-pai">Identificador do nível ou unidade superior</label>
+      <input id="carreira-pai" maxlength="80">
+      <label for="carreira-nome">Título</label>
+      <input id="carreira-nome" required maxlength="160">
+      <label for="carreira-ordem">Ordem</label>
+      <input id="carreira-ordem" type="number" min="0" max="1000000" value="0" required>
+      <label><input id="carreira-arquivado" type="checkbox"> Arquivado</label>
+      <button type="submit">Salvar item</button>
+    </form>
+    <hr>
+    <h3>Atividades e versões</h3>
+    <p>Escolha uma aula. Cada salvamento cria uma nova versão; publicar não altera aulas já iniciadas. Os tipos disponíveis são <code>choice</code>, <code>type</code> e <code>listen</code>.</p>
+    <p>Para escuta, use <code>audio_text</code> com a frase em inglês; o aluno a ouve sem receber o texto no conteúdo da atividade.</p>
+    <p>Para orientar o aluno, acrescente os campos opcionais <code>hint</code> (dica após erro) e <code>explanation</code> (significado e uso após acerto ou consulta da resposta).</p>
+    <p>Em escolhas, <code>option_feedback</code> permite explicar cada alternativa: <code>{"Bye":"Significa tchau; é uma despedida."}</code>. Use o texto exato da opção como chave.</p>
+    <p>Para prática livre, use <code>{"type":"write","prompt":"Escreva uma apresentação."}</code> ou <code>{"type":"speak","prompt":"Apresente-se em inglês."}</code>. Essas atividades registram a prática sem avaliar correção ou pronúncia.</p>
+    <label for="carreira-aula">Aula</label>
+    <select id="carreira-aula"><option value="">Selecione</option></select>
+    <label for="carreira-versao">Versão salva</label>
+    <select id="carreira-versao"><option value="">Novo rascunho</option></select>
+    <label for="carreira-conteudo">Atividades em JSON</label>
+    <textarea id="carreira-conteudo" rows="10" spellcheck="false">{
+  "activities": [
+    {"type": "choice", "prompt": "Escolha a saudação", "options": ["Hello", "Bye"], "answers": ["Hello"]}
+  ]
+}</textarea>
+    <div class="linha-acoes">
+      <button id="carreira-salvar-versao" type="button">Salvar rascunho</button>
+      <button id="carreira-publicar" type="button" class="secundario">Publicar versão selecionada</button>
+    </div>
+  </section>
+
+  <div class="admin-filtro">
+    <label for="admin-dias">Período:</label>
+    <select id="admin-dias">
+      <option value="7">7 dias</option>
+      <option value="30" selected>30 dias</option>
+      <option value="90">90 dias</option>
+    </select>
+  </div>
+
+  <p id="admin-erro" class="admin-erro oculto" role="alert"></p>
+
+  <div class="kpi-grid" aria-label="Resumo do uso">
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Chamadas</div>
+      <div class="kpi-valor" id="admin-total-chamadas">...</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Tempo total</div>
+      <div class="kpi-valor" id="admin-total-tempo">...</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Falhas</div>
+      <div class="kpi-valor" id="admin-total-falhas">...</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-rotulo">Mestre</div>
+      <div class="kpi-valor" id="admin-mestre">...</div>
+    </div>
+  </div>
+
+  <section class="admin-secao">
+    <h2>Por tipo</h2>
+    <div class="admin-rolagem">
+      <table class="admin-tabela">
+        <thead><tr><th>Tipo</th><th class="num">Chamadas</th><th class="num">Tempo</th><th class="num">Falhas</th></tr></thead>
+        <tbody id="admin-tipo-linhas"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="admin-secao">
+    <h2>Por modelo / provedor</h2>
+    <div class="admin-rolagem">
+      <table class="admin-tabela">
+        <thead><tr><th>Tipo</th><th>Provedor</th><th>Modelo</th><th class="num">Chamadas</th><th class="num">Tempo</th><th class="num">Falhas</th></tr></thead>
+        <tbody id="admin-modelo-linhas"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="admin-secao">
+    <h2>Por dia</h2>
+    <div class="admin-rolagem">
+      <table class="admin-tabela">
+        <thead><tr><th>Dia</th><th class="num">Chamadas</th><th class="num">Tempo</th><th class="num">Falhas</th></tr></thead>
+        <tbody id="admin-dia-linhas"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<script src="/static/admin.js?v=1"></script>
+<script src="/static/career-admin.js?v=1"></script>
+</body>
+</html>

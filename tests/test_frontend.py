@@ -521,8 +521,10 @@ def test_r2_home_onboarding_placement_static_contracts():
                      "inglesia.pendingUnit", "lesson_unit_id",
                      "Começar unidade", "Continuar unidade"):
         assert marcador in js or marcador in plano, marcador
-    # Redirects R2 no cliente.
-    assert 'window.location.href = "/onboarding"' in js
+    # Redirects R2 no cliente respeitam o app-base (homologacao em /odddi).
+    assert 'window.location.href = appUrl("/onboarding")' in js
+    assert "window.location.href = appUrl(await destinoAposEntrar())" in js
+    assert 'window.location.href = appUrl("/");' in js
     assert "/api/learning/profile" in js and "/api/learning/onboarding" in js
 
 
@@ -1042,7 +1044,7 @@ def test_todo18_service_worker_nao_cacheia_api_e_tem_versao_nova():
     recebe resposta de `/api/`."""
     sw = (STATIC_DIR / "sw.js").read_text(encoding="utf-8")
     assert re.search(r'CACHE_NAME = "mia-shell-v\d+"', sw)
-    assert 'CACHE_NAME = "mia-shell-v2"' in sw
+    assert int(re.search(r'CACHE_NAME = "mia-shell-v(\d+)"', sw).group(1)) >= 2
     # Guarda anti-/api/ (o fetch handler NAO intercepta API).
     assert 'url.pathname.indexOf("/api/") === 0' in sw
     # O precache NUNCA tem /api/.
@@ -1818,7 +1820,7 @@ def test_todo14_trilha_renderiza_as_34_unidades_clicaveis_com_can_do(client):
     resp = client.get("/api/learning/units")
     assert resp.status_code == 200, resp.text
     unidades = resp.json()["units"]
-    assert len(unidades) == 34
+    assert len(unidades) == 35
     for u in unidades:
         assert u["status"] in ("nao_iniciada", "em_andamento", "dominada"), u
         assert u["can_do"]
@@ -4949,7 +4951,7 @@ def test_todo15_conversa_runner_nao_vaza_o_gabarito_em_nenhuma_unidade(client):
     })
     assert resp.status_code == 201, resp.text
     payloads = _t15_payloads_reais(client)
-    assert len(payloads["units"]) == 34, len(payloads["units"])
+    assert len(payloads["units"]) == 35, len(payloads["units"])
     node = _shutil.which("node")
     if node is None:
         pytest.skip("node nao disponivel neste ambiente")
@@ -4973,9 +4975,9 @@ def test_todo15_conversa_runner_nao_vaza_o_gabarito_em_nenhuma_unidade(client):
     assert run.returncode == 0, run.stderr + run.stdout
     assert "NODE_TODO15_SWEEP_OK" in run.stdout
     assert relatorio["vazamentos"] == [], relatorio["vazamentos"][:5]
-    # A varredura realmente cobriu as 34 unidades e os 4 passos.
+    # A varredura realmente cobriu as 35 unidades e os 4 passos.
     ids = {linha["unit_id"] for linha in relatorio["linhas"]}
-    assert len(ids) == 34, len(ids)
+    assert len(ids) == 35, len(ids)
     rotulos = {linha["rotulo"] for linha in relatorio["linhas"]}
     assert {"s1", "s2", "s3", "s4"} <= rotulos, rotulos
 

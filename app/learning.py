@@ -49,7 +49,7 @@ GOALS = ("viagem", "trabalho", "estudos", "morar-fora", "hobby", "outro")
 FAMILIARITIES = ("nunca_estudei", "um_pouco", "consigo_conversar")
 # R3: estilo da tutora — acolhedora ou direta (objetiva, com respeito).
 # Nunca uma opcao agressiva.
-TUTOR_STYLES = ("acolhedora", "direta")
+TUTOR_STYLES = ("acolhedora", "direta", "dinamica", "professora")
 # R6: modo de conversa persistido por aluno (default aprender).
 CONVERSATION_MODES = ("aprender", "praticar", "imersao")
 DEFAULT_CONVERSATION_MODE = "aprender"
@@ -122,7 +122,7 @@ class OnboardingRequest(BaseModel):
     def _check_voice_en(cls, v):
         if v is None:
             return None
-        if v not in tts.VOICE_IDS_EN:
+        if v not in tts.valid_voice_ids("en"):
             raise ValueError("voice_en fora da lista de vozes de inglês disponíveis")
         return v
 
@@ -143,7 +143,7 @@ class OnboardingRequest(BaseModel):
     def _check_voice_pt(cls, v):
         if v is None:
             return None
-        if v not in tts.VOICE_IDS_PT:
+        if v not in tts.valid_voice_ids("pt"):
             raise ValueError("voice_pt fora da lista de vozes de português disponíveis")
         return v
 
@@ -272,6 +272,30 @@ def list_messages(
 @router.get("/vocab/due")
 def vocab_due(current_user: dict = Depends(get_current_user)):
     return [dict(r) for r in db.get_due_vocab(current_user["id"], now=db._now_arg(None))]
+
+
+class QuickSaveVocabRequest(BaseModel):
+    en: str
+    pt: str | None = None
+    example_en: str | None = None
+
+
+@router.post("/vocab/quick-save")
+def vocab_quick_save(
+    payload: QuickSaveVocabRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    """Salva uma palavra tocada na conversa diretamente no deck SRS do aluno."""
+    en = (payload.en or "").strip()
+    if not en or len(en) > 120:
+        raise HTTPException(
+            status_code=400,
+            detail="Informe uma palavra ou expressão válida (1 a 120 caracteres).",
+        )
+    pt = (payload.pt or "").strip() or None
+    example_en = (payload.example_en or "").strip() or None
+    row = db.upsert_vocab(current_user["id"], en, pt, example_en)
+    return {"saved": True, "vocab": dict(row)}
 
 
 @router.post("/vocab/{vocab_id}/review")

@@ -287,11 +287,11 @@ def test_fallback_outro_esta_na_taxonomia():
 
 def test_detect_anotacao_injetada_em_item_inexistente_abstem():
     """(A) `item_id` que NAO existe no curriculo + familia injetada."""
-    assert curriculum.get_item("A1-U9-s1-i1") is None
+    assert curriculum.get_item("A1-U999-s1-i1") is None
     fabricated = {
-        "item_id": "A1-U9-s1-i1",
-        "unit_id": "A1-U9",
-        "step_id": "A1-U9-s1",
+        "item_id": "A1-U999-s1-i1",
+        "unit_id": "A1-U999",
+        "step_id": "A1-U999-s1",
         "kind": "verificada",
         "error_family": "preposicao",
     }
@@ -315,7 +315,7 @@ def test_detect_anotacao_injetada_em_item_real_abstem():
 
 def test_detect_fabricacao_minima_com_familia_injetada_abstem():
     """(C) fabricacao minima (so `item_id` + `error_family`)."""
-    fabricated = {"item_id": "A1-U9-s1-i1", "error_family": "preposicao"}
+    fabricated = {"item_id": "A1-U999-s1-i1", "error_family": "preposicao"}
     r = errors.detect_family("I am good in English.", "", {"item": fabricated})
     assert r["family"] is None
     assert r["confidence"] == 0.0

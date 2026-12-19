@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Plano — Tutora de inglês</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Praticar — Odddi · Inglês com a Mia</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
 <meta name="theme-color" content="#1f3a5f">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -12,100 +12,178 @@
 </head>
 <body>
 <header class="topo">
-  <span class="marca">Tutora de inglês</span>
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+  </a>
   <nav aria-label="Navegação principal">
-    <a href="/">Início</a>
-    <a href="/conversa">Conversar</a>
-    <a href="/plano" aria-current="page">Plano</a>
-    <a href="/progresso">Progresso</a>
+    <a class="nav-dup" href="/">Início</a>
+    <a class="nav-dup" href="/plano" aria-current="page">Praticar</a>
+    <a class="nav-dup" href="/progresso">Você</a>
     <a href="/privacidade">Privacidade</a>
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
 <main>
-  <h1>Meu plano</h1>
+  <h1>Praticar</h1>
 
-  <section class="cartao" aria-labelledby="titulo-nivel">
-    <h2 id="titulo-nivel">Nível atual</h2>
-    <p>Nível: <strong id="nivel-atual">Carregando...</strong></p>
-    <p id="nivel-motivo" class="aviso"></p>
-    <p id="nivel-ajuste" class="aviso"></p>
-    <p id="plano-erro" class="erro" role="alert"></p>
-    <button type="button" id="plano-retry-btn" class="secundario oculto">Tentar de novo</button>
-    <div class="linha-acoes">
-      <button type="button" id="btn-refazer-placement">Fazer teste de nível</button>
-      <label for="select-nivel">Mudar nível manualmente:
-        <select id="select-nivel">
-          <option value="A1">A1</option>
-          <option value="A2">A2</option>
-          <option value="B1">B1</option>
-          <option value="B2">B2</option>
-          <option value="C1">C1</option>
-        </select>
-      </label>
-      <button type="button" id="btn-salvar-nivel" class="secundario">Salvar nível</button>
-    </div>
-    <div class="linha-acoes">
-      <label for="meta-dia-min">Meta de estudo por dia (minutos):
-        <input type="number" id="meta-dia-min" name="meta-dia-min" min="1" max="240" step="1" value="15">
-      </label>
-      <button type="button" id="btn-salvar-meta" class="secundario">Salvar meta</button>
-      <span id="meta-status" class="aviso" aria-live="polite"></span>
-    </div>
-  </section>
+  <div class="tabs-barra" role="tablist" aria-label="Seções de prática">
+    <button type="button" class="tab-btn" role="tab" data-plano-tab="cenarios" id="tab-plano-cenarios" aria-selected="true">Cenários</button>
+    <button type="button" class="tab-btn" role="tab" data-plano-tab="vocab" id="tab-plano-vocab" aria-selected="false">Suas palavras</button>
+    <button type="button" class="tab-btn" role="tab" data-plano-tab="frases" id="tab-plano-frases" aria-selected="false">Frases</button>
+    <button type="button" class="tab-btn" role="tab" data-plano-tab="hoje" id="tab-plano-hoje" aria-selected="false">Meu plano</button>
+  </div>
 
-  <section class="cartao" aria-labelledby="titulo-sessao">
-    <h2 id="titulo-sessao">Sessão de hoje</h2>
-    <p id="plano-motivo"></p>
-    <p id="plano-resumo" class="aviso"></p>
-    <ol id="plano-itens"></ol>
-    <div class="linha-acoes">
-      <button type="button" id="btn-encerrar-sessao">Encerrar sessão</button>
-      <span id="sessao-status" class="aviso" aria-live="polite"></span>
-    </div>
-    <p class="aviso">“Encerrar sessão” fecha o dia de estudo. Não marca a unidade como dominada: o que domina a unidade é a evidência verificada dos passos.</p>
-  </section>
+  <div data-plano-panel="cenarios">
+    <section class="cartao" aria-labelledby="titulo-cenarios-praticar">
+      <h2 id="titulo-cenarios-praticar">Escolha uma situação para conversar</h2>
+      <p class="aviso">Toque em qualquer card e a Mia já entra no personagem com você.</p>
+      <div class="cenarios-grid">
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=cafe&amp;autostart=1">
+          <strong>☕ Pedindo um café</strong>
+          <span>Tamanhos, leite e pedidos rápidos</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=amigos&amp;autostart=1">
+          <strong>🎬 Papo com amigos</strong>
+          <span>Séries, música e fim de semana</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=restaurante&amp;autostart=1">
+          <strong>🍽️ Restaurante</strong>
+          <span>Cardápio, pedidos e conta</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=viagem&amp;autostart=1">
+          <strong>✈️ Viagem</strong>
+          <span>Transporte e direções na rua</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=imigracao&amp;autostart=1">
+          <strong>🛂 Imigração</strong>
+          <span>Aeroporto, estadia e motivo</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=hotel&amp;autostart=1">
+          <strong>🏨 Hotel</strong>
+          <span>Check-in, quarto e check-out</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=compras&amp;autostart=1">
+          <strong>🛍️ Compras</strong>
+          <span>Preços, tamanhos e pagamento</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=apresentacao&amp;autostart=1">
+          <strong>👋 Apresentação</strong>
+          <span>Quem você é e o que curte</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=entrevista&amp;autostart=1">
+          <strong>💼 Entrevista</strong>
+          <span>Experiência e perguntas comuns</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=reclamacao&amp;autostart=1">
+          <strong>🛠️ Resolver problema</strong>
+          <span>Troca ou pedido errado com calma</span>
+        </a>
+        <a class="cenario-card" href="/conversa?mode=guided&amp;scenario=medico&amp;autostart=1">
+          <strong>💊 Farmácia e saúde</strong>
+          <span>Sintomas leves e ajuda rápida</span>
+        </a>
+      </div>
+    </section>
+  </div>
 
-  <section class="cartao" aria-labelledby="titulo-unidade-atual">
-    <h2 id="titulo-unidade-atual">Unidade atual</h2>
-    <p id="unidade-atual-objetivo">Carregando...</p>
-    <p id="unidade-atual-passo" class="aviso"></p>
-    <p id="unidade-atual-status" class="aviso"></p>
-    <button type="button" id="btn-unidade-atual">Começar unidade</button>
-  </section>
+  <div data-plano-panel="vocab" class="oculto">
+    <section class="cartao" id="revisao" aria-labelledby="titulo-vocab-hoje">
+      <h2 id="titulo-vocab-hoje">Vocabulário de hoje</h2>
+      <p class="aviso">Palavras salvas das suas conversas. No <strong>autoteste</strong> você digita a tradução; no <strong>auto-relato</strong> você só confere a resposta.</p>
+      <button type="button" id="btn-estudar-vocab">Estudar vocabulário de hoje</button>
+      <div id="srs-painel" class="oculto">
+        <div class="linha-acoes" id="srs-modo-botoes" role="group" aria-label="Canal de revisão" style="margin-top:12px;">
+          <button type="button" id="btn-modo-autoteste" aria-pressed="true">Autoteste</button>
+          <button type="button" id="btn-modo-auto-relato" class="secundario" aria-pressed="false">Auto-relato</button>
+        </div>
+        <div id="srs-cartao">
+          <p id="srs-en"></p>
+          <p><button type="button" id="btn-srs-ouvir" class="secundario" style="min-height:44px;">▶ Ouvir palavra</button></p>
+          <p id="srs-pt" class="oculto"></p>
+          <p id="srs-exemplo" class="oculto"></p>
+          <p id="srs-contador" class="aviso"></p>
+          <p id="srs-aviso" class="aviso"></p>
+          <div class="linha-acoes oculto" id="srs-resposta-linha" style="justify-content:center;">
+            <label for="srs-resposta" style="flex:1 1 220px; text-align:left;">Tradução em português:
+              <input type="text" id="srs-resposta" name="srs-resposta" autocomplete="off">
+            </label>
+            <button type="button" id="btn-enviar-autoteste">Enviar resposta</button>
+          </div>
+          <div class="progresso-grade oculto" id="srs-notas" role="group" aria-label="Nota da revisão">
+            <button type="button" data-grade="0">0 — Não lembrei</button>
+            <button type="button" data-grade="1">1</button>
+            <button type="button" data-grade="2">2</button>
+            <button type="button" data-grade="3">3 — Mais ou menos</button>
+            <button type="button" data-grade="4">4</button>
+            <button type="button" data-grade="5">5 — Fácil</button>
+          </div>
+          <p id="srs-feedback" role="status" aria-live="polite" style="margin-top:10px;"></p>
+        </div>
+      </div>
+      <p id="srs-vazio" class="oculto" style="margin-top:10px;">Nada vencido por hoje. Volte depois de conversar — palavras novas entram aqui.</p>
+      <p id="srs-erro" class="erro" role="alert"></p>
+    </section>
+  </div>
 
-  <section class="cartao" aria-labelledby="titulo-escada">
-    <h2 id="titulo-escada">Escada de passos</h2>
-    <p id="escada-unidade">Escolha uma unidade na trilha para ver os 4 passos.</p>
-    <p id="escada-status"></p>
-    <p id="escada-motivo" class="aviso"></p>
-    <ol id="escada-passos"></ol>
-    <p id="escada-erro" class="erro" role="alert"></p>
-    <div class="linha-acoes">
-      <button type="button" id="btn-iniciar-passo" class="oculto">Começar esta unidade</button>
-      <button type="button" id="btn-encerrar-tarefa" class="secundario oculto">Encerrar esta tarefa</button>
-    </div>
-    <p class="aviso">“Encerrar esta tarefa” registra só a sua entrega desta tarefa (sem nota). É diferente de “Encerrar sessão”, que fecha o dia.</p>
-  </section>
+  <div data-plano-panel="frases" class="oculto">
+    <section class="cartao" id="pratica" aria-labelledby="titulo-pratica">
+      <h2 id="titulo-pratica">Prática de frases</h2>
+      <p>Ouça a frase em inglês, grave sua resposta e compare o texto que o reconhecimento entendeu com o esperado.</p>
+      <p id="pratica-aviso" class="aviso">Comparação da transcrição de voz — não é uma nota de pronúncia.</p>
+      <p id="pratica-erro" class="erro" role="alert"></p>
+      <div id="pratica-painel" class="oculto">
+        <p id="pratica-contador" class="selo-confianca"></p>
+        <p id="pratica-pt" style="font-size:1.1rem; font-weight:700; margin-top:8px;"></p>
+        <div class="linha-acoes">
+          <button type="button" id="pratica-ouvir" class="secundario">▶ Ouvir em inglês</button>
+          <button type="button" id="pratica-gravar">🎤 Gravar resposta</button>
+        </div>
+        <p id="pratica-status" class="aviso" role="status" style="margin-top:8px;"></p>
+        <div id="pratica-diff" aria-live="polite" style="margin-top:8px;"></div>
+        <div class="linha-acoes" style="margin-top:10px;">
+          <button type="button" id="pratica-repetir" class="secundario oculto">Tentar de novo</button>
+          <button type="button" id="pratica-concluir" class="oculto">Concluir frase</button>
+        </div>
+      </div>
+      <p id="pratica-vazio" class="oculto">Nenhuma frase para praticar agora. Volte depois de conversar — frases corrigidas entram aqui.</p>
+    </section>
+  </div>
 
-  <section class="cartao" aria-labelledby="titulo-trilha">
-    <h2 id="titulo-trilha">Trilha de unidades</h2>
-    <ul id="trilha-unidades" class="trilha"><li class="vazio">Carregando...</li></ul>
-  </section>
-
-  <section class="cartao" aria-labelledby="titulo-placement">
-    <h2 id="placement">Teste de nível</h2>
-    <p>Responda a todas as perguntas. Você pode refazer quando quiser.</p>
-    <form id="form-placement" class="autenticacao"></form>
-    <p id="placement-contador" class="aviso" aria-live="polite">Faltam 8 perguntas</p>
-    <p id="placement-resumo" class="erro" role="alert"></p>
-    <button type="button" id="btn-enviar-placement">Enviar respostas</button>
-    <div id="placement-resultado-painel" class="oculto">
-      <p id="placement-resultado" aria-live="polite"></p>
-      <p id="placement-explicacao" class="aviso"></p>
+  <div data-plano-panel="hoje" class="oculto">
+    <section class="cartao cartao-destaque" id="plano-hoje" aria-labelledby="titulo-sessao">
+      <h2 id="titulo-sessao">Sessão de hoje</h2>
+      <p id="plano-motivo"></p>
+      <p id="plano-resumo" class="aviso"></p>
+      <ol id="plano-itens"></ol>
       <div class="linha-acoes">
-        <label for="placement-ajuste-nivel">Ajustar manualmente:
-          <select id="placement-ajuste-nivel">
+        <button type="button" id="btn-encerrar-sessao">Encerrar sessão</button>
+        <span id="sessao-status" class="aviso" aria-live="polite"></span>
+      </div>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-unidade-atual">
+      <h2 id="titulo-unidade-atual">Unidade atual</h2>
+      <p id="unidade-atual-objetivo">Carregando...</p>
+      <p id="unidade-atual-passo" class="aviso"></p>
+      <p id="unidade-atual-status" class="aviso"></p>
+      <button type="button" id="btn-unidade-atual">Começar unidade</button>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-nivel">
+      <h2 id="titulo-nivel">Nível atual</h2>
+      <p>Nível: <strong id="nivel-atual">Carregando...</strong></p>
+      <p id="nivel-motivo" class="aviso"></p>
+      <p id="nivel-ajuste" class="aviso"></p>
+      <p id="plano-erro" class="erro" role="alert"></p>
+      <button type="button" id="plano-retry-btn" class="secundario oculto">Tentar de novo</button>
+      <div class="linha-acoes">
+        <button type="button" id="btn-refazer-placement">Fazer teste de nível</button>
+        <label for="select-nivel">Mudar nível manualmente:
+          <select id="select-nivel">
             <option value="A1">A1</option>
             <option value="A2">A2</option>
             <option value="B1">B1</option>
@@ -113,91 +191,100 @@
             <option value="C1">C1</option>
           </select>
         </label>
-        <button type="button" id="btn-ajustar-placement" class="secundario">Ajustar manualmente</button>
+        <button type="button" id="btn-salvar-nivel" class="secundario">Salvar nível</button>
       </div>
-      <p class="aviso">Você pode refazer quando quiser.</p>
-    </div>
-  </section>
+      <div class="linha-acoes" style="margin-top:10px;">
+        <label for="meta-dia-min">Meta de estudo por dia (minutos):
+          <input type="number" id="meta-dia-min" name="meta-dia-min" min="1" max="240" step="1" value="15">
+        </label>
+        <button type="button" id="btn-salvar-meta" class="secundario">Salvar meta</button>
+        <span id="meta-status" class="aviso" aria-live="polite"></span>
+      </div>
+    </section>
 
-  <section class="cartao" id="pratica" aria-labelledby="titulo-pratica">
-    <h2 id="titulo-pratica">Prática de frases</h2>
-    <p>Ouça a frase em inglês, grave sua resposta e compare o texto que o reconhecimento entendeu com o esperado.</p>
-    <p id="pratica-aviso">Comparação da transcrição de voz — não é uma nota de pronúncia.</p>
-    <p id="pratica-erro" class="erro" role="alert"></p>
-    <div id="pratica-painel" class="oculto">
-      <p id="pratica-contador"></p>
-      <p id="pratica-pt"></p>
-      <div class="linha-acoes">
-        <button type="button" id="pratica-ouvir" class="secundario">▶ Ouvir em inglês</button>
-        <button type="button" id="pratica-gravar">🎤 Gravar resposta</button>
-      </div>
-      <p id="pratica-status" class="aviso" role="status"></p>
-      <div id="pratica-diff" aria-live="polite"></div>
-      <div class="linha-acoes">
-        <button type="button" id="pratica-repetir" class="secundario oculto">Tentar de novo</button>
-        <button type="button" id="pratica-concluir" class="oculto">Concluir frase</button>
-      </div>
-    </div>
-    <p id="pratica-vazio" class="oculto">Nenhuma frase para praticar agora. Volte depois de conversar — frases corrigidas entram aqui.</p>
-  </section>
-
-  <section class="cartao" id="revisao" aria-labelledby="titulo-vocab-hoje">
-    <h2 id="titulo-vocab-hoje">Vocabulário de hoje</h2>
-    <p class="aviso">Dois canais separados: o <strong>autoteste</strong> mostra só a palavra em inglês (você digita a tradução e o servidor confere com a tradução curada); o <strong>auto-relato</strong> mostra a tradução e você julga a sua própria lembrança (esta nota não vira evidência verificada).</p>
-    <button type="button" id="btn-estudar-vocab">Estudar vocabulário de hoje</button>
-    <div id="srs-painel" class="oculto">
-      <div class="linha-acoes" id="srs-modo-botoes" role="group" aria-label="Canal de revisão">
-        <button type="button" id="btn-modo-autoteste" aria-pressed="true">Autoteste</button>
-        <button type="button" id="btn-modo-auto-relato" aria-pressed="false">Auto-relato</button>
-      </div>
-      <div id="srs-cartao">
-        <p id="srs-en"></p>
-        <p id="srs-pt" class="oculto"></p>
-        <p id="srs-exemplo" class="oculto"></p>
-        <p id="srs-contador"></p>
-        <p id="srs-aviso" class="aviso"></p>
-        <div class="linha-acoes oculto" id="srs-resposta-linha">
-          <label for="srs-resposta">Tradução em português:
-            <input type="text" id="srs-resposta" name="srs-resposta" autocomplete="off">
-          </label>
-          <button type="button" id="btn-enviar-autoteste">Enviar resposta</button>
+    <details class="gaveta-discreta" id="trilha-gaveta">
+      <summary>Trilha de unidades &amp; escada de passos</summary>
+      <section class="cartao" aria-labelledby="titulo-escada" style="margin-top:8px;">
+        <h2 id="titulo-escada">Escada de passos</h2>
+        <p id="escada-unidade">Escolha uma unidade na trilha para ver os 4 passos.</p>
+        <p id="escada-status"></p>
+        <p id="escada-motivo" class="aviso"></p>
+        <ol id="escada-passos"></ol>
+        <p id="escada-erro" class="erro" role="alert"></p>
+        <div class="linha-acoes">
+          <button type="button" id="btn-iniciar-passo" class="oculto">Começar esta unidade</button>
+          <button type="button" id="btn-encerrar-tarefa" class="secundario oculto">Encerrar esta tarefa</button>
         </div>
-        <div class="progresso-grade oculto" id="srs-notas" role="group" aria-label="Nota da revisão">
-          <button type="button" data-grade="0">0 — Não lembrei</button>
-          <button type="button" data-grade="1">1</button>
-          <button type="button" data-grade="2">2</button>
-          <button type="button" data-grade="3">3 — Mais ou menos</button>
-          <button type="button" data-grade="4">4</button>
-          <button type="button" data-grade="5">5 — Fácil</button>
-        </div>
-        <p id="srs-feedback" role="status" aria-live="polite"></p>
-      </div>
-    </div>
-    <p id="srs-vazio" class="oculto">Nada vencido por hoje. Volte depois de conversar — palavras novas entram aqui.</p>
-    <p id="srs-erro" class="erro" role="alert"></p>
-  </section>
+      </section>
 
-  <section class="cartao" aria-labelledby="titulo-progresso-plano">
-    <h2 id="titulo-progresso-plano">Progresso</h2>
-    <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
-      <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
-      <dt>Sequência de dias (streak)</dt><dd data-campo="streak">Carregando...</dd>
-      <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
-      <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
-      <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
-      <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
-      <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
-      <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
-    </dl>
-    <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
-  </section>
+      <section class="cartao" aria-labelledby="titulo-trilha">
+        <h2 id="titulo-trilha">Trilha de unidades</h2>
+        <ul id="trilha-unidades" class="trilha"><li class="vazio">Carregando...</li></ul>
+      </section>
+    </details>
+
+    <details class="gaveta-discreta" id="placement-gaveta" style="margin-top:10px;">
+      <summary>Teste de nível (8 perguntas rápidas)</summary>
+      <section class="cartao" style="border:none; box-shadow:none; margin:0; padding:8px 0;" aria-labelledby="placement">
+        <h2 id="placement">Teste de nível</h2>
+        <p>Responda a todas as perguntas. Você pode refazer quando quiser.</p>
+        <form id="form-placement" class="autenticacao"></form>
+        <p id="placement-contador" class="aviso" aria-live="polite">Faltam 8 perguntas</p>
+        <p id="placement-resumo" class="erro" role="alert"></p>
+        <button type="button" id="btn-enviar-placement">Enviar respostas</button>
+        <div id="placement-resultado-painel" class="oculto" style="margin-top:12px;">
+          <p id="placement-resultado" aria-live="polite"></p>
+          <p id="placement-explicacao" class="aviso"></p>
+          <div class="linha-acoes">
+            <label for="placement-ajuste-nivel">Ajustar manualmente:
+              <select id="placement-ajuste-nivel">
+                <option value="A1">A1</option>
+                <option value="A2">A2</option>
+                <option value="B1">B1</option>
+                <option value="B2">B2</option>
+                <option value="C1">C1</option>
+              </select>
+            </label>
+            <button type="button" id="btn-ajustar-placement" class="secundario">Ajustar manualmente</button>
+          </div>
+          <p class="aviso">Você pode refazer quando quiser.</p>
+        </div>
+      </section>
+    </details>
+
+    <details class="gaveta-discreta" style="margin-top:10px;">
+      <summary>Resumo numérico</summary>
+      <section class="cartao" aria-labelledby="titulo-progresso-plano" style="margin-top:8px;">
+        <h2 id="titulo-progresso-plano">Progresso</h2>
+        <dl class="progresso-lista" id="progresso-lista" aria-live="polite">
+          <dt>Nível</dt><dd data-campo="nivel">Carregando...</dd>
+          <dt>Sequência de dias (streak)</dt><dd data-campo="streak">Carregando...</dd>
+          <dt>Correções recebidas</dt><dd data-campo="correcoes">Carregando...</dd>
+          <dt>Domínio de vocabulário</dt><dd data-campo="dominio">Carregando...</dd>
+          <dt>Unidades dominadas</dt><dd data-campo="unidades">Carregando...</dd>
+          <dt>Sessões realizadas</dt><dd data-campo="sessoes_total">Carregando...</dd>
+          <dt>Itens verificados</dt><dd data-campo="frases_revisadas">Carregando...</dd>
+          <dt>Última atividade</dt><dd data-campo="ultima_atividade">Carregando...</dd>
+        </dl>
+        <button type="button" id="progresso-retry-btn" class="secundario oculto">Tentar de novo</button>
+      </section>
+    </details>
+  </div>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">
-  <a href="/">Início</a>
-  <a href="/conversa">Conversar</a>
-  <a href="/plano" aria-current="page">Plano</a>
-  <a href="/progresso">Progresso</a>
+  <a href="/">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Início</span>
+  </a>
+  <a href="/plano" aria-current="page">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+    <span>Praticar</span>
+  </a>
+  <a href="/progresso">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Você</span>
+  </a>
 </nav>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

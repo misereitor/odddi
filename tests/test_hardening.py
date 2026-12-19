@@ -260,7 +260,7 @@ _SECRET_PATTERNS = [
     ),
 ]
 _SCAN_EXTENSIONS = {".py", ".md", ".sh", ".yaml", ".yml", ".json", ".txt", ".example"}
-_SCAN_SKIP_DIRS = {".git", ".omo", ".pytest_cache", "__pycache__", "bin", "node_modules", ".venv"}
+_SCAN_SKIP_DIRS = {".git", ".omo", ".pytest_cache", "__pycache__", "bin", "node_modules", ".venv", ".venv-qwen-asr"}
 
 
 def _scan_skip_file(path: Path) -> bool:

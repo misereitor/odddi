@@ -25,9 +25,19 @@ services:
     ports:
       - "${BIND_ADDR:-127.0.0.1}:${APP_PORT:-3100}:3100"
     environment:
-      LLM_BASE_URL: "${LLM_BASE_URL:-http://llm:11434}"
-      TUTOR_MODEL: "${TUTOR_MODEL:-gemma4:12b}"
-      # Warmup do LLM no startup (R2): 1 carrega em background; 0 = testes.
+      LLM_PROVIDER: "${LLM_PROVIDER:-ollama}"
+      LLM_BASE_URL: "${LLM_BASE_URL:-}"
+      TUTOR_MODEL: "${TUTOR_MODEL:-}"
+      LLM_API_KEY: "${LLM_API_KEY:-}"
+      LLM_REASONING_EFFORT: "${LLM_REASONING_EFFORT:-}"
+      XKIRO_API_KEY: "${XKIRO_API_KEY:-}"
+      OPENAI_API_KEY: "${OPENAI_API_KEY:-}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      GOOGLE_API_KEY: "${GOOGLE_API_KEY:-}"
+      DEEPSEEK_API_KEY: "${DEEPSEEK_API_KEY:-}"
+      GROQ_API_KEY: "${GROQ_API_KEY:-}"
+      OPENROUTER_API_KEY: "${OPENROUTER_API_KEY:-}"
+      # Warmup do LLM no startup (R2): 1 carrega em background (so Ollama); 0 = testes/API.
       LLM_WARMUP: "${LLM_WARMUP:-1}"
       ALLOW_REGISTRATION: "${ALLOW_REGISTRATION:-1}"
       DB_PATH: "${DB_PATH:-/data/db/app.db}"
@@ -36,6 +46,10 @@ services:
       # (cpu forca CPU int8; cuda cai p/ cpu se falhar/OOM).
       STT_MODEL_DIR: "${STT_MODEL_DIR:-/models/voice/hf}"
       STT_MODEL: "${STT_MODEL:-large-v3-turbo}"
+      STT_ENGINE: "${STT_ENGINE:-whisper}"
+      QWEN_ASR_MODEL: "${QWEN_ASR_MODEL:-Qwen/Qwen3-ASR-1.7B}"
+      QWEN_ASR_DEVICE: "${QWEN_ASR_DEVICE:-cuda:0}"
+      QWEN_ASR_PYTHON: "${QWEN_ASR_PYTHON:-/opt/odddi/.venv-qwen-asr/bin/python}"
       STT_DEVICE: "${STT_DEVICE:-auto}"
       # STT via API (Todo 7, desligado por padrao): defaults vazios/0/local
       # sobem sem nada configurado. A chave NUNCA tem default real aqui —
@@ -46,17 +60,25 @@ services:
       STT_API_BASE_URL: "${STT_API_BASE_URL:-}"
       STT_API_MODEL: "${STT_API_MODEL:-whisper-1}"
       STT_API_MONTHLY_BUDGET_BRL: "${STT_API_MONTHLY_BUDGET_BRL:-0}"
-      # TTS dual nativo (Todo 8): Kokoro CPU na imagem (torch CPU +
-      # kokoro==0.9.4); pesos/vozes SOMENTE no volume modelos_voz
-      # (HF_HOME=/models/voice/hf), cache de audio em /models/voice/tts-cache
-      # com teto de 500 MB. TTS_ENABLED=0 deixa /api/tts/reply gracioso
-      # (urls null + tts_off=true) sem quebrar o chat. Ver docs/tts-decision.md.
+      # TTS dual nativo (kokoro local ou xkiro/openai via API):
       TTS_ENABLED: "${TTS_ENABLED:-1}"
+      TTS_PROVIDER: "${TTS_PROVIDER:-kokoro}"
+      TTS_PROVIDER_EN: "${TTS_PROVIDER_EN:-}"
+      TTS_PROVIDER_PT: "${TTS_PROVIDER_PT:-}"
+      TTS_API_BASE_URL: "${TTS_API_BASE_URL:-}"
+      TTS_API_KEY: "${TTS_API_KEY:-}"
+      TTS_API_MODEL: "${TTS_API_MODEL:-}"
+      TTS_API_FORMAT: "${TTS_API_FORMAT:-}"
       TTS_MODEL_DIR: "${TTS_MODEL_DIR:-/models/voice/hf}"
       TTS_CACHE_DIR: "${TTS_CACHE_DIR:-/models/voice/tts-cache}"
       TTS_CACHE_MAX_MB: "${TTS_CACHE_MAX_MB:-500}"
-      TTS_VOICE_EN: "${TTS_VOICE_EN:-af_heart}"
-      TTS_VOICE_PT: "${TTS_VOICE_PT:-pf_dora}"
+      TTS_VOICE_EN: "${TTS_VOICE_EN:-}"
+      TTS_VOICE_PT: "${TTS_VOICE_PT:-}"
+      OMNIVOICE_MODEL: "${OMNIVOICE_MODEL:-k2-fsa/OmniVoice}"
+      OMNIVOICE_STEPS: "${OMNIVOICE_STEPS:-16}"
+      OMNIVOICE_DEVICE: "${OMNIVOICE_DEVICE:-}"
+      OMNIVOICE_PROMPT_PATH: "${OMNIVOICE_PROMPT_PATH:-/opt/odddi/voices/mia_clone.pt}"
+      OMNIVOICE_REF_AUDIO: "${OMNIVOICE_REF_AUDIO:-/opt/odddi/voices/mia_ref_pt.wav}"
       HF_HOME: "${HF_HOME:-/models/voice/hf}"
     volumes:
       - dados_db:/data/db

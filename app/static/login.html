@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Entrar — Tutora de inglês</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Entrar — Odddi · Inglês com a Mia</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
 <meta name="theme-color" content="#1f3a5f">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -12,41 +12,80 @@
 </head>
 <body>
 <header class="topo">
-  <span class="marca">Tutora de inglês</span>
+  <span class="marca">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+  </span>
+  <nav aria-label="Tema">
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
+  </nav>
 </header>
 <main>
-  <section class="cartao" aria-labelledby="titulo-entrar">
-    <h1 id="titulo-entrar">Entrar</h1>
-    <p>Converse em inglês por voz ou texto, ouça a tutora e corrija seus erros.</p>
-    <form id="form-login" class="autenticacao">
-      <label for="login-email">E-mail
-        <input id="login-email" name="email" type="email" autocomplete="username" required>
-      </label>
-      <label for="login-senha">Senha
-        <input id="login-senha" name="senha" type="password" autocomplete="current-password" required>
-      </label>
-      <button type="submit" id="btn-entrar">Entrar</button>
-    </form>
-    <p id="login-erro" class="erro" role="alert"></p>
-  </section>
+  <div class="login-shell">
+    <div class="login-hero">
+      <svg width="88" height="88" viewBox="0 0 220 220" aria-hidden="true" style="margin:0 auto 8px; display:block; filter: drop-shadow(0 8px 16px rgba(228,87,69,0.22));">
+        <defs>
+          <radialGradient id="login-mia-grad" cx="35%" cy="28%" r="72%">
+            <stop offset="0%" stop-color="#ffa88e"/>
+            <stop offset="60%" stop-color="#f26b57"/>
+            <stop offset="100%" stop-color="#d94635"/>
+          </radialGradient>
+        </defs>
+        <ellipse cx="68" cy="60" rx="14" ry="22" transform="rotate(-18 68 60)" fill="url(#login-mia-grad)"/>
+        <ellipse cx="152" cy="60" rx="14" ry="22" transform="rotate(18 152 60)" fill="url(#login-mia-grad)"/>
+        <path d="M50 124 C50 64, 170 64, 170 124 C170 166, 146 184, 110 184 C74 184, 50 166, 50 124 Z" fill="url(#login-mia-grad)"/>
+        <ellipse cx="110" cy="126" rx="46" ry="38" fill="#fff2eb"/>
+        <ellipse cx="76" cy="118" rx="9" ry="5.2" fill="#ff7e75" opacity="0.45"/>
+        <ellipse cx="144" cy="118" rx="9" ry="5.2" fill="#ff7e75" opacity="0.45"/>
+        <ellipse cx="85" cy="108" rx="9" ry="11" fill="#261a17"/>
+        <circle cx="88" cy="104" r="3.4" fill="#ffffff"/>
+        <ellipse cx="135" cy="108" rx="9" ry="11" fill="#261a17"/>
+        <circle cx="138" cy="104" r="3.4" fill="#ffffff"/>
+        <path d="M100 124 Q110 132 120 124" fill="none" stroke="#9c382c" stroke-width="3.2" stroke-linecap="round"/>
+      </svg>
+      <h1>Pratique inglês ao vivo</h1>
+      <p class="aviso">Converse com a Mia por voz ou texto, sem medo de errar.</p>
+    </div>
 
-  <section class="cartao" aria-labelledby="titulo-criar">
-    <h2 id="titulo-criar">Criar conta</h2>
-    <form id="form-registro" class="autenticacao">
-      <label for="registro-nome">Nome
-        <input id="registro-nome" name="nome" type="text" autocomplete="name" required>
-      </label>
-      <label for="registro-email">E-mail
-        <input id="registro-email" name="email" type="email" autocomplete="email" required>
-      </label>
-      <label for="registro-senha">Senha (mínimo 8 caracteres)
-        <input id="registro-senha" name="senha" type="password" autocomplete="new-password" minlength="8" required>
-      </label>
-      <button type="submit" id="btn-criar-conta">Criar conta</button>
-    </form>
-    <p id="registro-erro" class="erro" role="alert"></p>
-  </section>
+    <div class="tabs-barra" role="tablist" aria-label="Acesso à conta">
+      <button type="button" class="tab-btn" role="tab" id="tab-entrar" aria-selected="true" aria-controls="painel-entrar">Entrar</button>
+      <button type="button" class="tab-btn" role="tab" id="tab-criar" aria-selected="false" aria-controls="painel-criar">Criar conta</button>
+    </div>
+
+    <section class="cartao" id="painel-entrar" aria-labelledby="titulo-entrar">
+      <h2 id="titulo-entrar">Entrar</h2>
+      <form id="form-login" class="autenticacao">
+        <label for="login-email">E-mail
+          <input id="login-email" name="email" type="email" autocomplete="username" required>
+        </label>
+        <label for="login-senha">Senha
+          <input id="login-senha" name="senha" type="password" autocomplete="current-password" required>
+        </label>
+        <button type="submit" id="btn-entrar">Entrar</button>
+      </form>
+      <p id="login-erro" class="erro" role="alert"></p>
+    </section>
+
+    <section class="cartao oculto" id="painel-criar" aria-labelledby="titulo-criar">
+      <h2 id="titulo-criar">Criar conta</h2>
+      <form id="form-registro" class="autenticacao">
+        <label for="registro-nome">Nome
+          <input id="registro-nome" name="nome" type="text" autocomplete="name" required>
+        </label>
+        <label for="registro-email">E-mail
+          <input id="registro-email" name="email" type="email" autocomplete="email" required>
+        </label>
+        <label for="registro-senha">Senha (mínimo 8 caracteres)
+          <input id="registro-senha" name="senha" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button type="submit" id="btn-criar-conta">Criar conta</button>
+      </form>
+      <p id="registro-erro" class="erro" role="alert"></p>
+    </section>
+  </div>
 </main>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

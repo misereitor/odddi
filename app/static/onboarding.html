@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Boas-vindas — Tutora de inglês</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Boas-vindas — Odddi · Inglês com a Mia</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
 <meta name="theme-color" content="#1f3a5f">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
@@ -12,31 +12,61 @@
 </head>
 <body>
 <header class="topo">
-  <span class="marca">Tutora de inglês</span>
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+    <span class="marca-sub">Tutora de inglês</span>
+  </a>
   <nav aria-label="Navegação principal">
-    <a href="/">Início</a>
-    <a href="/conversa">Conversar</a>
-    <a href="/plano">Plano</a>
-    <a href="/progresso">Progresso</a>
+    <a class="nav-dup" href="/">Início</a>
+    <a class="nav-dup" href="/plano">Plano</a>
+    <a class="nav-dup" href="/progresso">Progresso</a>
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
 <main>
-  <h1>Boas-vindas!</h1>
-  <p>Eu sou a Mia, sua tutora. Você vai praticar falando inglês comigo, no seu ritmo — sem prova e sem pressa.</p>
-  <p>Leva menos de um minuto: conta um pouquinho de você, ou pula tudo e começa a conversar. Você pode mudar qualquer coisa depois.</p>
+  <div class="hero-home" style="margin-bottom:14px;">
+    <div class="hero-topo">
+      <div class="mia-badge-avatar" aria-hidden="true">M</div>
+      <div>
+        <h1>Boas-vindas!</h1>
+        <p style="margin:0;">Eu sou a Mia, sua tutora. Você vai praticar falando inglês comigo, no seu ritmo — sem prova e sem pressa.</p>
+      </div>
+    </div>
+    <p class="aviso" style="margin:0;">Leva menos de um minuto: conta um pouquinho de você, ou pula tudo e começa a conversar. Você pode mudar qualquer coisa depois.</p>
+  </div>
+
+  <div class="wizard-progresso" id="wizard-progresso">
+    <div class="linha-acoes" style="justify-content:space-between;">
+      <strong id="wizard-passo-texto">Passo 1 de 6</strong>
+      <button type="button" id="btn-wizard-ver-todos" class="secundario" style="min-height:36px; padding:4px 12px; font-size:0.85rem;">Ver tudo de uma vez</button>
+    </div>
+    <div class="wizard-trilho" aria-hidden="true"><div class="wizard-barra" id="wizard-progresso-barra" style="width:16.6%;"></div></div>
+  </div>
+
   <p id="onboarding-erro" class="erro" role="alert"></p>
 
   <form id="form-onboarding" class="autenticacao">
-    <section class="cartao" aria-labelledby="titulo-nome">
+    <section class="cartao wizard-step" data-step="0" aria-labelledby="titulo-nome">
       <h2 id="titulo-nome">Como posso te chamar?</h2>
       <label for="onboarding-nome">Seu nome (opcional)
         <input id="onboarding-nome" name="display_name" type="text" autocomplete="name" placeholder="Seu nome">
       </label>
     </section>
 
-    <section class="cartao" aria-labelledby="titulo-objetivo">
+    <section class="cartao wizard-step" data-step="1" aria-labelledby="titulo-objetivo">
       <h2 id="titulo-objetivo">Por que você quer aprender inglês?</h2>
+      <div class="opcoes-cards" data-sync-select="onboarding-objetivo">
+        <button type="button" class="opcao-card" data-value="viagem" aria-pressed="false">✈️ Viajar</button>
+        <button type="button" class="opcao-card" data-value="trabalho" aria-pressed="false">💼 Trabalho</button>
+        <button type="button" class="opcao-card" data-value="estudos" aria-pressed="false">📚 Estudos</button>
+        <button type="button" class="opcao-card" data-value="morar-fora" aria-pressed="false">🏡 Morar fora</button>
+        <button type="button" class="opcao-card" data-value="hobby" aria-pressed="false">🎬 Por hobby</button>
+        <button type="button" class="opcao-card" data-value="outro" aria-pressed="false">✨ Outro motivo</button>
+      </div>
       <label for="onboarding-objetivo">Seu objetivo (opcional)
         <select id="onboarding-objetivo" name="goal">
           <option value="">Sem preferência</option>
@@ -50,8 +80,13 @@
       </label>
     </section>
 
-    <section class="cartao" aria-labelledby="titulo-familiaridade">
+    <section class="cartao wizard-step" data-step="2" aria-labelledby="titulo-familiaridade">
       <h2 id="titulo-familiaridade">Você já estudou inglês antes?</h2>
+      <div class="opcoes-cards" data-sync-select="onboarding-familiaridade">
+        <button type="button" class="opcao-card" data-value="nunca_estudei" aria-pressed="false">🌱 Nunca estudei</button>
+        <button type="button" class="opcao-card" data-value="um_pouco" aria-pressed="false">🧩 Um pouco</button>
+        <button type="button" class="opcao-card" data-value="consigo_conversar" aria-pressed="false">💬 Consigo conversar</button>
+      </div>
       <label for="onboarding-familiaridade">Sua familiaridade (opcional)
         <select id="onboarding-familiaridade" name="familiarity">
           <option value="">Prefiro não dizer</option>
@@ -62,8 +97,12 @@
       </label>
     </section>
 
-    <section class="cartao" aria-labelledby="titulo-apoio">
+    <section class="cartao wizard-step" data-step="3" aria-labelledby="titulo-apoio">
       <h2 id="titulo-apoio">Quanto português você quer nas explicações?</h2>
+      <div class="opcoes-cards" data-sync-select="onboarding-apoio">
+        <button type="button" class="opcao-card" data-value="1" aria-pressed="false">🇧🇷 Muito apoio em português</button>
+        <button type="button" class="opcao-card" data-value="0" aria-pressed="false">🌍 Pouco apoio em português</button>
+      </div>
       <label for="onboarding-apoio">Apoio em português (opcional)
         <select id="onboarding-apoio" name="pt_support">
           <option value="">Tanto faz</option>
@@ -73,8 +112,13 @@
       </label>
     </section>
 
-    <section class="cartao" aria-labelledby="titulo-modo-ob">
+    <section class="cartao wizard-step" data-step="4" aria-labelledby="titulo-modo-ob">
       <h2 id="titulo-modo-ob">Como a Mia vai conversar com você?</h2>
+      <div class="opcoes-cards" data-sync-select="onboarding-modo-conversa">
+        <button type="button" class="opcao-card" data-value="aprender" aria-pressed="true">🤝 Aprender com ajuda em português</button>
+        <button type="button" class="opcao-card" data-value="praticar" aria-pressed="false">🗣️ Praticar inglês com ajuda</button>
+        <button type="button" class="opcao-card" data-value="imersao" aria-pressed="false">🚀 Imersão em inglês</button>
+      </div>
       <label for="onboarding-modo-conversa">Modo da conversa
         <select id="onboarding-modo-conversa" name="conversation_mode">
           <option value="aprender" selected>Aprender com ajuda em português</option>
@@ -85,13 +129,13 @@
       <p class="aviso">Você pode mudar isso a qualquer momento na conversa ou nas configurações.</p>
     </section>
 
-    <section class="cartao" aria-labelledby="titulo-nivel-ob">
+    <section class="cartao wizard-step" data-step="5" aria-labelledby="titulo-nivel-ob">
       <h2 id="titulo-nivel-ob">Qual é o seu nível agora?</h2>
       <p>Se não sabe, sem problema: faça o teste rápido ou escolha um nível provisório e mude depois.</p>
       <div class="linha-acoes">
         <button type="button" id="btn-onboarding-teste" class="secundario">Fazer teste rápido</button>
       </div>
-      <label for="onboarding-nivel">Escolher nível provisório — estimativa, você pode mudar depois
+      <label for="onboarding-nivel" style="margin-top:8px;">Escolher nível provisório — estimativa, você pode mudar depois
         <select id="onboarding-nivel" name="provisional_level">
           <option value="">Ainda não sei</option>
           <option value="A1">A1 — começo do zero</option>
@@ -101,25 +145,40 @@
           <option value="C1">C1 — quase fluente</option>
         </select>
       </label>
+
+      <div style="margin-top:14px; padding-top:12px; border-top:1px solid var(--border-subtle);" aria-labelledby="titulo-microfone">
+        <h3 id="titulo-microfone">Falar com a Mia</h3>
+        <p class="aviso">Você pode conversar pelo microfone: sua fala vira texto, você confere e só então envia. Nada é enviado sozinho. Se preferir, dá para escrever também.</p>
+        <button type="button" id="btn-permitir-microfone" class="secundario">Permitir microfone</button>
+        <p id="microfone-status" class="aviso" role="status" aria-live="polite"></p>
+      </div>
     </section>
 
-    <section class="cartao" aria-labelledby="titulo-microfone">
-      <h2 id="titulo-microfone">Falar com a Mia</h2>
-      <p>Você pode conversar pelo microfone: sua fala vira texto, você confere e só então envia. Nada é enviado sozinho. Se preferir, dá para escrever também.</p>
-      <button type="button" id="btn-permitir-microfone" class="secundario">Permitir microfone</button>
-      <p id="microfone-status" class="aviso" role="status" aria-live="polite"></p>
-    </section>
+    <div class="linha-acoes" id="wizard-nav" style="justify-content:space-between;">
+      <button type="button" id="btn-wizard-voltar" class="secundario oculto">Voltar</button>
+      <button type="button" id="btn-wizard-proximo">Próximo</button>
+    </div>
 
-    <button type="submit" id="btn-comecar-conversar">Começar a conversar</button>
-    <button type="button" id="btn-pular-onboarding" class="secundario">Pular por enquanto</button>
+    <div class="linha-acoes" style="margin-top:6px;">
+      <button type="submit" id="btn-comecar-conversar" style="flex:1 1 200px;">Começar a conversar</button>
+      <button type="button" id="btn-pular-onboarding" class="secundario">Pular por enquanto</button>
+    </div>
   </form>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">
-  <a href="/">Início</a>
-  <a href="/conversa">Conversar</a>
-  <a href="/plano">Plano</a>
-  <a href="/progresso">Progresso</a>
+  <a href="/">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Início</span>
+  </a>
+  <a href="/plano">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+    <span>Plano</span>
+  </a>
+  <a href="/progresso">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Progresso</span>
+  </a>
 </nav>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
 </body>
 </html>

@@ -3,96 +3,187 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Início — Tutora de inglês</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Início — Odddi · Inglês com a Mia</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
+<link rel="stylesheet" href="/static/career.css?v=5">
 <meta name="theme-color" content="#1f3a5f">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="icon" href="/static/icons/icon-192.png" type="image/png">
 </head>
-<body>
+<body class="home-carreira">
 <header class="topo">
-  <span class="marca">Tutora de inglês</span>
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+  </a>
   <nav aria-label="Navegação principal">
-    <a href="/" aria-current="page">Início</a>
-    <a href="/conversa">Conversar</a>
-    <a href="/plano">Plano</a>
-    <a href="/progresso">Progresso</a>
+    <a class="nav-dup" href="/" aria-current="page">Início</a>
+    <a class="nav-dup" href="/plano">Praticar</a>
+    <a class="nav-dup" href="/progresso">Você</a>
     <a href="/privacidade">Privacidade</a>
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
 <main>
-  <h1 id="home-saudacao">Olá!</h1>
+  <section class="carreira" aria-labelledby="carreira-titulo">
+    <div class="carreira-cabecalho">
+      <div class="carreira-boas-vindas">
+        <p class="carreira-kicker"><span aria-hidden="true">✦</span> APRENDA COM A MIA</p>
+        <h1 id="carreira-titulo">Seu inglês, <em>um passo de cada vez.</em></h1>
+        <p>Uma trilha feita para você evoluir no seu ritmo. Conclua uma aula para abrir a próxima.</p>
+      </div>
+      <div class="carreira-ilustracao" aria-hidden="true">
+        <span class="carreira-estrela carreira-estrela-1">✦</span>
+        <span class="carreira-estrela carreira-estrela-2">✧</span>
+        <div class="carreira-mia">
+          <span class="carreira-mia-orelha carreira-mia-orelha-1"></span>
+          <span class="carreira-mia-orelha carreira-mia-orelha-2"></span>
+          <span class="carreira-mia-rosto"><i></i><i></i><b></b></span>
+        </div>
+        <span class="carreira-balao">Let's go!</span>
+      </div>
+    </div>
+    <div id="carreira-resumo" class="carreira-resumo" hidden>
+      <div class="carreira-resumo-texto">
+        <div><span class="carreira-resumo-icone" aria-hidden="true">✦</span><span><strong>Sua jornada</strong><small>Cada aula é uma conquista</small></span></div>
+        <span id="carreira-contagem"></span>
+      </div>
+      <div class="carreira-barra" role="progressbar" aria-label="Progresso da trilha" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="carreira-barra-preenchimento"></span></div>
+    </div>
+    <div class="carreira-secao-titulo"><div><p class="carreira-kicker">SUA JORNADA</p><h2>Seu caminho de aprendizado</h2></div><span>✦ &nbsp; Continue evoluindo</span></div>
+    <p id="carreira-status" role="status" aria-live="polite">Carregando sua trilha…</p>
+    <button id="carreira-tentar" type="button" class="secundario" hidden>Tentar novamente</button>
+    <div id="carreira-trilha"></div>
+    <section id="carreira-aula" class="carreira-aula" aria-labelledby="carreira-aula-titulo" hidden>
+      <div class="aula-topo">
+        <button id="carreira-voltar" type="button" class="secundario">← Voltar à trilha</button>
+        <div class="aula-progresso-grupo">
+          <p id="carreira-progresso"></p>
+          <div class="aula-progresso-barra" role="progressbar" aria-label="Progresso da aula" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span id="aula-progresso-preenchimento"></span></div>
+        </div>
+      </div>
+      <div class="aula-conteudo">
+        <p class="aula-etiqueta"><span aria-hidden="true">✦</span> HORA DE PRATICAR</p>
+        <h3 id="carreira-aula-titulo" tabindex="-1"></h3>
+        <div class="aula-mia-mensagem" aria-hidden="true">
+          <span class="aula-mia-avatar"><span>•ᴗ•</span></span>
+          <span>Vamos juntos! Um passo de cada vez <b>✦</b></span>
+        </div>
+        <div id="carreira-atividade"></div>
+        <p id="carreira-feedback" role="status" aria-live="polite"></p>
+        <button id="carreira-retomar" type="button" class="secundario" hidden>Recarregar aula</button>
+      </div>
+    </section>
+  </section>
   <p id="home-erro" class="erro" role="alert"></p>
   <button type="button" id="home-retry-btn" class="secundario oculto">Tentar de novo</button>
+  <section class="hero-home" aria-labelledby="home-saudacao" hidden style="display:none;">
+    <svg width="96" height="96" viewBox="0 0 220 220" aria-hidden="true" style="filter: drop-shadow(0 8px 16px rgba(228,87,69,0.22));">
+      <defs>
+        <radialGradient id="home-mia-grad" cx="35%" cy="28%" r="72%">
+          <stop offset="0%" stop-color="#ffa88e"/>
+          <stop offset="60%" stop-color="#f26b57"/>
+          <stop offset="100%" stop-color="#d94635"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="68" cy="60" rx="14" ry="22" transform="rotate(-18 68 60)" fill="url(#home-mia-grad)"/>
+      <ellipse cx="152" cy="60" rx="14" ry="22" transform="rotate(18 152 60)" fill="url(#home-mia-grad)"/>
+      <path d="M50 124 C50 64, 170 64, 170 124 C170 166, 146 184, 110 184 C74 184, 50 166, 50 124 Z" fill="url(#home-mia-grad)"/>
+      <ellipse cx="110" cy="126" rx="46" ry="38" fill="#fff2eb"/>
+      <ellipse cx="76" cy="118" rx="9" ry="5.2" fill="#ff7e75" opacity="0.45"/>
+      <ellipse cx="144" cy="118" rx="9" ry="5.2" fill="#ff7e75" opacity="0.45"/>
+      <ellipse cx="85" cy="108" rx="9" ry="11" fill="#261a17"/>
+      <circle cx="88" cy="104" r="3.4" fill="#ffffff"/>
+      <ellipse cx="135" cy="108" rx="9" ry="11" fill="#261a17"/>
+      <circle cx="138" cy="104" r="3.4" fill="#ffffff"/>
+      <path d="M100 124 Q110 132 120 124" fill="none" stroke="#9c382c" stroke-width="3.2" stroke-linecap="round"/>
+    </svg>
 
-  <p><a class="cta-principal" id="home-cta-conversar" href="/conversa">Conversar com a tutora</a></p>
-
-  <section class="cartao" aria-labelledby="titulo-recomendado">
-    <h2 id="titulo-recomendado">O que faço agora</h2>
-    <!-- Todo 13: o CTA PRIMARIO do plano de hoje (a fonte publica do
-         plano). O texto vem do servidor (`/api/learning/plan/today`);
-         o cliente nao inventa meta nem razao. -->
-    <p id="home-recomendado-texto">Carregando o plano de hoje...</p>
-    <p id="home-plano-motivo" class="aviso"></p>
-    <p id="home-plano-can-do"></p>
-    <ul id="home-plano-razoes"></ul>
-    <p id="home-palavras-vencidas" class="aviso"></p>
-    <p><button type="button" id="home-recomendado-link" class="botao-link" disabled>Carregando...</button></p>
-    <p id="home-plano-erro" class="erro" role="alert"></p>
-    <button type="button" id="home-plano-retry-btn" class="secundario oculto">Tentar de novo</button>
-    <p><a class="botao-link secundario-link" id="home-plano-completo" href="/plano#plano-hoje">Ver o plano completo</a></p>
-  </section>
-
-  <section class="cartao" aria-labelledby="titulo-atividades">
-    <h2 id="titulo-atividades">Atividades</h2>
-    <article>
-      <h3>Conversa livre</h3>
-      <p>Converse sobre o que você quiser, no seu ritmo, sem roteiro.</p>
-      <p><a class="botao-link secundario-link" href="/conversa?mode=free">Conversar livremente</a></p>
-    </article>
-    <article>
-      <h3>Conversa guiada</h3>
-      <p>A Mia conduz a conversa num cenário, com objetivo e uma pergunta por vez.</p>
-      <div class="linha-acoes">
-        <a class="botao-link secundario-link" href="/conversa?mode=guided&amp;scenario=restaurante">Restaurante</a>
-        <a class="botao-link secundario-link" href="/conversa?mode=guided&amp;scenario=viagem">Viagem</a>
-        <a class="botao-link secundario-link" href="/conversa?mode=guided&amp;scenario=entrevista">Entrevista de emprego</a>
-        <a class="botao-link secundario-link" href="/conversa?mode=guided&amp;scenario=hotel">Hotel</a>
+    <div>
+      <h1 id="home-saudacao">Olá!</h1>
+      <div class="hero-pills" style="justify-content:center;">
+        <span class="pill-info" id="home-nivel">Carregando...</span>
+        <span class="pill-info pill-streak">Sequência de dias: <strong id="home-streak">Carregando...</strong></span>
       </div>
-    </article>
-    <article>
-      <h3>Prática de frases</h3>
-      <p>Ouça frases em inglês, grave sua voz e compare o texto reconhecido com o esperado.</p>
-      <p><a class="botao-link secundario-link" href="/plano#pratica">Praticar frases</a></p>
-    </article>
-    <article>
-      <h3>Revisão</h3>
-      <p>Revise as palavras de hoje para fixar o que você já aprendeu.</p>
-      <p><a class="botao-link secundario-link" href="/plano#revisao">Revisar palavras</a></p>
-    </article>
+    </div>
+
+    <p class="aviso" style="max-width:440px;">Toque para bater um papo ao vivo com a Mia — sem prova, sem pressa e sem medo de errar.</p>
+
+    <div style="width:100%; max-width:420px; display:flex; flex-direction:column; gap:10px;">
+      <a class="cta-principal" id="home-cta-conversar" href="/conversa">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        Conversar com a tutora
+      </a>
+    </div>
+
+    <div class="voz-atalhos-inicio" aria-label="Começar um assunto agora">
+      <a class="chip-atalho-voz" style="text-decoration:none;" href="/conversa?mode=guided&amp;scenario=cafe&amp;autostart=1">☕ Pedir café</a>
+      <a class="chip-atalho-voz" style="text-decoration:none;" href="/conversa?mode=guided&amp;scenario=viagem&amp;autostart=1">✈️ Viagem</a>
+      <a class="chip-atalho-voz" style="text-decoration:none;" href="/conversa?mode=guided&amp;scenario=amigos&amp;autostart=1">🎬 Amigos</a>
+      <a class="chip-atalho-voz" style="text-decoration:none;" href="/conversa?mode=guided&amp;scenario=restaurante&amp;autostart=1">🍽️ Restaurante</a>
+      <a class="chip-atalho-voz" style="text-decoration:none;" href="/conversa?mode=free">💬 Papo livre</a>
+    </div>
   </section>
 
-  <section class="cartao oculto" id="home-ultima-sessao-cartao" aria-labelledby="titulo-ultima-sessao">
+  <section class="cartao oculto" id="home-ultima-sessao-cartao" aria-labelledby="titulo-ultima-sessao" hidden style="display:none;">
     <h2 id="titulo-ultima-sessao">Continue de onde parou</h2>
     <p id="home-ultima-sessao-texto"></p>
-    <p><a class="botao-link secundario-link" id="home-ultima-sessao-link" href="/conversa">Continuar conversa</a></p>
+    <p><a class="botao-link secundario-link" id="home-ultima-sessao-link" href="/conversa?tab=chat">Continuar conversa</a></p>
   </section>
 
-  <section class="cartao" aria-labelledby="titulo-mini-progresso">
-    <h2 id="titulo-mini-progresso">Seu progresso</h2>
-    <p id="home-nivel">Carregando...</p>
-    <p>Sequência de dias: <strong id="home-streak">Carregando...</strong></p>
-    <p><a href="/progresso">Ver progresso completo</a></p>
-  </section>
+  <details class="gaveta-discreta" hidden style="display:none;">
+    <summary>
+      <span>Sugestão de estudo do dia &amp; atalhos</span>
+      <span class="aviso" style="font-weight:500;">opcional</span>
+    </summary>
+    <section class="cartao" aria-labelledby="titulo-recomendado" style="margin-top:8px;">
+      <h2 id="titulo-recomendado">O que faço agora</h2>
+      <p id="home-recomendado-texto">Carregando o plano de hoje...</p>
+      <p id="home-plano-motivo" class="aviso"></p>
+      <p id="home-plano-can-do"></p>
+      <ul id="home-plano-razoes"></ul>
+      <p id="home-palavras-vencidas" class="aviso"></p>
+      <div class="linha-acoes">
+        <button type="button" id="home-recomendado-link" class="botao-link" disabled>Carregando...</button>
+        <a class="botao-link secundario-link" id="home-plano-completo" href="/plano#plano-hoje">Ver o plano completo</a>
+      </div>
+      <p id="home-plano-erro" class="erro" role="alert"></p>
+      <button type="button" id="home-plano-retry-btn" class="secundario oculto">Tentar de novo</button>
+    </section>
+
+    <section class="cartao" aria-labelledby="titulo-atividades">
+      <h2 id="titulo-atividades">Outras práticas</h2>
+      <div class="linha-acoes">
+        <a class="botao-link secundario-link" href="/conversa?mode=free">Conversa livre</a>
+        <a class="botao-link secundario-link" href="/conversa?mode=guided">Conversa guiada</a>
+        <a class="botao-link secundario-link" href="/conversa?mode=guided&amp;scenario=entrevista&amp;autostart=1">Entrevista</a>
+        <a class="botao-link secundario-link" href="/conversa?mode=guided&amp;scenario=hotel&amp;autostart=1">Hotel</a>
+        <a class="botao-link secundario-link" href="/plano#pratica">Prática de frases</a>
+        <a class="botao-link secundario-link" href="/plano#revisao">Revisão</a>
+        <a class="botao-link secundario-link" href="/progresso">Ver progresso completo</a>
+      </div>
+    </section>
+  </details>
 </main>
 <nav class="nav-inferior" aria-label="Navegação principal">
-  <a href="/" aria-current="page">Início</a>
-  <a href="/conversa">Conversar</a>
-  <a href="/plano">Plano</a>
-  <a href="/progresso">Progresso</a>
+  <a href="/" aria-current="page">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Início</span>
+  </a>
+  <a href="/plano">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+    <span>Praticar</span>
+  </a>
+  <a href="/progresso">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Você</span>
+  </a>
 </nav>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
+<script src="/static/career.js?v=12"></script>
 </body>
 </html>

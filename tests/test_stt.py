@@ -284,3 +284,125 @@ def test_no_temp_leftovers(logged_client, fake_engine):
     assert _post_stt(logged_client, b"corrompido", filename="x.mp3").status_code == 400
     after = set(glob.glob(str(Path(tmpdir) / "stt-*")))
     assert after == before
+
+
+# ---------------------------------------------------------------------------
+# QwenASREngine + selecao de engine + parametro opcional context
+# ---------------------------------------------------------------------------
+
+
+def test_configured_engine_selection(monkeypatch):
+    monkeypatch.delenv("STT_ENGINE", raising=False)
+    assert stt.configured_engine() == "whisper"
+    monkeypatch.setenv("STT_ENGINE", "whisper")
+    assert stt.configured_engine() == "whisper"
+    monkeypatch.setenv("STT_ENGINE", "qwen_asr")
+    assert stt.configured_engine() == "qwen_asr"
+    monkeypatch.setenv("STT_ENGINE", "qwen")
+    assert stt.configured_engine() == "qwen_asr"
+
+
+def test_qwen_engine_mock_worker_handshake_context_empty_and_restart(tmp_path):
+    flag_file = tmp_path / "crashed_once.flag"
+    worker = tmp_path / "mock_worker.py"
+    worker.write_text(
+        "import json, sys\n"
+        "from pathlib import Path\n"
+        f"FLAG = Path({str(flag_file)!r})\n"
+        "sys.stdout.write(json.dumps({'ready': True, 'device': 'cuda', 'model': 'mock-qwen'}) + '\\n')\n"
+        "sys.stdout.flush()\n"
+        "for line in sys.stdin:\n"
+        "    req = json.loads(line)\n"
+        "    if req.get('context') == 'CRASH_ONCE' and not FLAG.exists():\n"
+        "        FLAG.write_text('1')\n"
+        "        sys.exit(1)\n"
+        "    if req.get('context') == 'EMPTY':\n"
+        "        out = {'ok': True, 'transcript': '', 'lang_detected': None, 'device': 'cuda'}\n"
+        "    else:\n"
+        "        out = {\n"
+        "            'ok': True,\n"
+        "            'transcript': 'I am fine, and you? [' + req.get('context', '') + ']',\n"
+        "            'lang_detected': req.get('language') or 'en',\n"
+        "            'device': 'cuda',\n"
+        "        }\n"
+        "    sys.stdout.write(json.dumps(out) + '\\n')\n"
+        "    sys.stdout.flush()\n",
+        encoding="utf-8",
+    )
+    engine = stt.QwenASREngine(
+        python_bin=sys.executable,
+        worker_script=str(worker),
+        startup_timeout=10,
+        request_timeout=10,
+    )
+    try:
+        raw = engine.transcribe("dummy.wav", language="en", context="Hello!")
+        resp = stt.build_response(raw)
+        assert resp["device"] == "cuda"
+        assert resp["transcript"] == "I am fine, and you? [Hello!]"
+        assert resp["confidence"] >= 0.75
+        assert resp["needs_confirmation"] is False
+
+        empty_raw = engine.transcribe("dummy.wav", language=None, context="EMPTY")
+        empty_resp = stt.build_response(empty_raw)
+        assert empty_resp["confidence"] == 0.0
+        assert empty_resp["needs_confirmation"] is True
+
+        recovered_raw = engine.transcribe("dummy.wav", language="en", context="CRASH_ONCE")
+        assert recovered_raw["transcript"] == "I am fine, and you? [CRASH_ONCE]"
+        assert flag_file.exists()
+    finally:
+        engine.close()
+
+
+def test_qwen_engine_missing_worker_raises_stt_engine_error(tmp_path):
+    engine = stt.QwenASREngine(
+        python_bin=str(tmp_path / "missing-python"),
+        worker_script=str(tmp_path / "missing-worker.py"),
+    )
+    with pytest.raises(stt.STTEngineError):
+        engine.transcribe("dummy.wav", language="en")
+
+
+class _ContextAwareFakeEngine:
+    supports_context = True
+
+    def __init__(self):
+        self.calls = []
+
+    def transcribe(self, wav_path, language=None, context=None):
+        self.calls.append({"path": wav_path, "language": language, "context": context})
+        return {
+            "transcript": "I am fine.",
+            "lang_detected": "en",
+            "avg_logprob": -0.1,
+            "device": "cuda",
+        }
+
+
+def test_endpoint_context_param_passes_when_supported_and_ignores_legacy(
+    logged_client, monkeypatch
+):
+    ctx_engine = _ContextAwareFakeEngine()
+    monkeypatch.setattr(stt, "_engine", ctx_engine)
+    resp = logged_client.post(
+        "/api/stt",
+        params={"lang": "auto", "context": "How are you"},
+        files={"file": ("clip.webm", _wav_bytes(), "audio/webm")},
+    )
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert set(body) == {
+        "transcript", "lang_detected", "confidence", "needs_confirmation", "device",
+    }
+    assert ctx_engine.calls[0]["context"] == "How are you"
+
+    legacy_engine = FakeEngine()
+    monkeypatch.setattr(stt, "_engine", legacy_engine)
+    resp2 = logged_client.post(
+        "/api/stt",
+        params={"lang": "auto", "context": "How are you"},
+        files={"file": ("clip.webm", _wav_bytes(), "audio/webm")},
+    )
+    assert resp2.status_code == 200, resp2.text
+    assert len(legacy_engine.calls) == 1

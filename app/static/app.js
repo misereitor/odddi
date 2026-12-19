@@ -44,12 +44,38 @@ function confidencePercent(confianca) {
   return Math.round(Math.min(1, Math.max(0, valor)) * 100);
 }
 
+var _APP_BASE_CACHE = null;
+function appBase() {
+  if (_APP_BASE_CACHE !== null) return _APP_BASE_CACHE;
+  if (typeof document !== "undefined" && document.querySelector) {
+    var meta = document.querySelector('meta[name="app-base"]');
+    if (meta) {
+      var val = (meta.getAttribute("content") || "").trim().replace(/\/+$/, "");
+      _APP_BASE_CACHE = val;
+      return _APP_BASE_CACHE;
+    }
+  }
+  _APP_BASE_CACHE = "";
+  return _APP_BASE_CACHE;
+}
+
+function appUrl(caminho) {
+  if (typeof caminho !== "string" || !caminho) return caminho;
+  if (caminho.indexOf("blob:") === 0 || caminho.indexOf("data:") === 0 || caminho.indexOf("//") === 0) {
+    return caminho;
+  }
+  var base = appBase();
+  if (!base || caminho.charAt(0) !== "/") return caminho;
+  if (caminho === base || caminho.indexOf(base + "/") === 0) return caminho;
+  return base + caminho;
+}
+
 /* R4 (PWA): o SW so registra em contexto seguro e com suporte; qualquer
  * falha e silenciosa — o app segue funcionando sem o SW. */
 function registrarServiceWorker(nav, janela) {
   if (!nav || !("serviceWorker" in nav) || !janela || janela.isSecureContext !== true) return false;
   try {
-    var promessa = nav.serviceWorker.register("/sw.js");
+    var promessa = nav.serviceWorker.register(appUrl("/sw.js"));
     if (promessa && promessa.catch) promessa.catch(function () { /* segue sem SW */ });
     return true;
   } catch (e) { return false; }
@@ -72,10 +98,16 @@ function textoProviderPrivacidade(cfg, health) {
   var parteStt = efetivo === "api"
     ? "Agora: a transcrição das suas falas está configurada para um serviço externo de API (todas as flags ativas). Se isso não for o esperado, avise o operador deste servidor."
     : "Agora: a transcrição das suas falas é local, neste computador — nenhum serviço externo de transcrição está ativo.";
+  var parteLlm = "";
+  if (health && health.llm_provider && health.llm_provider !== "ollama") {
+    parteLlm = " O modelo de conversa usa o provedor externo " + String(health.llm_provider) + ".";
+  }
   var parteTts = health && health.tts_enabled === false
     ? " A voz da tutora está desligada nesta configuração (respostas só por texto)."
-    : "";
-  return parteStt + parteTts;
+    : (health && health.tts_provider && health.tts_provider !== "kokoro"
+      ? " A voz da tutora é gerada via API (" + String(health.tts_provider) + ")."
+      : "");
+  return parteStt + parteLlm + parteTts;
 }
 
 /* Um estado so (R1 #8): ligado toca voz E texto; desligado nao toca nada. */
@@ -432,6 +464,119 @@ function modeMainText(payload, mode) {
   return payload.reply_en || payload.reply_pt || "";
 }
 
+/* (todo 6) O LIMITE DO SERVIDOR: `/api/tts` aceita no maximo 1000
+ * caracteres por pedido (`MAX_TEXT_CHARS`, app/tts.py:149). Uma
+ * resposta longa e' quebrada no CLIENTE — o servidor nao muda. */
+var MAX_CARACTERES_TTS = 1000;
+
+/* (todo 6) QUEBRA O TEXTO EM PEDACOS — o helper PURO da fala em
+ * pedacos (exportado no `module.exports`).
+ *
+ * A quebra e' SEM PERDAS: concatenar os pedacos reproduz o texto
+ * original caractere a caractere (o servidor nao tem como
+ * reconstruir o que foi cortado).
+ *
+ * A ordem de preferencia do corte:
+ *   1. FIM DE FRASE (`.`, `!`, `?`, `…`, quebra de linha) — o corte e'
+ *      DEPOIS do sinal, e a frase fica inteira no pedaco;
+ *   2. FIM DE PALAVRA (o ultimo espaco antes do limite);
+ *   3. CORTE SECO, no limite.
+ *
+ * Um par de surrogates (um emoji) NUNCA e' partido: quando o
+ * caractere na posicao do corte e' um surrogate BAIXO, o corte recua
+ * um caractere e o par inteiro vai para o proximo pedaco.
+ */
+function dividirTextoEmPedacos(texto, limite) {
+  var lim = (typeof limite === "number" && isFinite(limite) && limite >= 1)
+    ? Math.floor(limite) : MAX_CARACTERES_TTS;
+  var t = (texto === null || texto === undefined) ? "" : String(texto);
+  if (!t.trim()) return [];
+  var pedacos = [];
+  var resto = t;
+  while (resto.length > 0) {
+    if (resto.length <= lim) { pedacos.push(resto); break; }
+    var corte = -1;
+    /* (1) FIM DE FRASE: o ULTIMO sinal dentro do limite. */
+    for (var i = lim - 1; i >= 0; i--) {
+      var sinal = resto.charAt(i);
+      if (sinal === "." || sinal === "!" || sinal === "?" || sinal === "\u2026" || sinal === "\n") {
+        corte = i + 1;
+        break;
+      }
+    }
+    /* (2) FIM DE PALAVRA: o ultimo espaco dentro do limite. */
+    if (corte < 0) {
+      for (var j = lim - 1; j >= 0; j--) {
+        if (resto.charAt(j) === " ") { corte = j + 1; break; }
+      }
+    }
+    /* (3) CORTE SECO, no limite. */
+    if (corte < 0) corte = lim;
+    /* Um par de surrogates NUNCA e' partido. */
+    if (corte > 0 && corte < resto.length) {
+      var codigo = resto.charCodeAt(corte);
+      if (codigo >= 0xDC00 && codigo <= 0xDFFF) corte -= 1;
+    }
+    /* (o corte nunca pode ser zero: a laco precisa avancar) */
+    if (corte < 1) corte = 1;
+    pedacos.push(resto.slice(0, corte));
+    resto = resto.slice(corte);
+  }
+  return pedacos;
+}
+
+/* (todo 6) OS PEDACOS QUE CHEGAM AO SERVIDOR: um pedaco SO COM ESPACO
+ * nunca e' pedido — `/api/tts` responde 400 para um texto vazio
+ * (`_validate_text`, app/tts.py:792-802) e isso quebraria a sequencia
+ * inteira. A BREAKA e' sem perdas (concatenar os pedacos reproduz o
+ * texto original): o filtro e' do PEDIDO, nao da quebra. Ele acontece
+ * quando o ESPACO INTERNO do texto e' maior que o limite (o corte cai
+ * sobre uma corrida de espacos) — os limites dos pedacos continuam
+ * exatamente onde a quebra os deixou; so os vazios nao sao pedidos. */
+function pedacosParaPedir(pedacos) {
+  return (pedacos || []).filter(function (c) { return c.trim() !== ""; });
+}
+
+/* A EMOCAO da resposta da Mia: o gesto NAO e mais teatro de render —
+ * o render RESOLVE e ARMA a emocao, e a bridge 3D a APLICA no inicio
+ * real do audio (todo 1). As heuristicas sao as mesmas que viviam na
+ * bridge (a resolucao do gesto, em mia-bridge.mjs): `mood`/`gesture` do
+ * payload quando validos; senao a ABERTURA -> happy+handup; senao a
+ * CORRECAO -> neutral+index; senao o elogio no texto -> happy+thumbup;
+ * senao mood `happy` SEM gesto. O "sem gesto" e a string VAZIA ("") —
+ * nunca `undefined` — e o chamador decide pela PRESENCA da chave
+ * (`opts.emotion`), nunca pela veracidade do valor. */
+var EMOCOES_VALIDAS = ["happy", "neutral", "love", "sad"];
+var GESTOS_VALIDOS = ["thumbup", "ok", "handup", "shrug", "index", "side"];
+var EMOCAO_ELOGIO_RE = /(?:ótimo|muito bem|parabéns|excelente|mandou bem|great|awesome|perfect|well done|nice job)/i;
+
+function resolverEmocaoPayload(payload, opts) {
+  var dados = (payload && typeof payload === "object") ? payload : {};
+  var opcoes = (opts && typeof opts === "object") ? opts : {};
+  var moodBruto = typeof dados.mood === "string" ? dados.mood.trim().toLowerCase() : "";
+  var gestoBruto = typeof dados.gesture === "string" ? dados.gesture.trim().toLowerCase() : "";
+  var mood = EMOCOES_VALIDAS.indexOf(moodBruto) >= 0 ? moodBruto : "";
+  var gesto = GESTOS_VALIDOS.indexOf(gestoBruto) >= 0 ? gestoBruto : "";
+  /* O mesmo GUARDA da bridge (`!mood || (!gesture && !rawGesture)`): um
+   * `gesture` invalido (nao vazio) nao dispara as heuristicas sozinho. */
+  if (!mood || (!gesto && !gestoBruto)) {
+    var textoPrincipal = dados.main_text || dados.reply_pt || dados.reply_en || "";
+    if (opcoes.opening) {
+      if (!mood) mood = "happy";
+      if (!gesto) gesto = "handup";
+    } else if (dados.correction) {
+      if (!mood) mood = "neutral";
+      if (!gesto) gesto = "index";
+    } else if (EMOCAO_ELOGIO_RE.test(String(textoPrincipal))) {
+      if (!mood) mood = "happy";
+      if (!gesto) gesto = "thumbup";
+    } else if (!mood) {
+      mood = "happy";
+    }
+  }
+  return { mood: mood, gesture: gesto };
+}
+
 /* R7: conversa por voz continua — helpers PUROS de deteccao de fim
  * de fala (VAD), testaveis com node sem DOM/microfone. O pipeline e
  * POR TURNOS no cliente (sem streaming): VAD detecta o fim da fala,
@@ -603,8 +748,11 @@ var PILL_TEXTOS = {
   falando: "Mia falando",
   pausada: "Pausada",
   gravacaoParada: "Gravação parada — envie ou apague",
-  /* R5: envio tentado com a fala da tutora em andamento (sintese ou audio). */
-  bloqueadoFala: "A tutora ainda está falando — toque em Interromper para falar agora.",
+  /* (todo 5) A fala da tutora em andamento (sintese ou audio). O
+   * envio por TEXTO nao e' mais bloqueado por ela (a mensagem
+   * INTERROMPE a Mia e sai na hora) — o controle "Falar agora" e' o
+   * caminho para responder a fala que esta no ar. */
+  bloqueadoFala: "A tutora ainda está falando — toque em Falar agora para responder.",
   /* R7: estados EXATOS da conversa por voz continua (um por vez). */
   vozPodeFalar: "Pode falar",
   vozOuvindo: "Ouvindo você",
@@ -883,6 +1031,10 @@ var DETALHES_EXATOS = {
   "value error, identificador obrigatorio": "Falta o identificador.",
   "value error, submission_id e obrigatorio": "Falta o identificador da entrega.",
   "value error, action deve ser 'texto' ou 'transcricao' (a acao de submissao e declarada pelo cliente)": "A ação da entrega deve ser 'texto' ou 'transcricao'.",
+  "informe uma palavra ou expressão válida (1 a 120 caracteres).": "Informe uma palavra ou expressão em inglês (de 1 a 120 caracteres).",
+  "informe uma palavra ou expressao valida (1 a 120 caracteres).": "Informe uma palavra ou expressão em inglês (de 1 a 120 caracteres).",
+  "a velocidade da fala não é válida (use entre 0.5 e 2.0).": "Velocidade inválida: escolha um valor entre 0.5 e 2.0.",
+  "a velocidade da fala nao e valida (use entre 0.5 e 2.0).": "Velocidade inválida: escolha um valor entre 0.5 e 2.0.",
 };
 
 var DETALHES_POR_PREFIXO = {
@@ -1046,20 +1198,133 @@ function textoDoErroHttp(dados, status) {
   return texto;
 }
 
+/* Log de tudo que usa IA no console do navegador (filtrar por "[IA]"). */
+var IA_CAMINHOS = ["/api/chat", "/api/tts", "/api/stt"];
+
+function ehCaminhoIA(caminho) {
+  var c = String(caminho || "");
+  return IA_CAMINHOS.some(function (p) { return c.indexOf(p) === 0; });
+}
+
+function registrarIA(evento, dados) {
+  try {
+    if (typeof console === "undefined" || !console.info) return;
+    var hora = new Date().toISOString().slice(11, 23);
+    console.info("%c[IA " + hora + "] " + evento, "color:#e07a5f;font-weight:600", dados || {});
+  } catch (e) { /* console indisponivel */ }
+}
+
+function cabecalhoIA(resp, nome) {
+  try {
+    return resp && resp.headers && typeof resp.headers.get === "function"
+      ? resp.headers.get(nome)
+      : null;
+  } catch (e) { return null; }
+}
+
+var iaConfigCache = null;
+function iaConfig() {
+  if (!iaConfigCache) {
+    iaConfigCache = fetch(appUrl("/health"), { credentials: "same-origin" })
+      .then(function (r) { return r.json(); })
+      .then(function (h) {
+        registrarIA("config", {
+          llm: (h.llm_provider || "?") + " / " + (h.llm_model || "?"),
+          tts: h.tts_provider,
+          tts_vozes: h.tts_voices,
+          stt: h.stt_provider,
+          stt_engine: h.stt_engine,
+        });
+        return h;
+      })
+      .catch(function () { return {}; });
+  }
+  return iaConfigCache;
+}
+
+function resumoPedidoIA(caminho, opcoes) {
+  var resumo = { metodo: (opcoes && opcoes.method) || "GET" };
+  try {
+    var corpo = opcoes && opcoes.body ? JSON.parse(opcoes.body) : null;
+    if (corpo && typeof corpo === "object") {
+      ["lang", "speed", "voice_style", "voice_direction", "voice_tags", "conversation_mode"].forEach(function (k) {
+        if (corpo[k] !== undefined && corpo[k] !== null) resumo[k] = corpo[k];
+      });
+      var texto = typeof corpo.text === "string" ? corpo.text
+        : (typeof corpo.message_en === "string" ? corpo.message_en
+          : (typeof corpo.reply_en === "string" ? corpo.reply_en : ""));
+      if (texto) { resumo.chars = texto.length; resumo.texto = texto.slice(0, 120); }
+    }
+  } catch (e) { /* corpo nao-JSON (audio) */ }
+  return resumo;
+}
+
+function resumoRespostaIA(caminho, resp, dados, ms) {
+  var resumo = { ms: Math.round(ms), status: resp.status };
+  if (caminho.indexOf("/api/tts") === 0) {
+    resumo.provedor = cabecalhoIA(resp, "X-TTS-Provider");
+    resumo.modelo = cabecalhoIA(resp, "X-TTS-Model");
+    resumo.voz = cabecalhoIA(resp, "X-TTS-Voice");
+    resumo.idioma = cabecalhoIA(resp, "X-TTS-Lang");
+    resumo.velocidade_aplicada = cabecalhoIA(resp, "X-TTS-Speed-Applied");
+    if (dados && typeof dados === "object") resumo.tem_audio = !!(dados.audio_url || dados.url);
+  } else if (caminho.indexOf("/api/stt") === 0 && dados) {
+    resumo.transcricao = dados.transcript;
+    resumo.idioma_detectado = dados.lang_detected;
+    resumo.confianca = dados.confidence;
+    resumo.engine = dados.engine;
+    resumo.duracao_fala_s = cabecalhoIA(resp, "X-Speech-Duration-Sec");
+    resumo.palavras_por_seg = cabecalhoIA(resp, "X-Wps");
+  } else if (caminho.indexOf("/api/chat") === 0 && dados) {
+    resumo.target_en = dados.target_en;
+    resumo.mood = dados.mood;
+    resumo.gesture = dados.gesture;
+    resumo.voice_tags = dados.voice_tags;
+    resumo.speech_speed = dados.speech_speed;
+    resumo.deduplicated = dados.deduplicated;
+  }
+  return resumo;
+}
+
 async function apiFetch(caminho, opcoes) {
-  var resp = await fetch(caminho, Object.assign({ credentials: "same-origin" }, opcoes || {}));
-  var dados = null;
-  try { dados = await resp.json(); } catch (e) { dados = null; }
-  if (!resp.ok) {
-    var detalhe = textoDoErroHttp(dados, resp.status);
-    var erro = new Error(detalhe);
-    erro.status = resp.status;
-    /* O corpo da resposta viaja com o erro (o `detail.reason` do 409 do
-     * plano e lido pelo CTA da home — todo 13). */
-    erro.dados = dados;
+  var ia = ehCaminhoIA(caminho);
+  var inicioIA = 0;
+  if (ia) {
+    inicioIA = typeof performance !== "undefined" ? performance.now() : Date.now();
+    iaConfig();
+    registrarIA("→ " + ((opcoes && opcoes.method) || "GET") + " " + String(caminho).split("?")[0],
+      resumoPedidoIA(caminho, opcoes));
+  }
+  try {
+    var resp = await fetch(appUrl(caminho), Object.assign({ credentials: "same-origin" }, opcoes || {}));
+    var dados = null;
+    try { dados = await resp.json(); } catch (e) { dados = null; }
+    if (!resp.ok) {
+      var detalhe = textoDoErroHttp(dados, resp.status);
+      var erro = new Error(detalhe);
+      erro.status = resp.status;
+      /* O corpo da resposta viaja com o erro (o `detail.reason` do 409 do
+       * plano e lido pelo CTA da home — todo 13). */
+      erro.dados = dados;
+      throw erro;
+    }
+    if (ia) {
+      var fimIA = typeof performance !== "undefined" ? performance.now() : Date.now();
+      registrarIA("← " + resp.status + " " + String(caminho).split("?")[0],
+        resumoRespostaIA(caminho, resp, dados, fimIA - inicioIA));
+    }
+    return dados;
+  } catch (erro) {
+    if (ia) {
+      var fimErro = typeof performance !== "undefined" ? performance.now() : Date.now();
+      registrarIA("✖ " + String(caminho).split("?")[0], {
+        ms: Math.round(fimErro - inicioIA),
+        status: erro && erro.status,
+        erro: erro && erro.message,
+      });
+    }
     throw erro;
   }
-  return dados;
 }
 
 function apiJson(caminho, metodo, corpo, opcoes) {
@@ -1122,7 +1387,7 @@ async function requireLogin(explicarNaTela) {
     return true;
   } catch (e) {
     if (!explicarNaTela) {
-      window.location.href = "/login";
+      window.location.href = appUrl("/login");
       return false;
     }
     /* A sessao ainda vale no SERVIDOR? (a verdade do servidor, e' o
@@ -1131,7 +1396,7 @@ async function requireLogin(explicarNaTela) {
     if (sessao === false) {
       /* Usuario SEM sessao: o redirecionamento para o `/login`
        * continua correto (como sempre). */
-      window.location.href = "/login";
+      window.location.href = appUrl("/login");
       return false;
     }
     /* A sessao existe (ou a sondagem nao decidiu): a home EXPLICAR o
@@ -1157,7 +1422,7 @@ async function requireLogin(explicarNaTela) {
  * fora sem explicacao). */
 async function sessaoExisteNoServidor() {
   try {
-    var resp = await fetch("/plano", {
+    var resp = await fetch(appUrl("/plano"), {
       credentials: "same-origin",
       redirect: "manual",
     });
@@ -1189,7 +1454,7 @@ function mensagemDeErroDaHome(e, prefixo) {
 
 async function sair() {
   try { await apiFetch("/api/auth/logout", { method: "POST" }); } catch (e) { /* segue p/ login */ }
-  window.location.href = "/login";
+  window.location.href = appUrl("/login");
 }
 
 /* R2: destino pos-login — onboarding pendente vai p/ /onboarding;
@@ -1205,7 +1470,7 @@ async function destinoAposEntrar() {
 }
 
 async function redirecionarAposEntrar() {
-  window.location.href = await destinoAposEntrar();
+  window.location.href = appUrl(await destinoAposEntrar());
 }
 
 /* Guarda R2: logado com onboarding pendente so fica no onboarding. */
@@ -1213,7 +1478,7 @@ async function exigirOnboardingConcluido() {
   try {
     var perfil = await apiFetch("/api/learning/profile");
     if (perfil && perfil.prefs && perfil.prefs.onboarding_done === false) {
-      window.location.href = "/onboarding";
+      window.location.href = appUrl("/onboarding");
       return false;
     }
     return true;
@@ -1257,7 +1522,7 @@ async function initLogin() {
           senha: $("registro-senha").value,
         });
         /* R2: conta nova sempre passa pelo onboarding primeiro. */
-        window.location.href = "/onboarding";
+        window.location.href = appUrl("/onboarding");
       } catch (e) {
         mostrarErro("registro-erro", "Não foi possível criar a conta: " + e.message);
       }
@@ -1284,7 +1549,48 @@ var aguardandoPermissaoMicrofone = false;
 var cronometroGravacao = null;
 var gravacaoInicioMs = 0;
 var envioEmAndamento = null;
+/* (todo 5) A RESERVA UNICA de POST: `envioEmAndamento` e' o slot que
+ * TODOS os caminhos que fazem POST disputam (o envio por texto, a voz
+ * continua, o PTT, o chip "Pode passar", a abertura por voz e a
+ * abertura por texto). Exatamente UM `/api/chat` pode estar no ar por
+ * vez, de qualquer caminho. */
 var ultimaFalhaEnvio = null;
+/* (todo 5) A GERACAO do envio: incrementada a cada POST ADMITO. A
+ * resposta de uma geracao antiga NAO pode desenhar nem falar por
+ * cima de um turno mais novo (o `falaTutoraToken` so muda quando uma
+ * fala e' interrompida — a geracao e' que pega o "um envio mais
+ * novo foi admitido"). */
+var envioGeracao = 0;
+/* (todo 5) A IDENTIDADE da fala que suspende o VAD: uma fala
+ * velha NUNCA des-suspende a fala nova que a substituiu. */
+var falaSuspendidaAtual = null;
+/* (todo 5) A GUARDA do dono do turno: enquanto um envio esta em curso,
+ * os helpers que DESENHAM (o degrau do LADDER e a lista de sessoes)
+ * consultam esta funcao ANTES de escrever — um turno superado nao
+ * pode desenhar por cima do turno novo. `null` = nenhum envio em curso
+ * (o comportamento de sempre: a carga da pagina). */
+var envioGuardaAtual = null;
+
+/* (todo 5) Instala a guarda do turno (o dono). O dono e' quem pode
+ * desenhar; um dono mais novo TROCA a guarda e o dono antigo perde o
+ * direito de escrever. */
+function abrirGuardaEnvio(minhaGeracao) {
+  var guarda = function () { return minhaGeracao === envioGeracao; };
+  envioGuardaAtual = guarda;
+  return guarda;
+}
+
+/* (todo 5) Fecha a guarda — SO se ela ainda for a deste dono (um dono
+ * mais novo ja a trocou). */
+function fecharGuardaEnvio(guarda) {
+  if (envioGuardaAtual === guarda) envioGuardaAtual = null;
+}
+
+/* O dono do turno ainda e' o dono? (usado pelos helpers que desenham) */
+function donoDoTurnoMantido() {
+  if (!envioGuardaAtual) return true;
+  return envioGuardaAtual() === true;
+}
 /* R5: fala da tutora em andamento (sintese em tocarTutor ou audio tocando).
  * Enquanto ativa, Enviar fica marcado como bloqueado (aria-disabled + classe)
  * e qualquer tentativa de envio mostra o feedback no pill — nunca em silencio.
@@ -1294,6 +1600,97 @@ var falaTutoraToken = 0;
 var falaTutoraController = null;
 var falaFeedbackVisivel = false;
 var pillFeedbackTimer = null;
+/* (todo 4) O SOM REALMENTE TOCANDO: a flag do "output". Diferente de
+ * `falaTutoraEmAndamento` (o TURNO: existe desde o pedido de TTS e
+ * atravessa os silences entre os pedacos), esta so e `true` enquanto o
+ * SOM e audivel — e' a evidencia de "a Mia esta falando agora". Ela
+ * NUNCA decide se o turno pode ser interrompido. */
+var tutorAudioTocando = false;
+/* (todo 4) O GANCHO DE FIM PENDENTE: um OBJETO (nao uma funcao crua) —
+ * `{ fn, token, cancelado }` — com a IDENTIDADE do playback a que
+ * pertence. `tocarAudio` o registra nos DOIS ramos (3D e 2D) ANTES do
+ * audio comecar (no ramo 3D, antes do `playAudioUrl`: a janela de
+ * decode fica coberta). `interromperFala` o liquida exatamente uma vez
+ * (le, anula o modulo, chama) — assim a promessa de
+ * `tocarUrlAguardandoFim` NUNCA fica pendurada. */
+var audioFimPendente = null;
+/* (todo 4) O `limpar` da animacao da boca (2D): `audioAtual.pause()`
+ * deixava a boca aberta. O callback fica aqui para a interrupcao
+ * poder fechar a boca junto com o som. */
+var bocaPendenteLimpar = null;
+var ultimaFalaUrl = null;
+var ultimaFalaEmocao = null;
+/* Qual playback foi pausado pela troca de aba/botão: "2d" (Audio) ou
+ * "3d" (handle da bridge). Guarda a origem para retomar exatamente o
+ * mesmo som de onde parou. */
+var falaPausadaAtual = null;
+/* Resposta que chegou enquanto a conversa estava pausada: o texto ja foi
+ * revelado, mas a fala fica guardada para o Retomar (senao o turno se perde). */
+var falaPendenteRetomada = null;
+var retomandoFalaAposPausa = false;
+
+function normalizarFalaComparacao(texto) {
+  return String(texto || "")
+    .replace(/[\u2018\u2019\u201A\u201B]/g, "'")
+    .replace(/[\u201C\u201D\u201E\u201F]/g, '"')
+    .replace(/[\u2010-\u2015\u2212]/g, "-")
+    .toLowerCase()
+    .replace(/[^a-z0-9à-öø-ÿ]+/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function falaContemFrase(texto, frase) {
+  var alvo = normalizarFalaComparacao(frase);
+  if (!alvo) return false;
+  var base = normalizarFalaComparacao(texto);
+  if (!base) return false;
+  var pos = base.indexOf(alvo);
+  while (pos !== -1) {
+    var antes = pos === 0 ? " " : base.charAt(pos - 1);
+    var depois = pos + alvo.length >= base.length ? " " : base.charAt(pos + alvo.length);
+    if (antes === " " && depois === " ") return true;
+    pos = base.indexOf(alvo, pos + 1);
+  }
+  return false;
+}
+
+function alvoEnParaFalar(payload, principal, langPrincipal) {
+  var alvoEn = "";
+  if (payload && typeof payload === "object" && langPrincipal === "pt") {
+    alvoEn = String(payload.target_en || (payload.phrase_en && payload.phrase_en.en) || payload.repeat_en || "").trim();
+    if (alvoEn === principal.trim()) alvoEn = "";
+    if (alvoEn && falaContemFrase(principal, alvoEn)) alvoEn = "";
+  }
+  return alvoEn;
+}
+
+function atualizarBotaoRepetirFala() {
+  var btn = $("btn-repetir-fala");
+  if (!btn) return;
+  btn.classList.remove("oculto");
+  btn.disabled = !ultimaFalaUrl;
+  btn.setAttribute("aria-disabled", ultimaFalaUrl ? "false" : "true");
+}
+
+async function repetirUltimaFala() {
+  if (!ultimaFalaUrl) return;
+  if (falaTutoraEmAndamento || audioAtual || avatar3dPlaybackAtual) {
+    interromperFala();
+  }
+  var opts = {};
+  if (ultimaFalaEmocao !== null && ultimaFalaEmocao !== undefined) {
+    opts.emotion = ultimaFalaEmocao;
+  }
+  /* Clique explícito em Repetir toca agora, mesmo com a escuta pausada. */
+  opts.forcarTocarAgora = true;
+  try {
+    await tocarAudio(ultimaFalaUrl, falaTutoraToken, false, null, opts);
+  } catch (e) {
+    mostrarErro("chat-erro", "Não foi possível repetir o áudio: " + e.message);
+    mostrarErroVoz("Não foi possível repetir o áudio: " + e.message);
+  }
+}
 
 function elemento(tag, classe, texto) {
   var el = document.createElement(tag);
@@ -1302,20 +1699,20 @@ function elemento(tag, classe, texto) {
   return el;
 }
 
-/* R3: vozes escolhidas pelo aluno (prefs), passadas ao TTS a cada vez. */
-var vozesPrefs = { voice_en: null, voice_pt: null };
+/* R3: vozes escolhidas pelo aluno vivem no servidor (/api/learning/profile);
+ * o backend resolve a voz salva em cada TTS. O cliente NAO reenvia override
+ * de voz no chat (evita estado antigo de uma aba sobrescrever a configuracao).
+ */
 /* R6: modo de conversa atual (persistido no servidor; default aprender). */
 var modoConversaAtual = "aprender";
+var lessonTypeAtual = "aula";
+var targetEnAtual = "";
+var ultimaMetricaFala = null;
 var audioAtual = null;
 
 async function carregarVozesPrefs() {
   try {
-    var perfil = await apiFetch("/api/learning/profile");
-    if (perfil && perfil.prefs) {
-      vozesPrefs.voice_en = perfil.prefs.voice_en || null;
-      vozesPrefs.voice_pt = perfil.prefs.voice_pt || null;
-    }
-    return perfil;
+    return await apiFetch("/api/learning/profile");
   } catch (e) { return null; }
 }
 
@@ -1326,6 +1723,8 @@ function aplicarCopiaModoConversa(modo) {
   var copia = copyModoConversa(m);
   var sub = $("conversa-subtitulo");
   if (sub) sub.textContent = copia.subtitulo;
+  var subDrawer = $("drawer-subtitulo-modo");
+  if (subDrawer) subDrawer.textContent = copia.subtitulo;
   var rotulo = $("message-label");
   if (rotulo) rotulo.textContent = copia.rotuloComposer;
   var entrada = $("message-input");
@@ -1352,27 +1751,259 @@ async function salvarModoConversa(modo) {
   return m;
 }
 
-async function fetchTtsReply(replyEn, explanationPt, controller) {
+var ODDDI_THEME_CHAVE = "odddi.theme.v1";
+var ODDDI_SPEED_CHAVE = "odddi.speechRate.v1";
+var ODDDI_AVATAR_MODO_CHAVE = "odddi.avatarModo.v2";
+var ODDDI_SPEED_PADRAO_EN = 1.0;
+var ODDDI_SPEED_PADRAO_PT = 1.0;
+var speechRateAtual = 1.0;
+var speechRateDefinida = false;
+var modoAvatarAtual = "custom";
+var avatar3dPlaybackAtual = null;
+var aberturaRenderEmCurso = false;
+/* A EMOCAO ARMADA do turno: o render a resolve (`resolverEmocaoPayload`)
+ * e a bridge 3D a APLICA no inicio real do audio. `null` = este turno
+ * NAO tem emocao (sem gesto) — o valor explicito, nunca confundido com
+ * "verdadeiro" por um teste de veracidade. */
+var emocaoTurno = null;
+
+function ehModoAvatar3d(modo) {
+  var m = modo === undefined ? modoAvatarAtual : modo;
+  return m === "custom" || m === "vroid" || m === "julia";
+}
+
+function lerModoAvatarSalvo() {
+  try {
+    var st = armazenamentoLocal();
+    var v = st ? st.getItem(ODDDI_AVATAR_MODO_CHAVE) : null;
+    if (v === "2d" || v === "julia" || v === "vroid" || v === "custom") return v;
+    return "custom";
+  } catch (e) { return "custom"; }
+}
+
+function aplicarClasseEstadoAvatar(avatar, classeEstado) {
+  if (!avatar) return;
+  var ativo3d = avatar.classList.contains("avatar-3d-ativo");
+  var pronto3d = avatar.classList.contains("avatar-3d-pronto");
+  avatar.className = "voz-avatar " + (classeEstado || "estado-desligado")
+    + (ativo3d ? " avatar-3d-ativo" : "")
+    + (pronto3d ? " avatar-3d-pronto" : "");
+}
+
+function destravarAudioAvatar3D() {
+  try {
+    if (typeof window !== "undefined" && window.MiaAvatar3D && typeof window.MiaAvatar3D.unlockAudio === "function") {
+      window.MiaAvatar3D.unlockAudio();
+    }
+  } catch (e) { /* segue */ }
+}
+
+function atualizarBtnAvatarModo() {
+  var btn = $("btn-avatar-modo");
+  if (!btn) return;
+  var eh3d = ehModoAvatar3d();
+  var rotulos = { custom: "Seu Avatar 3D", vroid: "VRoid 3D", julia: "Julia 3D", "2d": "Mascote 2D" };
+  btn.textContent = rotulos[modoAvatarAtual] || "Seu Avatar 3D";
+  btn.setAttribute("aria-pressed", eh3d ? "true" : "false");
+}
+
+function initAvatar3D() {
+  var avatarEl = $("voz-avatar");
+  var stageEl = $("mia-3d-stage");
+  var loadingEl = $("mia-3d-loading");
+  if (!avatarEl || !stageEl) return;
+
+  modoAvatarAtual = lerModoAvatarSalvo();
+  atualizarBtnAvatarModo();
+
+  function mostrarFallback2d() {
+    avatarEl.classList.remove("avatar-3d-ativo", "avatar-3d-pronto");
+    stageEl.classList.add("oculto");
+    if (loadingEl) loadingEl.classList.add("oculto");
+    if (typeof window !== "undefined" && window.MiaAvatar3D) {
+      window.MiaAvatar3D.setEnabled(false);
+    }
+  }
+
+  function finalizarReady3d() {
+    if (!ehModoAvatar3d()) return;
+    avatarEl.classList.add("avatar-3d-ativo", "avatar-3d-pronto");
+    if (loadingEl) loadingEl.classList.add("oculto");
+    var mainAtual = $("main-conversa");
+    var visVoz = !mainAtual || mainAtual.classList.contains("foco-voz");
+    window.MiaAvatar3D.setVisible(visVoz);
+    if (voz.estadoAtual) window.MiaAvatar3D.setVoiceState(voz.estadoAtual);
+  }
+
+  function ativar3d() {
+    if (typeof window === "undefined" || !window.MiaAvatar3D || !ehModoAvatar3d()) return;
+    avatarEl.classList.add("avatar-3d-ativo");
+    stageEl.classList.remove("oculto");
+    window.MiaAvatar3D.setEnabled(true);
+    var mainConv = $("main-conversa");
+    var naAbaVoz = !mainConv || mainConv.classList.contains("foco-voz");
+    window.MiaAvatar3D.setVisible(naAbaVoz);
+
+    if (window.MiaAvatar3D.isReady()) {
+      var presetAtual = typeof window.MiaAvatar3D.getPreset === "function" ? window.MiaAvatar3D.getPreset() : "";
+      if (presetAtual === modoAvatarAtual) {
+        finalizarReady3d();
+        return;
+      }
+      avatarEl.classList.remove("avatar-3d-pronto");
+      if (loadingEl) loadingEl.classList.remove("oculto");
+      window.MiaAvatar3D.setPreset(modoAvatarAtual, {
+        onReady: finalizarReady3d,
+        onError: function () { mostrarFallback2d(); },
+      });
+      return;
+    }
+
+    if (loadingEl) loadingEl.classList.remove("oculto");
+    var presetAlvo = modoAvatarAtual;
+    window.MiaAvatar3D.init(stageEl, {
+      preset: presetAlvo,
+      onReady: function () {
+        if (!ehModoAvatar3d()) return;
+        var presetAtual = typeof window.MiaAvatar3D.getPreset === "function" ? window.MiaAvatar3D.getPreset() : "";
+        if (presetAtual !== modoAvatarAtual) {
+          window.MiaAvatar3D.setPreset(modoAvatarAtual, {
+            onReady: finalizarReady3d,
+            onError: function () { mostrarFallback2d(); },
+          });
+          return;
+        }
+        finalizarReady3d();
+      },
+      onError: function () {
+        mostrarFallback2d();
+      },
+    });
+  }
+
+  var btnModo = $("btn-avatar-modo");
+  if (btnModo && !btnModo.dataset.bound3d) {
+    btnModo.dataset.bound3d = "1";
+    btnModo.addEventListener("click", function () {
+      var ciclo = { custom: "vroid", vroid: "julia", julia: "2d", "2d": "custom" };
+      modoAvatarAtual = ciclo[modoAvatarAtual] || "custom";
+      salvarTextoArmazenado(armazenamentoLocal(), ODDDI_AVATAR_MODO_CHAVE, modoAvatarAtual);
+      atualizarBtnAvatarModo();
+      if (ehModoAvatar3d()) ativar3d();
+      else mostrarFallback2d();
+    });
+  }
+
+  if (ehModoAvatar3d()) {
+    if (typeof window !== "undefined" && window.MiaAvatar3D) {
+      ativar3d();
+    } else if (typeof window !== "undefined" && window.addEventListener) {
+      window.addEventListener("mia-avatar3d-disponivel", function onAvail() {
+        window.removeEventListener("mia-avatar3d-disponivel", onAvail);
+        if (ehModoAvatar3d()) ativar3d();
+      });
+    }
+  } else {
+    mostrarFallback2d();
+  }
+}
+
+/* A velocidade e' gerada NATIVAMENTE pela API de TTS. O cliente nunca
+ * altera playbackRate/velocidade do audio ja sintetizado. */
+
+function temVelocidadeSalva() {
+  try {
+    var st = armazenamentoLocal();
+    var bruto = st ? st.getItem(ODDDI_SPEED_CHAVE) : null;
+    if (bruto === null || bruto === "") return false;
+    var val = parseFloat(bruto);
+    return isFinite(val) && val >= 0.65 && val <= 1.35;
+  } catch (e) { return false; }
+}
+
+function lerVelocidadeSalva() {
+  try {
+    var st = armazenamentoLocal();
+    var bruto = st ? st.getItem(ODDDI_SPEED_CHAVE) : null;
+    var val = parseFloat(bruto);
+    if (isFinite(val) && val >= 0.65 && val <= 1.35) {
+      return Math.round(val * 100) / 100;
+    }
+    return 1.0;
+  } catch (e) { return 1.0; }
+}
+
+function atualizarBotaoVelocidadeUI() {
+  var btnVel = $("btn-velocidade-voz");
+  if (!btnVel) return;
+  var txt = (Math.round(speechRateAtual * 10) === speechRateAtual * 10)
+    ? speechRateAtual.toFixed(1) + "x"
+    : speechRateAtual.toFixed(2) + "x";
+  btnVel.textContent = txt;
+  btnVel.setAttribute("aria-pressed", Math.abs(speechRateAtual - 1.0) >= 0.01 ? "true" : "false");
+}
+
+function aplicarVelocidadeFala(novaVel, persistir) {
+  var val = parseFloat(novaVel);
+  if (!isFinite(val) || val < 0.65 || val > 1.35) return false;
+  speechRateAtual = Math.round(val * 100) / 100;
+  speechRateDefinida = true;
+  if (persistir !== false) {
+    salvarTextoArmazenado(armazenamentoLocal(), ODDDI_SPEED_CHAVE, String(speechRateAtual));
+  }
+  atualizarBotaoVelocidadeUI();
+  return true;
+}
+
+async function fetchTtsReply(replyEn, explanationPt, controller, voiceStyle, voiceDirection) {
   var corpo = {
     reply_en: replyEn || "",
     explanation_pt: explanationPt || null,
+    voice_style: voiceStyle || "gentle",
   };
-  if (vozesPrefs.voice_en) corpo.voice_en = vozesPrefs.voice_en;
-  if (vozesPrefs.voice_pt) corpo.voice_pt = vozesPrefs.voice_pt;
+  if (voiceDirection) corpo.voice_direction = voiceDirection;
+  if (speechRateDefinida || Math.abs(speechRateAtual - 1.0) >= 0.01) {
+    corpo.speed = speechRateAtual;
+  }
   var opcoes = controller && controller.signal ? { signal: controller.signal } : undefined;
-  return apiJson("/api/tts/reply", "POST", corpo, opcoes);
+  var res = await apiJson("/api/tts/reply", "POST", corpo, opcoes);
+  return res;
 }
 
 /* R5: Enviar marcado como bloqueado enquanto a tutora fala (sintese ou audio)
  * ou enquanto ha envio em andamento. Usa aria-disabled + classe (nao o atributo
  * disabled) para o clique/Enter continuar chegando ao guard e mostrar o
- * feedback no pill — o aviso nunca e silencioso. O rascunho fica intacto. */
+ * feedback no pill — o aviso nunca e silencioso. O rascunho fica intacto.
+ *
+ * (todo 5) A FALA DA TUTORA NAO BLOQUEIA MAIS O ENVIO: a mensagem
+ * INTERROMPE a Mia e sai na hora (decisao B). O que bloqueia e' apenas
+ * o POST em andamento (`envioEmAndamento`) — a trava de envio unico
+ * NAO foi enfraquecida. */
 function sincronizarBotaoEnviar() {
+  /* (todo 4) O "Falar agora" tem UM so escritor de visibilidade: e' a
+   * chamada abaixo. O `falaTutoraEmAndamento` e' a flag do TURNO (ela
+   * vale desde o pedido de TTS — uma sintese que ainda esta baixando
+   * tambem pode ser cortada), e NAO a do som (`tutorAudioTocando`). */
+  sincronizarBotaoFalarAgora();
   var btn = $("send-btn");
   if (!btn) return;
-  var bloqueado = !!(falaTutoraEmAndamento || envioEmAndamento);
+  var bloqueado = !!envioEmAndamento;
   btn.setAttribute("aria-disabled", bloqueado ? "true" : "false");
-  btn.classList.toggle("bloqueado-fala", !!falaTutoraEmAndamento);
+  btn.classList.toggle("bloqueado-fala", !!envioEmAndamento);
+}
+
+/* (todo 4) A visibilidade do controle "Falar agora" — UM SO escritor.
+ * O controle aparece desde o inicio da resposta da Mia (inclusive
+ * enquanto o TTS esta sintetizando) e some quando o turno acaba. Os
+ * botoes `btn-falar-agora-voz` (dock da aba Voz) e
+ * `btn-falar-agora-texto` (aba Texto, FORA do compositor) sao os
+ * mesmos: os dois ficam visiveis ou os dois ficam ocultos. */
+function sincronizarBotaoFalarAgora() {
+  var visivel = !!falaTutoraEmAndamento;
+  ["btn-falar-agora-voz", "btn-falar-agora-texto"].forEach(function (id) {
+    var btn = $(id);
+    if (btn) btn.classList.toggle("oculto", !visivel);
+  });
 }
 
 function agendarRestauracaoPill() {
@@ -1407,68 +2038,520 @@ function avisarEnvioBloqueado() {
   }
 }
 
-function tocarAudio(url, token) {
-  var audio = new Audio(url);
-  audioAtual = audio;
+function ehDispositivoMovelAudio() {
+  try {
+    if (typeof navigator === "undefined") return false;
+    var ua = navigator.userAgent || "";
+    if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return true;
+    if (/Macintosh/i.test(ua) && navigator.maxTouchPoints > 1) return true;
+    return false;
+  } catch (e) { return false; }
+}
+
+function definirTipoAudioSession(tipo) {
+  try {
+    if (typeof navigator !== "undefined" && navigator.audioSession) {
+      navigator.audioSession.type = tipo;
+    }
+  } catch (e) { /* API ainda nao suportada: segue com o padrao */ }
+}
+
+function prepararAudioAltoFalante() {
+  definirTipoAudioSession("playback");
+}
+
+function iniciarAnimacaoBocaAudio(audio) {
+  var rafId = null;
+  var parado = false;
+  var ctx = null;
+  var boca = $("mia-boca-fala");
+  var bocaClip = $("mia-boca-clip-el");
+  var avatar = $("voz-avatar");
+  var classeAnterior = avatar && !voz.active ? (avatar.className || "").replace(/\bavatar-3d-(?:ativo|pronto)\b/g, "").trim() : null;
+  if (avatar && !voz.active) {
+    aplicarClasseEstadoAvatar(avatar, "estado-falando");
+  }
+
+  function aplicarBoca(ryVal, rxVal) {
+    var ryStr = ryVal.toFixed(1);
+    var rxStr = rxVal.toFixed(1);
+    if (boca) {
+      boca.setAttribute("ry", ryStr);
+      boca.setAttribute("rx", rxStr);
+    }
+    if (bocaClip) {
+      bocaClip.setAttribute("ry", ryStr);
+      bocaClip.setAttribute("rx", rxStr);
+    }
+  }
+
+  function limpar() {
+    if (parado) return;
+    parado = true;
+    if (rafId && typeof cancelAnimationFrame === "function") cancelAnimationFrame(rafId);
+    aplicarBoca(2.8, 7.2);
+    if (avatar) avatar.classList.remove("audio-sync");
+    if (avatar && classeAnterior !== null && !voz.active) {
+      aplicarClasseEstadoAvatar(avatar, classeAnterior.replace(/\bvoz-avatar\b/g, "").trim() || "estado-desligado");
+    }
+    if (ctx && typeof ctx.close === "function") {
+      try { ctx.close(); } catch (e) { /* segue */ }
+    }
+    try {
+      if (typeof window !== "undefined" && window.MiaAvatar3D
+        && typeof window.MiaAvatar3D.setFallbackSpeaking === "function") {
+        window.MiaAvatar3D.setFallbackSpeaking(false);
+      }
+    } catch (e) { /* segue */ }
+  }
+
+  try {
+    var AC = typeof window !== "undefined" && (window.AudioContext || window.webkitAudioContext);
+    if (AC && boca && typeof requestAnimationFrame === "function" && !ehDispositivoMovelAudio()) {
+      ctx = new AC();
+      var src = ctx.createMediaElementSource(audio);
+      var analyser = ctx.createAnalyser();
+      analyser.fftSize = 128;
+      src.connect(analyser);
+      analyser.connect(ctx.destination);
+      if (avatar) avatar.classList.add("audio-sync");
+      var dados = new Uint8Array(analyser.frequencyBinCount);
+      var rySuave = 2.8;
+      var passo = function () {
+        if (parado) return;
+        analyser.getByteFrequencyData(dados);
+        var soma = 0;
+        for (var i = 0; i < dados.length; i++) soma += dados[i];
+        var media = soma / (dados.length || 1);
+        var norm = Math.min(1, media / 115);
+        var alvoRy = 2.0 + norm * 3.5; /* teto natural: max 5.5 */
+        rySuave = rySuave * 0.6 + alvoRy * 0.4;
+        var rxVal = 6.7 + (1 - norm) * 0.8;
+        aplicarBoca(rySuave, rxVal);
+        rafId = requestAnimationFrame(passo);
+      };
+      rafId = requestAnimationFrame(passo);
+    }
+  } catch (e) { /* fallback automatico para animacao CSS .estado-falando */ }
+
+  return limpar;
+}
+
+function tocarAudio(url, token, manterEstadoNoFim, onFimExtra, optsEmocao) {
+  url = appUrl(url);
+  ultimaFalaUrl = url;
+  ultimaFalaEmocao = (optsEmocao && typeof optsEmocao === "object" && Object.prototype.hasOwnProperty.call(optsEmocao, "emotion")) ? optsEmocao.emotion : null;
+  atualizarBotaoRepetirFala();
+  if (avatar3dPlaybackAtual) {
+    try { avatar3dPlaybackAtual.stop(); } catch (e) { /* segue */ }
+    avatar3dPlaybackAtual = null;
+  }
+  falaPausadaAtual = null;
+  var forcarTocarAgora = !!(optsEmocao && typeof optsEmocao === "object" && optsEmocao.forcarTocarAgora);
+  var iniciarPausadoAgora = !!(voz.active && voz.paused) && !forcarTocarAgora;
   var meuToken = typeof token === "number" ? token : falaTutoraToken;
   falaTutoraEmAndamento = true;
   sincronizarBotaoEnviar();
   if (!falaFeedbackVisivel) definirPillEstado("falando");
+
+  var usar3d = !ehDispositivoMovelAudio()
+    && ehModoAvatar3d()
+    && typeof window !== "undefined"
+    && window.MiaAvatar3D
+    && typeof window.MiaAvatar3D.isReady === "function"
+    && window.MiaAvatar3D.isReady();
+
+  if (usar3d) {
+    var encerrado3d = false;
+    /* (todo 4) A IDENTIDADE da operacao: e' ela que diz "este fim
+     * pertence a ESTE playback". O handle compartilhado so e' limpo
+     * quando ainda e' o dono — um aviso VELHO (de uma operacao que ja
+     * foi substituida) nao pode apagar o handle do audio VIVO. */
+    var operacao3d = { token: meuToken, ctrl: null };
+    var fim3d = function () {
+      if (encerrado3d) return;
+      encerrado3d = true;
+      /* (todo 4) A flag de OUTPUT tambem e' NOSSA: um aviso VELHO nao
+       * pode desligar o "esta tocando" de um audio VIVO. */
+      var eraDono = !!operacao3d.ctrl && avatar3dPlaybackAtual === operacao3d.ctrl;
+      /* O handle so e' limpo quando ainda e' o NOSSO. */
+      if (avatar3dPlaybackAtual === operacao3d.ctrl) avatar3dPlaybackAtual = null;
+      if (eraDono) tutorAudioTocando = false;
+      /* O gancho pendente so e' limpo quando ainda e' o NOSSO. */
+      if (audioFimPendente && audioFimPendente.fn === fim3d) audioFimPendente = null;
+      if (!manterEstadoNoFim) {
+        if (meuToken === falaTutoraToken) {
+          falaTutoraEmAndamento = false;
+          sincronizarBotaoEnviar();
+        }
+        if (!vozContinuaAtiva() && meuToken === falaTutoraToken && !isRecording && !envioEmAndamento) {
+          definirPillEstado("pronta");
+        }
+      }
+      if (typeof onFimExtra === "function") onFimExtra();
+    };
+    /* Velocidade vem do audio sintetizado no servidor; nunca aceleramos
+     * ou desaceleramos o playback no navegador. */
+    var rateReproducao = 1.0;
+    /* A emocao ARMADA viaja com o audio: a bridge a APLICA no inicio
+     * real (`src.start(0)`), nunca no render. A ausencia do parametro
+     * significa "esta audio nao e a resposta da Mia" — sem gesto. */
+    var emocaoAudio = (optsEmocao && typeof optsEmocao === "object"
+      && Object.prototype.hasOwnProperty.call(optsEmocao, "emotion"))
+      ? optsEmocao.emotion
+      : null;
+    /* (todo 4) O gancho de fim pendente e' registrado ANTES do
+     * `playAudioUrl`: a janela de download/decode fica coberta — uma
+     * interrupcao nesse instante ja tem o que liquidar. O objeto e' a
+     * IDENTIDADE da operacao (`fn`, `token`, `cancelado`). */
+    var gancho3d = { fn: fim3d, token: meuToken, cancelado: false };
+    audioFimPendente = gancho3d;
+    /* O objeto de opcoes da bridge carrega as TRES coisas: a emocao
+     * armada (que a bridge APLICA no inicio real do som, nunca no
+     * render), o `onStarted` (o som comecou — a flag de OUTPUT) e o
+     * `sinalCancelado` (a operacao foi cancelada). A forma original
+     * desta chamada, antes de `onStarted`/`sinalCancelado` existirem,
+     * era `window.MiaAvatar3D.playAudioUrl(url, rateReproducao, fim3d, { emotion: emocaoAudio })`
+     * — o `emotion` continua viajando exatamente como antes. */
+    return window.MiaAvatar3D.playAudioUrl(url, rateReproducao, fim3d, {
+      emotion: emocaoAudio,
+      iniciarPausado: iniciarPausadoAgora,
+      /* O som comecou de verdade (3D): e' aqui que a flag de OUTPUT
+       * vira `true`. */
+      onStarted: function () { tutorAudioTocando = true; },
+      /* O app-side do cancelamento: a bridge pergunta "esta operacao foi
+       * cancelada?" nas janelas assincronas dela (o decode e a espera
+       * da drenagem). O objeto capturado e' a IDENTIDADE da operacao:
+       * ele sobrevive a liquidacao do gancho do modulo, entao a bridge
+       * ainda ve o cancelamento. */
+      sinalCancelado: function () { return !!gancho3d.cancelado; },
+    })
+      .then(function (ctrl) {
+        if (meuToken !== falaTutoraToken) {
+          if (ctrl && ctrl.stop) ctrl.stop();
+          fim3d();
+          return;
+        }
+        /* (todo 4) A atribuicao TARDE tambem e' filtrada pela
+         * identidade: uma operacao que resolve DEPOIS de outra ter
+         * tomado o slot nao pode roubar o handle do audio vivo. */
+        operacao3d.ctrl = ctrl;
+        if (avatar3dPlaybackAtual === null && audioFimPendente
+          && audioFimPendente.fn === fim3d) {
+          avatar3dPlaybackAtual = ctrl;
+        }
+        if (ctrl && typeof ctrl.pause === "function") {
+          if (voz.active && voz.paused && !forcarTocarAgora) {
+            try { ctrl.pause(); } catch (e) { /* segue */ }
+            falaPausadaAtual = "3d";
+          } else if (iniciarPausadoAgora && typeof ctrl.resume === "function") {
+            try { ctrl.resume(); } catch (e) { /* segue */ }
+          }
+        }
+      })
+      .catch(function () {
+        if (meuToken !== falaTutoraToken) { fim3d(); return; }
+        if (avatar3dPlaybackAtual === operacao3d.ctrl) avatar3dPlaybackAtual = null;
+        return tocarAudioFallback(url, meuToken, manterEstadoNoFim, onFimExtra, forcarTocarAgora);
+      });
+  }
+
+  return tocarAudioFallback(url, meuToken, manterEstadoNoFim, onFimExtra, forcarTocarAgora);
+}
+
+function tocarAudioFallback(url, meuToken, manterEstadoNoFim, onFimExtra, forcarTocarAgora) {
+  prepararAudioAltoFalante();
+  var audio = new Audio(url);
+  try {
+    audio.setAttribute("playsinline", "");
+    audio.playsInline = true;
+    audio.preload = "auto";
+  } catch (e) { /* atributos opcionais */ }
+  /* O audio ja chega na velocidade pedida da API; nao mexemos em
+   * audio.playbackRate para nao distorcer a voz. */
+  var rateReproducao = 1.0;
+  audioAtual = audio;
+  var pararBoca = iniciarAnimacaoBocaAudio(audio);
+  /* (todo 4) O `limpar` da boca fica no modulo: a interrupcao precisa
+   * fechar a boca junto com o som (o `pause()` sozinho a deixaria
+   * aberta). */
+  bocaPendenteLimpar = pararBoca;
   var encerrado = false;
+  var watchdogInicio = null;
   var fim = function () {
     if (encerrado) return;
     encerrado = true;
-    if (audioAtual === audio) audioAtual = null;
-    if (meuToken === falaTutoraToken) {
-      falaTutoraEmAndamento = false;
-      sincronizarBotaoEnviar();
+    if (watchdogInicio) { clearTimeout(watchdogInicio); watchdogInicio = null; }
+    pararBoca();
+    if (bocaPendenteLimpar === pararBoca) bocaPendenteLimpar = null;
+    /* (todo 4) A flag de OUTPUT: no 2D o handle e' o proprio `audio` —
+     * um fim VELHO nao pode desligar o "esta tocando" de um audio VIVO. */
+    if (audioAtual === audio) {
+      audioAtual = null;
+      tutorAudioTocando = false;
     }
-    var btn = $("btn-interromper-fala");
-    if (btn) btn.classList.add("oculto");
-    if (vozContinuaAtiva()) return; /* R7: quem manda no pill e a escuta continua */
-    if (meuToken === falaTutoraToken && !isRecording && !envioEmAndamento) {
-      definirPillEstado("pronta");
+    /* O gancho pendente so e' limpo quando ainda e' o NOSSO. */
+    if (audioFimPendente && audioFimPendente.fn === fim) audioFimPendente = null;
+    if (!manterEstadoNoFim) {
+      if (meuToken === falaTutoraToken) {
+        falaTutoraEmAndamento = false;
+        sincronizarBotaoEnviar();
+      }
+      if (!vozContinuaAtiva() && meuToken === falaTutoraToken && !isRecording && !envioEmAndamento) {
+        definirPillEstado("pronta");
+      }
     }
+    if (typeof onFimExtra === "function") onFimExtra();
   };
+  /* (todo 4) O gancho de fim pendente e' registrado no ramo 2D tambem
+   * (antes do audio comecar) — a identidade da operacao e' a propria
+   * funcao `fim`. */
+  audioFimPendente = { fn: fim, token: meuToken, cancelado: false };
   audio.addEventListener("ended", fim);
   audio.addEventListener("error", fim);
+  /* (todo 4) O som comecou de verdade (2D): o evento `playing` e' a
+   * evidencia de output. */
+  audio.addEventListener("playing", function () {
+    tutorAudioTocando = true;
+    try {
+      if (typeof window !== "undefined" && window.MiaAvatar3D
+        && typeof window.MiaAvatar3D.setFallbackSpeaking === "function") {
+        window.MiaAvatar3D.setFallbackSpeaking(true);
+      }
+    } catch (e) { /* segue */ }
+  });
+  prepararAudioAltoFalante();
+  /* Pausou a escuta antes do áudio começar: nasce pausado e só toca
+   * quando o usuário tocar em Retomar, sem cortar a fala. */
+  if (voz.active && voz.paused && !forcarTocarAgora) {
+    falaPausadaAtual = "2d";
+    return Promise.resolve();
+  }
+  /* Um audio que nunca comeca (autoplay barrado, evento perdido) nao
+   * pode deixar o turno pendurado: sem som em 20s, encerra. */
+  watchdogInicio = setTimeout(function () {
+    watchdogInicio = null;
+    if (encerrado) return;
+    if (audio.currentTime > 0 || !audio.paused) return;
+    try { audio.pause(); } catch (e) { /* segue */ }
+    fim();
+  }, 20000);
+  if (watchdogInicio && typeof watchdogInicio.unref === "function") watchdogInicio.unref();
   var reproducao = audio.play();
   if (reproducao && reproducao.catch) reproducao.catch(function () { fim(); });
   return reproducao;
 }
 
+function tocarUrlAguardandoFim(url, token, manterEstadoNoFim, optsEmocao) {
+  return new Promise(function (resolve) {
+    var resolvido = false;
+    var concluir = function () {
+      if (resolvido) return;
+      resolvido = true;
+      resolve();
+    };
+    Promise.resolve(tocarAudio(url, token, manterEstadoNoFim, concluir, optsEmocao)).catch(concluir);
+  });
+}
+
+/* (todo 4) A INTERRUPCAO — a ordem aqui e' PARTE DO CONTRATO:
+ *   1. CAPTURA os handles vivos (antes de parar: sao eles que precisam
+ *      ser parados);
+ *   2. INVALIDA a operacao da bridge (`cancelarAudio`) — e' o que faz a
+ *      interrupcao funcionar na JANELA DE DECODE, quando ainda nao ha
+ *      handle nenhum;
+ *   3. PARA o som (sincrono, antes de qualquer entrega do microfone) e
+ *      fecha a boca do 2D;
+ *   4. LIQUIDA o gancho de fim pendente (a promessa de
+ *      `tocarUrlAguardandoFim` nunca fica pendurada);
+ *   5. SO ENTAO invalida o token (`falaTutoraToken`) — o callback
+ *      liquidado ainda precisa que o teste de token dele passe;
+ *   6. e' so' entao que aborta o pedido de TTS, limpa o estado e
+ *      devolve a escuta.
+ */
 function interromperFala() {
-  var tinhaFala = falaTutoraEmAndamento || !!audioAtual;
-  /* Invalida a sintese em curso e aborta o pedido de TTS: Enviar libera ja. */
+  var tinhaFala = falaTutoraEmAndamento || !!audioAtual || !!avatar3dPlaybackAtual;
+  /* (1) CAPTURA os handles vivos — antes de parar. */
+  var handle3d = avatar3dPlaybackAtual;
+  var audio2d = audioAtual;
+  /* (2) INVALIDA a operacao em voo na bridge: isto mata o decode que
+   * ainda nao virou handle E corta/muteia a fonte viva. */
+  if (typeof window !== "undefined" && window.MiaAvatar3D
+    && typeof window.MiaAvatar3D.cancelarAudio === "function") {
+    try { window.MiaAvatar3D.cancelarAudio(); } catch (e) { /* segue */ }
+  }
+  /* O flag do cancelamento: a bridge pergunta por ele nas janelas
+   * assincronas dela (o decode e a drenagem). */
+  if (audioFimPendente) audioFimPendente.cancelado = true;
+  /* (3) PARA o som — as duas dereferencias sao PROTEGIDAS porque, na
+   * janela de decode, nenhum dos dois handles existe ainda (um
+   * `handle3d.stop()` sem guarda lançaria TypeError ANTES do passo 4 e
+   * a promessa ficaria pendurada para sempre). */
+  if (handle3d) {
+    try { handle3d.stop(); } catch (e) { /* segue */ }
+  }
+  if (audio2d) {
+    try { audio2d.pause(); } catch (e) { /* sem audio tocando */ }
+  }
+  /* A boca do 2D: `pause()` deixava a boca aberta. */
+  if (bocaPendenteLimpar) {
+    try { bocaPendenteLimpar(); } catch (e) { /* segue */ }
+    bocaPendenteLimpar = null;
+  }
+  tutorAudioTocando = false;
+  /* (4) LIQUIDA o gancho de fim pendente — le, anula o modulo, chama.
+   * O callback e' o do proprio playback (ele carrega a identidade), e
+   * ele resolve a promessa de `tocarUrlAguardandoFim`. */
+  var pendente = audioFimPendente;
+  audioFimPendente = null;
+  if (pendente && typeof pendente.fn === "function") {
+    try { pendente.fn(); } catch (e) { /* segue */ }
+  }
+  /* (5) SO AGORA invalida o token: o callback liquidado acima ainda
+   * precisa que o teste de token dele passe (senao ele pularia a
+   * limpeza e a promessa voltaria a ficar pendurada). */
   falaTutoraToken += 1;
+  /* (todo 5) A suspensao do VAD pertence a uma IDENTIDADE de fala: a
+   * fala interrompida larga a suspensao (o microfone volta), e a
+   * liberacao da fala VELHA (o `finally` dela) nao pode des-suspender
+   * uma fala NOVA que ja a substituiu. */
+  falaSuspendidaAtual = null;
+  /* (6) o resto: aborta o pedido de TTS, limpa o estado e devolve a
+   * escuta — NESTA ordem. */
   if (falaTutoraController) {
     try { falaTutoraController.abort(); } catch (e) { /* controller ja encerrado */ }
     falaTutoraController = null;
   }
-  if (audioAtual) {
-    try { audioAtual.pause(); } catch (e) { /* sem audio tocando */ }
-    audioAtual = null;
-  }
+  if (avatar3dPlaybackAtual === handle3d) avatar3dPlaybackAtual = null;
+  if (audioAtual === audio2d) audioAtual = null;
+  falaPausadaAtual = null;
+  falaPendenteRetomada = null;
   falaTutoraEmAndamento = false;
   falaFeedbackVisivel = false;
   if (pillFeedbackTimer) { clearTimeout(pillFeedbackTimer); pillFeedbackTimer = null; }
   sincronizarBotaoEnviar();
-  var btn = $("btn-interromper-fala");
-  if (btn) btn.classList.add("oculto");
   if (resumirEscutaAposInterrupcao()) return; /* R7: volta a escutar ja */
   definirPillEstado(tinhaFala ? "pronta" : "pausada");
 }
 
+/* (todo 4) A DECISAO do "Falar agora" — helper PURO (testavel sem DOM):
+ *   - `retomarEscuta`: a conversa continua esta ATIVA e NAO esta pausada
+ *     -> o VAD volta a ouvir; o microfone NAO e pedido de novo (a
+ *     sessao continua e dona da stream);
+ *   - `gravarManual`: modo manual, ou sessao continua PAUSADA (a
+ *     pausa ja liberou o microfone) -> gravacao manual;
+ *   - `nada`: nao ha turno de fala em andamento -> o controle nem
+ *     aparece (a chamada e' um no-op).
+ */
+function decidirAcaoFalarAgora(estado) {
+  var dados = (estado && typeof estado === "object") ? estado : {};
+  if (!dados.falaAtiva) return "nada";
+  if (dados.vozAtiva && !dados.vozPausada) return "retomarEscuta";
+  return "gravarManual";
+}
+
+/* (todo 4) O "Falar agora": interrompe a Mia e ENTREGA o microfone.
+ * O botao aparece nas DUAS abas (Voz e Texto) e faz a mesma coisa:
+ * corta a fala e abre a janela de fala do aluno.
+ *
+ * O rotulo/aria-label e' montado AQUI em JS (`ROTULO_FALAR_AGORA`,
+ * aplicado no `init`): e' o que garante que a palavra "Interromper"
+ * sobreviva no `app.js` mesmo depois de uma limpeza de comentarios. */
+var ROTULO_FALAR_AGORA = "Interromper a fala da Mia e falar agora";
+
+function aplicarRotuloFalarAgora() {
+  ["btn-falar-agora-voz", "btn-falar-agora-texto"].forEach(function (id) {
+    var btn = $(id);
+    if (!btn) return;
+    btn.setAttribute("title", ROTULO_FALAR_AGORA);
+    btn.setAttribute("aria-label", ROTULO_FALAR_AGORA);
+  });
+}
+
+/* O LIGAMENTO do "Falar agora" — o MESMO handler nos DOIS ids. Fica
+ * numa funcao propria para que o vinculo seja observavel (e testavel)
+ * sem depender do `init` inteiro. */
+function ligarBotoesFalarAgora() {
+  ["btn-falar-agora-voz", "btn-falar-agora-texto"].forEach(function (id) {
+    var btn = $(id);
+    if (btn) btn.addEventListener("click", falarAgora);
+  });
+  aplicarRotuloFalarAgora();
+}
+
+function falarAgora() {
+  var acao = decidirAcaoFalarAgora({
+    falaAtiva: !!(falaTutoraEmAndamento || audioAtual || avatar3dPlaybackAtual || tutorAudioTocando),
+    vozAtiva: voz.active === true,
+    vozPausada: voz.paused === true,
+  });
+  if (acao === "nada") return;
+  /* (a) Interrompe: o som para, o download pendente e' invalidado e a
+   * promessa do audio pendente e' liquidada. */
+  interromperFala();
+  if (acao === "retomarEscuta") {
+    /* (b) A sessao continua esta VIVA: o VAD volta a ouvir. O
+     * microfone NAO e pedido de novo (a sessao e' dona da stream) e o
+     * compositor NAO e reaberto (o layout compacto e' o esperado na
+     * conversa continua).
+     *
+     * O resume e' explicito aqui e NAO depende de
+     * `resumirEscutaAposInterrupcao()`: aquela funcao exige o estado
+     * "vozFalando", que so a VOZ escreve — uma resposta de TEXTO
+     * falada com a sessao continua rodando deixa o estado como
+     * "vozPodeFalar" e o `voz.suspended` continua ligado, deixando o
+     * aluno mudo. Repetir os tres passos e' idempotente. */
+    voz.guardUntil = Date.now() + 500;
+    if (voz.vad) voz.vad.reset();
+    voz.suspended = false;
+    definirEstadoVoz("vozPodeFalar", "Interrompido — pode falar.");
+    return;
+  }
+  /* (c) Modo manual (ou sessao pausada): a gravacao manual. O
+   * compositor PRECISA estar ABERTO — os controles de parar
+   * (`#mic-btn`), de cancelar (`#mic-cancel-btn`) e a linha de erro
+   * (`#stt-erro`) estao DENTRO dele, e a conversa continua o colapsa. */
+  var digite = $("voz-ou-digite");
+  if (digite) digite.setAttribute("open", "");
+  var btnFoco = $("btn-foco-chat");
+  if (btnFoco) btnFoco.click();
+  iniciarGravacao();
+}
+
 /* R6: audio DIRETO /api/tts {text, lang} — um idioma por vez, nunca
  * texto misto numa voz so. Devolve objectURL do wav. */
-async function buscarAudioDireto(texto, lang, controller) {
+async function buscarAudioDireto(texto, lang, controller, speedOverride, voiceStyle, voiceDirection, voiceTags) {
   var corpo = { text: texto, lang: lang };
-  if (lang === "en" && vozesPrefs.voice_en) corpo.voice_en = vozesPrefs.voice_en;
-  if (lang === "pt" && vozesPrefs.voice_pt) corpo.voice_pt = vozesPrefs.voice_pt;
+  if (voiceStyle) corpo.voice_style = voiceStyle;
+  if (voiceDirection) corpo.voice_direction = voiceDirection;
+  if (voiceTags && typeof voiceTags === "object") corpo.voice_tags = voiceTags;
+  var temOverride = (typeof speedOverride === "number" && isFinite(speedOverride) && speedOverride >= 0.65 && speedOverride <= 1.35);
+  var vel = temOverride ? Math.round(speedOverride * 100) / 100 : speechRateAtual;
+  if (temOverride || speechRateDefinida || Math.abs(vel - 1.0) >= 0.01) corpo.speed = vel;
   var opcoes = { method: "POST", credentials: "same-origin",
     headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) };
   if (controller && controller.signal) opcoes.signal = controller.signal;
-  var resp = await fetch("/api/tts", opcoes);
+  iaConfig();
+  registrarIA("TTS → pedido", {
+    lang: lang,
+    chars: String(texto || "").length,
+    texto: String(texto || "").slice(0, 160),
+    speed: corpo.speed,
+    voice_style: voiceStyle || null,
+    voice_direction: voiceDirection || null,
+    voice_tags: voiceTags || null,
+  });
+  var inicioTts = typeof performance !== "undefined" ? performance.now() : Date.now();
+  var resp = await fetch(appUrl("/api/tts"), opcoes);
+  registrarIA("TTS ← resposta", {
+    ms: Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - inicioTts),
+    status: resp.status,
+    provedor: cabecalhoIA(resp, "X-TTS-Provider"),
+    modelo: cabecalhoIA(resp, "X-TTS-Model"),
+    voz: cabecalhoIA(resp, "X-TTS-Voice"),
+    idioma: cabecalhoIA(resp, "X-TTS-Lang"),
+    velocidade_aplicada: cabecalhoIA(resp, "X-TTS-Speed-Applied"),
+  });
   if (!resp.ok) {
     var dadosErro = null;
     try { dadosErro = await resp.json(); } catch (e) { dadosErro = null; }
@@ -1488,12 +2571,110 @@ async function tocarTextoEm(texto, lang) {
 /* R6: fala da tutora = texto PRINCIPAL do turno, na voz do idioma
  * principal (aprender/override -> pt/pf_dora; demais -> en/af_*).
  * Aceita payload do chat ou string legada (reply_en, en). */
-async function tocarTutor(payload) {
+function agendarGestosDaFala(payload, texto, token) {
+  var mapa = payload && payload.gesture_map;
+  if (!Array.isArray(mapa) || !texto) return;
+  var ritmo = 14; /* chars por segundo (estimativa da fala) */
+  mapa.slice(0, 3).forEach(function (item) {
+    if (!item || typeof item.trecho !== "string" || !item.gesture) return;
+    var idx = texto.toLowerCase().indexOf(item.trecho.trim().toLowerCase());
+    if (idx < 0) return;
+    var atraso = Math.round((idx / ritmo) * 1000);
+    setTimeout(function () {
+      if (token !== falaTutoraToken) return;
+      if (typeof window === "undefined" || !window.MiaAvatar3D) return;
+      if (typeof window.MiaAvatar3D.tocarGesto === "function") {
+        window.MiaAvatar3D.tocarGesto(item.gesture);
+      }
+    }, atraso);
+  });
+}
+
+async function tocarTutor(payload, opts) {
   var principal = typeof payload === "string"
     ? payload : modeMainText(payload, payload && payload.conversation_mode ? payload.conversation_mode : modoConversaAtual);
   var langPrincipal = typeof payload === "string"
     ? "en" : modeMainLang(payload, payload && payload.conversation_mode ? payload.conversation_mode : modoConversaAtual);
-  if (!principal) return null;
+  if (!principal) {
+    revelarTextoQuandoAudioPronto();
+    return null;
+  }
+  /* A EMOCAO: pela PRESENCA da chave `emotion` (nao pela veracidade
+   * do valor) — um `null` explicito significa "esta fala NAO tem
+   * gesto" e NAO pode herdar a emocao armada de outro turno. */
+  var temEmocao = opts && Object.prototype.hasOwnProperty.call(opts, "emotion");
+  var emocao = temEmocao ? opts.emotion : emocaoTurno;
+  var objPayload = (payload && typeof payload === "object") ? payload : {};
+  var reqSpeed = (typeof objPayload.requested_speech_speed === "number"
+    && isFinite(objPayload.requested_speech_speed)
+    && objPayload.requested_speech_speed >= 0.65
+    && objPayload.requested_speech_speed <= 1.35)
+    ? objPayload.requested_speech_speed : null;
+  if (reqSpeed !== null) {
+    aplicarVelocidadeFala(reqSpeed, true);
+  }
+  var prefSpeed = speechRateDefinida ? speechRateAtual : null;
+  /* A velocidade numerica so vem de um pedido EXPLICITO do aluno
+   * (requested_speech_speed) ou do botao; speech_speed do LLM e ignorado:
+   * a entrega e controlada pelas voice_tags. */
+  var backendEn = (typeof objPayload.en_speech_speed === "number"
+    && isFinite(objPayload.en_speech_speed))
+    ? objPayload.en_speech_speed : null;
+  var backendPt = (typeof objPayload.pt_speech_speed === "number"
+    && isFinite(objPayload.pt_speech_speed))
+    ? objPayload.pt_speech_speed : null;
+  var speedEn;
+  var speedPt;
+  if (reqSpeed !== null) {
+    speedEn = reqSpeed;
+    speedPt = reqSpeed;
+  } else if (prefSpeed !== null) {
+    speedPt = prefSpeed;
+    speedEn = backendEn !== null ? Math.min(prefSpeed, backendEn) : prefSpeed;
+  } else {
+    speedEn = backendEn !== null ? backendEn : ODDDI_SPEED_PADRAO_EN;
+    speedPt = backendPt !== null ? backendPt : ODDDI_SPEED_PADRAO_PT;
+  }
+  var alvoEn = alvoEnParaFalar(payload, principal, langPrincipal);
+  var estiloVoz = objPayload.voice_style || ({
+    happy: "warm",
+    love: "encouraging",
+    sad: "gentle",
+    neutral: "neutral",
+  }[objPayload.mood] || null);
+  var direcaoVoz = objPayload.voice_direction || null;
+  var tagsVoz = objPayload.voice_tags && typeof objPayload.voice_tags === "object"
+    ? objPayload.voice_tags
+    : null;
+  /* (todo 6) A RESPOSTA LONGA e' falada em PEDACOS: `/api/tts` aceita no
+   * maximo 1000 caracteres por pedido (`MAX_TEXT_CHARS`, app/tts.py:149) e
+   * responde 400 acima disso. A BREAK e' SEM PERDAS (concatenar os pedacos
+   * reproduz o texto original caractere a caractere) e o FILTRO e' do
+   * PEDIDO: um pedaco so com espaco nunca e' pedido (o servidor
+   * responderia 400 e a sequencia inteira morreria). */
+  var pedacosPrincipal = pedacosParaPedir(dividirTextoEmPedacos(principal, MAX_CARACTERES_TTS));
+  /* Resposta curta (um pedaco): separa a primeira parte da fala para o
+   * primeiro audio sair antes, e pre-busca o restante enquanto ela toca. */
+  /* Desligado por enquanto: no Fish free o timbre muda a cada chamada,
+   * então duas chamadas podem soar como duas vozes diferentes. */
+  var FALA_EM_DUAS_PARTES = false;
+  var falaEmDuasPartes = false;
+  if (FALA_EM_DUAS_PARTES && pedacosPrincipal.length === 1) {
+    var textoUnico = pedacosPrincipal[0];
+    var partesCurtas = dividirTextoEmPedacos(textoUnico, 120);
+    if (partesCurtas.length > 1) {
+      var primeiraParte = partesCurtas[0].trim();
+      var restanteFala = textoUnico.slice(partesCurtas[0].length).trim();
+      if (primeiraParte && restanteFala) {
+        pedacosPrincipal = [primeiraParte, restanteFala];
+        falaEmDuasPartes = true;
+      }
+    }
+  }
+  /* Resposta que cabe num pedaco so: quebra em pedacos curtos para o
+   * primeiro audio sair antes (o resto e' pre-buscado enquanto toca). */
+  var pedacosEn = pedacosParaPedir(dividirTextoEmPedacos(alvoEn, MAX_CARACTERES_TTS));
+  if (!pedacosPrincipal.length) return null;
   falaTutoraToken += 1;
   var token = falaTutoraToken;
   falaTutoraEmAndamento = true;
@@ -1502,9 +2683,78 @@ async function tocarTutor(payload) {
   sincronizarBotaoEnviar();
   definirPillEstado("bloqueadoFala");
   try {
-    var url = await buscarAudioDireto(principal, langPrincipal, controller);
+    /* (todo 6) O INGLES e' buscado em PARALELO com o texto principal: o
+     * pedido do PRIMEIRO pedaco em ingles comeca ANTES do pedido do
+     * texto principal (e' o que esconde a latencia do TTS). */
+    var promEn = pedacosEn.length
+      ? buscarAudioDireto(pedacosEn[0], "en", controller, speedEn, estiloVoz, direcaoVoz, tagsVoz).catch(function () { return null; })
+      : Promise.resolve(null);
+    /* (todo 6) O PRIMEIRO pedaco do texto principal. */
+    var url = await buscarAudioDireto(pedacosPrincipal[0], langPrincipal, controller, langPrincipal === "en" ? speedEn : speedPt, estiloVoz, direcaoVoz, tagsVoz);
     if (token !== falaTutoraToken) return null;
-    await tocarAudio(url, token);
+    revelarTextoQuandoAudioPronto();
+    /* O CASO COMUM: UMA fala so (o texto cabe em 1000 caracteres) e sem
+     * a parte em ingles. O estado do turno e' liberado pelo fim do
+     * proprio audio. */
+    agendarGestosDaFala(objPayload, principal, token);
+    if (pedacosPrincipal.length === 1 && !alvoEn) {
+      await tocarUrlAguardandoFim(url, token, false, { emotion: emocao });
+      return url;
+    }
+    /* (todo 6) A RESPOSTA LONGA: os pedacos sao tocados EM SEQUENCIA.
+     * A EMOCAO e' REARMADA a CADA pedaco: cada pedaco e' um segmento de
+     * audio PROPRIO, entao cada um recebe o gesto da resposta com a SUA
+     * duracao (o mecanismo do todo 1/2). O `manterEstadoNoFim` e'
+     * `true` em todos os pedacos, MENOS no ULTIMO — e' o que mantem o
+     * controle "Falar agora" visivel durante a fala e libera o estado
+     * do turno no fim. */
+    var urlPedaco = url;
+    /* Pre-busca o proximo pedaco ENQUANTO o atual toca: a espera do TTS
+     * fica escondida atras do audio que o aluno ja esta ouvindo. */
+    /* Pre-busca desligada junto com FALA_EM_DUAS_PARTES (no Fish free a
+     * voz muda entre chamadas). Ao religar, restaurar o pedido do 2º pedaço. */
+    var proximoPedaco = null;
+    await tocarUrlAguardandoFim(urlPedaco, token, true, { emotion: emocao });
+    for (var i = 1; i < pedacosPrincipal.length; i++) {
+      /* O token e' verificado ENTRE os pedacos: uma interrupcao
+       * interrompe a sequencia (e nenhum pedido novo sai). */
+      if (token !== falaTutoraToken) return null;
+      if (proximoPedaco) {
+        urlPedaco = await proximoPedaco;
+      } else {
+        urlPedaco = await buscarAudioDireto(pedacosPrincipal[i], langPrincipal, controller, langPrincipal === "en" ? speedEn : speedPt, estiloVoz, direcaoVoz, tagsVoz);
+      }
+      if (token !== falaTutoraToken) return null;
+      /* Sem ingles, o ULTIMO pedaco do texto principal e' o que libera
+       * o estado do turno. */
+      var ultimoPrincipal = (i === pedacosPrincipal.length - 1) && !alvoEn;
+      await tocarUrlAguardandoFim(urlPedaco, token, !ultimoPrincipal, { emotion: emocao });
+    }
+    if (!alvoEn) return url;
+    /* (todo 6) O INGLES: depois do texto principal, como sempre. */
+    var urlIngles = await promEn;
+    if (token !== falaTutoraToken) return null;
+    if (urlIngles) {
+      await new Promise(function (r) { setTimeout(r, 180); });
+      if (token !== falaTutoraToken) return null;
+      /* O ULTIMO pedaco em ingles e' o que libera o estado do turno. */
+      await tocarUrlAguardandoFim(urlIngles, token, pedacosEn.length > 1, { emotion: emocao });
+      for (var j = 1; j < pedacosEn.length; j++) {
+        if (token !== falaTutoraToken) return null;
+        var urlInglesPedaco = await buscarAudioDireto(pedacosEn[j], "en", controller, speedEn, estiloVoz, direcaoVoz, tagsVoz);
+        if (token !== falaTutoraToken) return null;
+        await tocarUrlAguardandoFim(urlInglesPedaco, token, j < pedacosEn.length - 1, { emotion: emocao });
+      }
+      return url;
+    }
+    /* O ingles falhou: o estado do turno e' liberado aqui (todos os
+     * pedacos do principal foram tocados com `manterEstadoNoFim =
+     * true`). */
+    if (token === falaTutoraToken) {
+      falaTutoraEmAndamento = false;
+      sincronizarBotaoEnviar();
+      if (!vozContinuaAtiva() && !isRecording && !envioEmAndamento) definirPillEstado("pronta");
+    }
     return url;
   } catch (e) {
     if (token !== falaTutoraToken) return null;
@@ -1761,10 +3011,16 @@ function aplicarEstadoLadder(planCurrent) {
 }
 
 /* Le o degrau do servidor. Sem sessao de plano (ou servidor fora) o
- * ladder nao se aplica — e NADA trava: a conversa segue. */
+ * ladder nao se aplica — e NADA trava: a conversa segue.
+ *
+ * (todo 5) A GUARDA do dono: a escrita acontece AQUI (dentro do
+ * helper) — um turno superado nao pode aplicar o degrau por cima do
+ * turno mais novo. */
 async function atualizarEstadoLadder() {
   try {
-    return aplicarEstadoLadder(await apiFetch("/api/learning/plan/current"));
+    var plan = await apiFetch("/api/learning/plan/current");
+    if (!donoDoTurnoMantido()) return ladderAtual;
+    return aplicarEstadoLadder(plan);
   } catch (e) {
     renderizarLadder(ladderAtual);
     return ladderAtual;
@@ -1930,6 +3186,95 @@ function cartaoPalavrasNovas(palavras) {
   return cartao;
 }
 
+var popoverPalavraAtual = null;
+
+function fecharPopoverPalavra() {
+  if (popoverPalavraAtual && popoverPalavraAtual.parentNode) {
+    popoverPalavraAtual.parentNode.removeChild(popoverPalavraAtual);
+  }
+  popoverPalavraAtual = null;
+}
+
+function abrirPopoverPalavra(palavra, contextoFrase, ancoraEl) {
+  fecharPopoverPalavra();
+  if (typeof document === "undefined" || !document.body) return;
+  var pop = document.createElement("div");
+  pop.className = "palavra-popover";
+  pop.setAttribute("role", "dialog");
+  pop.setAttribute("aria-label", "Ações para a palavra " + palavra);
+
+  var titulo = document.createElement("strong");
+  titulo.textContent = palavra;
+  pop.appendChild(titulo);
+
+  var btnOuvir = elemento("button", "secundario", "▶ Ouvir");
+  btnOuvir.type = "button";
+  btnOuvir.addEventListener("click", async function () {
+    try { await tocarTextoEm(palavra, "en"); }
+    catch (e) { mostrarErro("chat-erro", "Não foi possível ouvir a palavra: " + e.message); }
+  });
+  pop.appendChild(btnOuvir);
+
+  var btnSalvar = elemento("button", null, "+ Salvar");
+  btnSalvar.type = "button";
+  btnSalvar.addEventListener("click", async function () {
+    btnSalvar.disabled = true;
+    btnSalvar.textContent = "Salvando...";
+    try {
+      await apiJson("/api/vocab/quick-save", "POST", {
+        en: palavra,
+        example_en: contextoFrase ? String(contextoFrase).slice(0, 180) : null,
+      });
+      btnSalvar.textContent = "Salva!";
+    } catch (e) {
+      btnSalvar.disabled = false;
+      btnSalvar.textContent = "+ Salvar";
+      mostrarErro("chat-erro", "Não foi possível salvar a palavra: " + e.message);
+    }
+  });
+  pop.appendChild(btnSalvar);
+
+  var btnFechar = elemento("button", "secundario", "✕");
+  btnFechar.type = "button";
+  btnFechar.setAttribute("aria-label", "Fechar");
+  btnFechar.addEventListener("click", fecharPopoverPalavra);
+  pop.appendChild(btnFechar);
+
+  document.body.appendChild(pop);
+  popoverPalavraAtual = pop;
+  if (ancoraEl && ancoraEl.getBoundingClientRect) {
+    var rect = ancoraEl.getBoundingClientRect();
+    var top = Math.min(window.innerHeight - 90, Math.max(12, rect.bottom + 6));
+    var left = Math.min(window.innerWidth - 280, Math.max(12, rect.left));
+    pop.style.top = top + "px";
+    pop.style.left = left + "px";
+  } else {
+    pop.style.bottom = "84px";
+    pop.style.left = "16px";
+  }
+}
+
+function preencherTextoInterativoEn(container, texto) {
+  if (!texto) return;
+  var partes = String(texto).split(/([A-Za-z][A-Za-z'’-]*)/g);
+  partes.forEach(function (parte) {
+    if (!parte) return;
+    if (/^[A-Za-z][A-Za-z'’-]*$/.test(parte) && parte.length >= 2) {
+      var btnP = document.createElement("button");
+      btnP.type = "button";
+      btnP.className = "palavra-clicavel";
+      btnP.textContent = parte;
+      btnP.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        abrirPopoverPalavra(parte, texto, btnP);
+      });
+      container.appendChild(btnP);
+    } else {
+      container.appendChild(document.createTextNode(parte));
+    }
+  });
+}
+
 /* R6: balao = helper modeMainText(payload, modo); o botao de audio
  * fala so o texto principal, na voz do idioma principal (segmentado).
  * Aceita payload do chat (R6) ou string legada reply_en. */
@@ -1937,14 +3282,26 @@ function balaoTutor(payload, correction) {
   var obj = typeof payload === "string" ? { reply_en: payload } : (payload || {});
   var modoBalao = obj.conversation_mode || modoConversaAtual;
   var textoPrincipal = modeMainText(obj, modoBalao);
-  var balao = elemento("div", "balao balao-tutor", textoPrincipal);
+  var langPrincipal = modeMainLang(obj, modoBalao);
+  /* A emocao ARMADA no momento em que a bolha e montada — o replay
+   * fala com a emocao do SEU turno (nunca a de outro). */
+  var emocaoBalao = emocaoTurno;
+  var balao = document.createElement("div");
+  balao.className = "balao balao-tutor";
+  if (langPrincipal === "en" && typeof document !== "undefined" && document.createTextNode) {
+    var corpo = document.createElement("span");
+    preencherTextoInterativoEn(corpo, textoPrincipal);
+    balao.appendChild(corpo);
+  } else {
+    balao.textContent = textoPrincipal;
+  }
   var acoes = elemento("div", "acoes");
   var btn = elemento("button", "secundario", "▶ Ouvir tutora");
   btn.type = "button";
-  btn.setAttribute("data-main-lang", modeMainLang(obj, modoBalao));
+  btn.setAttribute("data-main-lang", langPrincipal);
   btn.addEventListener("click", async function () {
     try {
-      await tocarTutor(obj);
+      await tocarTutor(obj, { emotion: emocaoBalao });
     } catch (e) { mostrarErro("chat-erro", "Não foi possível tocar o áudio: " + e.message); }
   });
   acoes.appendChild(btn);
@@ -1952,11 +3309,105 @@ function balaoTutor(payload, correction) {
   return balao;
 }
 
+var textoOcultoAteAudio = false;
+function ocultarTextoAteAudioPronto() {
+  textoOcultoAteAudio = true;
+  try {
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.add("texto-aguardando-audio");
+    }
+  } catch (e) { /* segue */ }
+}
+function revelarTextoQuandoAudioPronto() {
+  if (!textoOcultoAteAudio) return;
+  textoOcultoAteAudio = false;
+  try {
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.remove("texto-aguardando-audio");
+    }
+  } catch (e) { /* segue */ }
+}
+
+function atualizarLegendaVoz(payload) {
+  var wrap = $("voz-legenda-mia");
+  var badgeEl = $("voz-aula-badge");
+  var txtEl = $("voz-legenda-texto");
+  var corrEl = $("voz-correcao-pill");
+  var btnPular = $("btn-voz-pular");
+  var atalhos = $("voz-atalhos-inicio");
+  /* Uma resposta DEDUPLICADA nunca gesticula — nem no caminho em que
+   * ela renderiza de novo (o marcador local pode faltar). A emocao
+   * ARMADA e `null` explicito: "sem gesto". */
+  var duplicada = !!(payload && payload.deduplicated);
+  /* O gesto NAO e aplicado aqui: o render so RESOLVE e ARMA a emocao
+   * (a bridge 3D a aplica no inicio real do audio). */
+  if (duplicada) {
+    emocaoTurno = null;
+  } else {
+    emocaoTurno = resolverEmocaoPayload(payload, { opening: aberturaRenderEmCurso });
+  }
+  if (!wrap || !txtEl) return;
+  var modoBalao = (payload && payload.conversation_mode) || modoConversaAtual;
+  var principal = modeMainText(payload, modoBalao);
+  var fraseEn = payload && (payload.target_en || (payload.phrase_en && payload.phrase_en.en))
+    ? String(payload.target_en || payload.phrase_en.en).trim()
+    : "";
+  targetEnAtual = fraseEn;
+  if (payload && payload.lesson_type) lessonTypeAtual = String(payload.lesson_type);
+  var corrigido = payload && payload.correction && payload.correction.corrected
+    ? String(payload.correction.corrected).trim() : "";
+  if (!principal && !fraseEn) {
+    wrap.classList.add("oculto");
+    return;
+  }
+  if (atalhos) atalhos.classList.add("oculto");
+  if (badgeEl) {
+    if (payload && payload.must_insist) {
+      badgeEl.textContent = "🔁 Tente repetir de novo (ou diga \"pode passar\")";
+      badgeEl.classList.add("insistindo");
+      badgeEl.classList.remove("oculto");
+    } else if (payload && payload.lesson_stage_label) {
+      badgeEl.textContent = String(payload.lesson_stage_label);
+      badgeEl.classList.remove("insistindo");
+      badgeEl.classList.remove("oculto");
+    } else {
+      badgeEl.textContent = "";
+      badgeEl.classList.remove("insistindo");
+      badgeEl.classList.add("oculto");
+    }
+  }
+  if (btnPular) {
+    btnPular.classList.toggle("oculto", !(payload && payload.must_insist));
+  }
+  txtEl.textContent = principal || "";
+  var alvoExibido = $("voz-alvo-en");
+  if (alvoExibido) {
+    /* O alvo e' SEMPRE o unico que o aluno deve repetir. Mostrar rotulado
+     * mesmo quando ele ja aparece no texto evita repetir a frase errada. */
+    var fraseAlvo = String(
+      (payload && (payload.target_en || (payload.phrase_en && payload.phrase_en.en))) || ""
+    ).trim();
+    alvoExibido.textContent = fraseAlvo ? "Repita: " + fraseAlvo : "";
+    alvoExibido.classList.toggle("oculto", !fraseAlvo);
+  }
+  if (corrEl) {
+    if (corrigido) {
+      corrEl.textContent = "Jeito mais natural: " + corrigido;
+      corrEl.classList.remove("oculto");
+    } else {
+      corrEl.textContent = "";
+      corrEl.classList.add("oculto");
+    }
+  }
+  wrap.classList.remove("oculto");
+}
+
 /* O limite de intervencoes e POR TURNO: quem INICIA um turno declara
  * isso (`novoTurno`) — assim o cartao de um turno novo nunca herda o
  * estado do turno anterior (e o `renderizarRespostaTutora` sozinho,
  * fora de um turno, comeca um turno novo). */
 function renderizarRespostaTutora(payload, mostrarOriginal, novoTurno) {
+  atualizarLegendaVoz(payload);
   var lista = $("chat-messages");
   if (!lista) return null;
   if (novoTurno !== false) intervencaoExibidaNoTurno = false;
@@ -1978,8 +3429,6 @@ function renderizarRespostaTutora(payload, mostrarOriginal, novoTurno) {
   if (intervencoes.length > 0) intervencaoExibidaNoTurno = true;
   var palavras = cartaoPalavrasNovas(payload.new_vocab);
   if (palavras) lista.appendChild(palavras);
-  var frase = cartaoFrase(payload.phrase_en);
-  if (frase) lista.appendChild(frase);
   var balao = balaoTutor(payload, payload.correction);
   lista.appendChild(balao);
   lista.scrollTop = lista.scrollHeight;
@@ -1991,7 +3440,12 @@ function renderizarRespostaTutora(payload, mostrarOriginal, novoTurno) {
  * (e)) e a intervencao do turno recomeca. */
 function renderizarAberturaTutora(payload) {
   intervencaoExibidaNoTurno = false;
-  return renderizarRespostaTutora(payload, undefined);
+  aberturaRenderEmCurso = true;
+  try {
+    return renderizarRespostaTutora(payload, undefined);
+  } finally {
+    aberturaRenderEmCurso = false;
+  }
 }
 
 function renderizarTurno(textoAluno, payload, origem) {
@@ -2016,6 +3470,9 @@ function renderizarHistorico(mensagens) {
   var lista = $("chat-messages");
   if (!lista) return;
   lista.textContent = "";
+  /* O HISTORICO nao tem emocao: uma bolha replayada nunca herda o
+   * gesto de outro turno — o replay fala com `null` explicito. */
+  emocaoTurno = null;
   /* O texto do ALUNO do ultimo turno visto (o `text_en` da mensagem do
    * aluno). O `original` da correcao e o MESMO texto: quando ele esta
    * visivel na bolha, o cartao NAO o repete (MUST NOT (g) — no reload
@@ -2071,8 +3528,6 @@ function renderizarHistorico(mensagens) {
         var cartao = cartaoCorrecao(normalizada, "", mostrarOriginalHist);
         if (cartao) lista.appendChild(cartao);
       }
-      var fraseHist = cartaoFrase(payloadHist.phrase_en);
-      if (fraseHist) lista.appendChild(fraseHist);
       lista.appendChild(balaoTutor(payloadHist, correction));
     }
   });
@@ -2112,7 +3567,25 @@ function avisarToqueParaOuvir() {
   ultima.appendChild(elemento("p", "aviso toque-para-ouvir", "Toque para ouvir a tutora."));
 }
 
-async function enviarParaChat(texto, origem, signal, extras) {
+/* (todo 5) O ENVIO por texto (com `opcoes`).
+ *
+ * O QUINTO parametro `opcoes` e' ANEXADO (nenhum parametro existente
+ * muda de lugar) e e' EXCLUSIVAMENTE DO CLIENTE: ele NUNCA entra no
+ * corpo do request (`corpo` e' montado so a partir de `extras`, que
+ * mantem exatamente o significado de hoje).
+ *
+ * - `opcoes.pularAutoplay === true`: nao inicia o autoplay aqui — o
+ *   CALLER toca a resposta (a fala mora no caller, com o `try/catch`
+ *   dela, para que uma falha de TTS NUNCA vire "envio falhou").
+ * - `opcoes.aoResolverPost`: callback CLIENTE disparado DEPOIS de
+ *   todo o cleanup que esta chamada possue (o clear do campo/rascunho)
+ *   e ANTES do `carregarSessoes(true)` e antes da decisao de autoplay.
+ *   E' por ele que a reserva de POST e' liberada — a trava cobre o POST
+ *   e o cleanup dele, NUNCA o audio.
+ *
+ * O RETORNO continua sendo o payload da resposta (`dados`) — a decisao
+ * de autoplay NUNCA e' devolvida ao caller. */
+async function enviarParaChat(texto, origem, signal, extras, opcoes) {
   var limpo = (texto || "").trim();
   if (!limpo) {
     mostrarErro("chat-erro", "Escreva ou grave uma mensagem antes de enviar.");
@@ -2125,6 +3598,11 @@ async function enviarParaChat(texto, origem, signal, extras) {
   }
   /* R6: todo turno declara o modo atual (o servidor persiste a troca). */
   if (!corpo.conversation_mode) corpo.conversation_mode = modoConversaAtual;
+  if (!corpo.lesson_type && lessonTypeAtual) corpo.lesson_type = lessonTypeAtual;
+  if (!corpo.speech_metrics && ultimaMetricaFala) {
+    corpo.speech_metrics = ultimaMetricaFala;
+    ultimaMetricaFala = null;
+  }
   if (currentSessionId) corpo.session_id = currentSessionId;
   /* R2 #7: unidade escolhida no Plano entra no 1o envio e sai depois
    * do sucesso (cancelar/erro mantem o contexto p/ a nova tentativa). */
@@ -2150,9 +3628,17 @@ async function enviarParaChat(texto, origem, signal, extras) {
     entradaAtual.value = "";
     salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, "");
   }
+  /* (todo 5) O FIM DO POST: e' AQUI que a reserva e' liberada — DEPOIS
+   * de todo o cleanup que esta chamada possue (o clear do campo e do
+   * rascunho acima) e ANTES do `carregarSessoes` e da decisao de
+   * autoplay. O callback do caller (que faz o cleanup DO CALLER e a
+   * liberacao com checagem de identidade) roda dentro deste ponto. */
+  if (opcoes && typeof opcoes.aoResolverPost === "function") {
+    try { opcoes.aoResolverPost(dados); } catch (e) { /* o caller nao pode derrubar o envio */ }
+  }
   await carregarSessoes(true);
   var autoplay = registrarDecisaoAutoplay(origem);
-  if (autoplay) {
+  if (autoplay && !(opcoes && opcoes.pularAutoplay === true)) {
     try {
       await tocarTutor(dados);
     } catch (e) {
@@ -2205,19 +3691,37 @@ function encerrarEstadoPendente(pendente) {
 }
 
 /* Envio unico texto/voz: mantem o texto ate a resposta chegar; em erro
- * ou cancelamento o texto fica no campo e no rascunho salvo. */
+ * ou cancelamento o texto fica no campo e no rascunho salvo.
+ *
+ * (todo 5) A POLITICA DE ENVIO (decisao B): a mensagem por TEXTO
+ * INTERROMPE a Mia e sai na hora. O que bloqueia o envio e' apenas o
+ * POST em andamento (`envioEmAndamento`) — a trava de envio unico NAO
+ * foi enfraquecida.
+ *
+ * A RESERVA cobre o POST e o cleanup que este turno possue, NUNCA o
+ * audio: a liberacao acontece DENTRO do `aoResolverPost` (que roda
+ * dentro de `enviarParaChat`, depois do cleanup do POST e antes do
+ * `carregarSessoes`), e a fala acontece DEPOIS dela, no proprio
+ * `try/catch` do caller — uma falha de TTS NUNCA vira "envio falhou". */
 async function tentarEnviarMensagem(texto, origem, tipo) {
   var limpo = (texto || "").trim();
   if (!limpo) {
     mostrarErro("chat-erro", "Escreva ou grave uma mensagem antes de enviar.");
     return null;
   }
-  /* R5: tentativa com envio ou fala da tutora em andamento avisa no pill
-   * na hora (nunca em silencio); o rascunho nao e tocado. */
-  if (envioEmAndamento || falaTutoraEmAndamento) {
+  /* R5: um POST em andamento avisa no pill na hora (nunca em silencio);
+   * o rascunho nao e tocado. */
+  if (envioEmAndamento) {
     avisarEnvioBloqueado();
     return null;
   }
+  /* (todo 5) A Mia esta falando: a mensagem INTERROMPE a fala e sai
+   * na hora (decisao B). O aviso do "Falar agora" nao e' mais
+   * necessario aqui — a fala e' cortada e o envio continua. */
+  if (falaTutoraEmAndamento) {
+    interromperFala();
+  }
+  destravarAudioAvatar3D();
   if (tipo === "voice") {
     salvarRascunhoTranscricaoEm(armazenamentoLocal(), transcriptState);
   } else {
@@ -2228,13 +3732,30 @@ async function tentarEnviarMensagem(texto, origem, tipo) {
   ultimaFalhaEnvio = null;
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   var pendente = iniciarEstadoPendente(limpo);
-  envioEmAndamento = { controller: controller, texto: limpo, origem: origem, tipo: tipo };
+  var meuEnvio = { controller: controller, texto: limpo, origem: origem, tipo: tipo };
+  envioEmAndamento = meuEnvio;
+  /* (todo 5) A GERACAO: este envio foi ADMITO — um envio mais novo
+   * invalida o trabalho pos-resposta deste. */
+  var minhaGeracao = ++envioGeracao;
+  var guarda = abrirGuardaEnvio(minhaGeracao);
+  /* (todo 5) O TOKEN da fala: se o turno for interrompido (o token
+   * muda) antes de a resposta chegar, o autoplay e' rejeitado. */
+  var meuToken = falaTutoraToken;
   var btnEnviar = $("send-btn");
   if (btnEnviar) btnEnviar.disabled = true;
   var btnEnviarTranscricao = $("transcript-send-btn");
   if (btnEnviarTranscricao) btnEnviarTranscricao.disabled = true;
-  try {
-    var dados = await enviarParaChat(limpo, origem, controller ? controller.signal : undefined);
+  /* O cleanup e a liberacao acontecem NO MESMO lugar (e NESTA ordem):
+   * o cleanup do turno ANTES da liberacao — senao um envio mais novo
+   * (admitido logo apos a liberacao) perderia o proprio rascunho. */
+  var cleanupFeito = false;
+  function limparMeuTurno() {
+    if (cleanupFeito) return;
+    cleanupFeito = true;
+    /* (b1) a UI de "enviando" fecha ANTES da liberacao (o timer de
+     * 250ms nao pode sobreviver a liberacao). */
+    encerrarEstadoPendente(pendente);
+    /* (b2) o cleanup do rascunho/transcricao deste turno. */
     if (tipo === "voice") {
       limparTranscricao();
     } else {
@@ -2243,26 +3764,118 @@ async function tentarEnviarMensagem(texto, origem, tipo) {
       salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, "");
     }
     mostrarAvisoRascunho("");
-    return dados;
-  } catch (e) {
-    ultimaFalhaEnvio = { texto: limpo, origem: origem, tipo: tipo };
-    if (ehAbortError(e)) {
-      mostrarErro("chat-erro", "Envio cancelado. Seu texto foi mantido — toque em Enviar para tentar de novo.");
-    } else {
-      mostrarErro("chat-erro", "Não foi possível enviar: " + e.message + " Seu texto foi mantido.");
-    }
-    mostrarOculto("chat-retry-btn", false);
-    var alvo = tipo === "voice" ? $("transcript-box") : $("message-input");
-    if (alvo && alvo.focus) alvo.focus();
-    return null;
-  } finally {
-    encerrarEstadoPendente(pendente);
-    envioEmAndamento = null;
+  }
+  function liberarMinhaReserva() {
+    /* (c) a liberacao e' IDENTIFICADA: um envio mais novo (que tomou
+     * a reserva) nao pode ser limpado por este `finally`. */
+    if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
     if (btnEnviar) btnEnviar.disabled = false;
     sincronizarBotaoEnviar();
+    /* (todo 5) O pill ocioso e' restaurado pelo dono do turno: so
+     * quando ESTE turno ainda e' o dono e NENHUMA fala esta no ar. */
     var erroChat = $("chat-erro");
-    if (!audioAtual && !falaTutoraEmAndamento && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
-    renderTranscriptState();
+    if (minhaGeracao === envioGeracao && !audioAtual && !falaTutoraEmAndamento
+      && !(erroChat && erroChat.textContent)) {
+      definirPillEstado("pronta");
+    }
+  }
+  try {
+    /* (todo 5) A fala mora no CALLER: `pularAutoplay` impede o
+     * autoplay dentro de `enviarParaChat`, e `aoResolverPost` e' o
+     * ponto onde a reserva e' liberada (depois do cleanup). */
+    var dados = await enviarParaChat(limpo, origem, controller ? controller.signal : undefined, undefined, {
+      pularAutoplay: true,
+      aoResolverPost: function () {
+        limparMeuTurno();
+        liberarMinhaReserva();
+      },
+    });
+    /* A limpeza e a liberacao ACONTECERAM (o `aoResolverPost` e'
+     * chamado dentro de `enviarParaChat`, depois do POST). */
+    if (!cleanupFeito) {
+      limparMeuTurno();
+      liberarMinhaReserva();
+    }
+    /* (todo 5) O AUTOPLAY: a MESMA decisao que `enviarParaChat`
+     * registrou — o caller le o toggle localmente E passa o valor
+     * para o helper puro (exportado, testavel em node). */
+    var ligado = lerAutoplayAtual();
+    if (shouldAutoplayTutor(origem, ligado)) {
+      /* (todo 5) O TURNO SUPERVADO: um envio mais novo (a geracao
+       * mudou) ou uma interrupcao (o token mudou) invalidam a fala
+       * pendente — a resposta chegou, mas o turno ja nao e' o dono. */
+      if (minhaGeracao !== envioGeracao) return dados;
+      if (meuToken !== falaTutoraToken) return dados;
+      /* (d) A FALA — no mesmo `try/catch` que a protege hoje: uma
+       * falha de TTS (o TTS desligado responde 503) NUNCA e' tratada
+       * como envio falho. A bolha da resposta fica, o pill volta para
+       * "pronta" e o aluno pode tocar na bolha. */
+      var minhaFala = { token: meuToken };
+      var continuo = vozEscutaOcupada();
+      if (continuo) {
+        voz.suspended = true;
+        falaSuspendidaAtual = minhaFala;
+        definirEstadoVoz("vozFalando", "A Mia está falando…");
+      }
+      try {
+        await tocarTutor(dados);
+      } catch (e) {
+        definirPillEstado("pronta");
+        avisarToqueParaOuvir();
+      } finally {
+        revelarTextoQuandoAudioPronto();
+        /* (todo 5) A suspensao do VAD e' IDENTITICA: a liberacao de uma
+         * fala velha NAO des-suspende a fala nova que a substituiu. */
+        if (continuo && falaSuspendidaAtual === minhaFala) {
+          falaSuspendidaAtual = null;
+          voz.suspended = false;
+          voz.guardUntil = Date.now() + 500;
+          if (voz.vad) voz.vad.reset();
+          if (voz.active && !voz.paused) definirEstadoVoz("vozPodeFalar", "Pode falar.");
+        }
+      }
+    } else {
+      /* (todo 5) O AUTOPLAY OFF: o aluno tem de tocar na bolha — o
+       * aviso vai para a ultima bolha da tutora (depois do render). */
+      avisarToqueParaOuvir();
+    }
+    return dados;
+  } catch (e) {
+    /* (todo 5) O ERRO DO POST: a identidade protege o estado de um
+     * envio mais novo (a reserva, o botao e a UI de pendente). */
+    if (envioEmAndamento === meuEnvio) {
+      ultimaFalhaEnvio = { texto: limpo, origem: origem, tipo: tipo };
+      if (ehAbortError(e)) {
+        mostrarErro("chat-erro", "Envio cancelado. Seu texto foi mantido — toque em Enviar para tentar de novo.");
+      } else {
+        mostrarErro("chat-erro", "Não foi possível enviar: " + e.message + " Seu texto foi mantido.");
+      }
+      mostrarOculto("chat-retry-btn", false);
+      var alvoEl = tipo === "voice" ? $("transcript-box") : $("message-input");
+      if (alvoEl && alvoEl.focus) alvoEl.focus();
+    }
+    return null;
+  } finally {
+    /* (todo 5) O `finally` e' a rede de seguranca do caminho de ERRO:
+     * ele fecha a UI de pendente e a reserva — mas NUNCA repete o
+     * cleanup do caminho de sucesso (o rascunho mais novo nao pode ser
+     * apagado) e NUNCA toca no estado de um envio mais novo (a
+     * checagem de identidade). */
+    if (!cleanupFeito) {
+      encerrarEstadoPendente(pendente);
+      cleanupFeito = true;
+      if (envioEmAndamento === meuEnvio) {
+        envioEmAndamento = null;
+        if (btnEnviar) btnEnviar.disabled = false;
+        sincronizarBotaoEnviar();
+      }
+    }
+    /* (todo 5) O painel de transcricao: o `finally` o redesenha
+     * (e' barato e idempotente) — mas SO quando ESTE envio ainda e' o
+     * dono do turno (um envio velho nao pode redesenhar o estado de
+     * um turno novo). */
+    if (minhaGeracao === envioGeracao) renderTranscriptState();
+    fecharGuardaEnvio(guarda);
   }
 }
 
@@ -2330,9 +3943,10 @@ function definirPillEstado(estado, extra) {
   var el = $("estado-pill");
   if (!el) return;
   el.textContent = textoEstadoPill(estado, extra);
-  var btn = $("btn-interromper-fala");
-  /* R5: Interromper tambem aparece durante a sintese (bloqueadoFala). */
-  if (btn) btn.classList.toggle("oculto", !(estado === "falando" || estado === "bloqueadoFala" || falaTutoraEmAndamento));
+  el.classList.toggle("pill-ocioso", estado === "pronta");
+  /* (todo 4) A visibilidade do "Falar agora" NAO e' escrita aqui: ela
+   * tem UM so escritor (`sincronizarBotaoFalarAgora`, chamado de dentro
+   * de `sincronizarBotaoEnviar`). */
 }
 
 /* R3: unidade vinculada a esta sessao (so na sessao da pagina) e o
@@ -2440,11 +4054,56 @@ async function transcreverBlob(blob, mime, langOverride, extras) {
   if (extras && extras.session_id) {
     caminho += "&session_id=" + encodeURIComponent(String(extras.session_id));
   }
-  var resp = await fetch(caminho, { method: "POST", credentials: "same-origin", body: form });
+  iaConfig();
+  registrarIA("STT → pedido", {
+    lang: langStt,
+    provider: (mostrarSeletor && seletor && seletor.value === "api") ? "api" : "local",
+    mime: mime,
+    bytes: blob && blob.size,
+    client_turn_id: extras && extras.client_turn_id,
+    session_id: extras && extras.session_id,
+  });
+  var inicioStt = typeof performance !== "undefined" ? performance.now() : Date.now();
+  var resp = await fetch(appUrl(caminho), { method: "POST", credentials: "same-origin", body: form });
+  registrarIA("STT ← resposta", {
+    ms: Math.round((typeof performance !== "undefined" ? performance.now() : Date.now()) - inicioStt),
+    status: resp.status,
+    duracao_fala_s: cabecalhoIA(resp, "X-Speech-Duration-Sec"),
+    palavras_por_seg: cabecalhoIA(resp, "X-Wps"),
+  });
+  try {
+    if (resp.clone) {
+      resp.clone().json().then(function (d) {
+        registrarIA("STT ← conteúdo", {
+          transcricao: d && d.transcript,
+          idioma_detectado: d && d.lang_detected,
+          confianca: d && d.confidence,
+          engine: d && (d.engine || d.device),
+        });
+      }).catch(function () { /* corpo nao-JSON */ });
+    }
+  } catch (e) { /* clone indisponivel */ }
   var dados = null;
   try { dados = await resp.json(); } catch (e) { dados = null; }
   if (!resp.ok) {
     throw new Error(textoDoErroHttp(dados, resp.status));
+  }
+  if (dados && resp.headers && typeof resp.headers.get === "function") {
+    var hDur = parseFloat(resp.headers.get("X-Speech-Duration-Sec"));
+    var hAct = parseFloat(resp.headers.get("X-Speech-Active-Sec"));
+    var hWc = parseInt(resp.headers.get("X-Speech-Word-Count"), 10);
+    var hWps = parseFloat(resp.headers.get("X-Speech-Wps"));
+    var hPace = resp.headers.get("X-Speech-Pace");
+    if (isFinite(hDur) || isFinite(hAct)) {
+      ultimaMetricaFala = {
+        duration_sec: isFinite(hDur) ? hDur : 0,
+        active_sec: isFinite(hAct) ? hAct : 0,
+        word_count: isFinite(hWc) ? hWc : 0,
+        words_per_sec: isFinite(hWps) ? hWps : 0,
+        pace: (hPace === "fast" || hPace === "slow" || hPace === "steady") ? hPace : "steady",
+      };
+      dados._speech_metrics = ultimaMetricaFala;
+    }
   }
   return dados;
 }
@@ -2512,10 +4171,17 @@ async function aoPararGravacao() {
 
 async function iniciarGravacao() {
   mostrarErro("stt-erro", "");
-  if (vozContinuaAtiva()) {
+  /* (todo 4) A regra de admissao: so bloqueia quando a escuta esta
+   * REALMENTE ocupada (a sessao continua ativa e NAO pausada). Uma
+   * sessao PAUSADA ja liberou o microfone, entao a gravacao manual
+   * funciona nela. */
+  if (vozEscutaOcupada()) {
     mostrarErro("stt-erro", "A conversa por voz contínua está usando o microfone. Pause ou encerre a escuta para gravar pelo modo manual.");
     return false;
   }
+  /* (todo 4) A gravacao nao pode capturing o eco da Mia: se ela esta
+   * falando, ela e' interrompida ANTES do microfone ser pedido. */
+  if (falaTutoraEmAndamento) interromperFala();
   /* Feedback imediato no clique (R1 #10): o botao muda antes da permissao. */
   aguardandoPermissaoMicrofone = true;
   var btnInicio = $("mic-btn");
@@ -2624,6 +4290,20 @@ var voz = {
 
 function vozContinuaAtiva() { return voz.active === true; }
 
+/* (todo 4) A ESCUTA REALMENTE OCUPADA: a conversa continua esta ATIVA e
+ * NAO esta pausada. `vozContinuaAtiva()` (que acima significa "existe
+ * uma sessao") tambem e' `true` enquanto a sessao esta PAUSADA — mas
+ * pausar ja LIBERA o microfone (`pausarVoz` chama
+ * `teardownMicrofoneVoz`), entao o microfone manual pode ser usado
+ * nesse estado. A regra de admissao do microfone manual usa ESTE
+ * predicado. `vozContinuaAtiva()` mantem o significado antigo. */
+function vozEscutaOcupada() { return voz.active === true && !voz.paused; }
+
+/* Captura SEMPRE manual: o microfone so grava enquanto o botao manda.
+ * O mesmo botao aceita segurar/soltar ou toque-para-falar e toque de
+ * novo para enviar. */
+function modoFalaManualAtivo() { return true; }
+
 function dormirVoz(ms) {
   return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
@@ -2649,7 +4329,11 @@ function definirEstadoVoz(estado, dica, inicial) {
       vozNaoOuvi: "estado-nao-ouvi", vozMicDesligado: "estado-desligado",
       vozErro: "estado-erro",
     };
-    avatar.className = "voz-avatar " + (mapa[estado] || "estado-desligado");
+    var classeAlvo = mapa[estado] || "estado-desligado";
+    aplicarClasseEstadoAvatar(avatar, classeAlvo);
+  }
+  if (typeof window !== "undefined" && window.MiaAvatar3D && window.MiaAvatar3D.isReady()) {
+    window.MiaAvatar3D.setVoiceState(estado);
   }
   if (!inicial) definirPillEstado(estado);
   if (dica !== undefined) {
@@ -2666,6 +4350,12 @@ function sincronizarBotoesVoz() {
   }
   var ativa = voz.active && !voz.paused;
   alternar("btn-voz-iniciar", !voz.active);
+  /* (todo 4) O "Segure para falar" (PTT) tambem existe com a sessao
+   * PAUSADA: pausar liberou o microfone, entao o PTT pode gravar. A
+   * visibilidade espelha EXATAMENTE a regra de admissao
+   * (`vozEscutaOcupada`): visivel quando nao ha sessao OU quando a
+   * sessao esta pausada. */
+  alternar("btn-segurar-falar", true); /* captura manual: o botao nunca some */
   alternar("btn-voz-pausar", ativa);
   alternar("btn-voz-retomar", voz.active && voz.paused);
   alternar("btn-voz-encerrar", voz.active);
@@ -2673,8 +4363,9 @@ function sincronizarBotoesVoz() {
   alternar("btn-voz-retry", !!(ativa && voz.pendingRetry));
   alternar("btn-voz-falar-de-novo", !!(ativa && voz.pendingRetry));
   alternar("voz-erro-acoes", !!(ativa && voz.pendingRetry));
-  alternar("btn-interromper-fala",
-    !!(ativa && (voz.estadoAtual === "vozFalando" || falaTutoraEmAndamento)));
+  /* (todo 4) A visibilidade do "Falar agora" tem UM so escritor
+   * (`sincronizarBotaoFalarAgora`, chamado de dentro de
+   * `sincronizarBotaoEnviar`) — aqui nao ha mais nada a fazer. */
 }
 
 function mostrarErroVoz(mensagem) {
@@ -2719,6 +4410,10 @@ function salvarConfigVozDosSeletores() {
 
 function resumirEscutaAposInterrupcao() {
   if (!voz.active || voz.paused || voz.estadoAtual !== "vozFalando") return false;
+  /* (todo 5) A suspensao IDENTITICA: se a fala que suspendeu o VAD ja
+   * foi trocada por outra (que ainda esta no ar), o microfone NAO pode
+   * ser liberado aqui (o aluno seria capturado no meio da resposta). */
+  if (falaSuspendidaAtual) return false;
   voz.guardUntil = Date.now() + 500;
   if (voz.vad) voz.vad.reset();
   voz.suspended = false;
@@ -2735,8 +4430,9 @@ async function adquirirMicrofoneVoz() {
     return false;
   }
   var stream = null;
+  if (ehDispositivoMovelAudio()) definirTipoAudioSession("play-and-record");
   try {
-    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true } });
+    stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: false, autoGainControl: false } });
   } catch (e) {
     mostrarErroVoz("Não consegui acessar o microfone: " + e.message
       + ". Libere a permissão do microfone para este site e tente de novo — ou use o modo manual abaixo (ou digite).");
@@ -2759,6 +4455,7 @@ async function adquirirMicrofoneVoz() {
     return false;
   }
   voz.stream = stream;
+  if (ehDispositivoMovelAudio()) definirTipoAudioSession("play-and-record");
   var cfg = lerConfigVozEm(armazenamentoLocal());
   if (voz.vad) voz.vad.setConfig(cfg);
   else voz.vad = new VadEndpointing(cfg);
@@ -2780,6 +4477,8 @@ function iniciarLoopVoz() {
  * alimenta o VAD nesses estados (suspended) nem na guarda anti-eco. */
 function tickVoz() {
   if (!voz.active || voz.paused || voz.suspended || !voz.analyser || !voz.vad) return;
+  /* Modo manual: o VAD nunca grava sozinho; quem grava e o botao. */
+  if (modoFalaManualAtivo()) return;
   var agora = Date.now();
   if (agora < voz.guardUntil) return;
   if (voz.turnLock && !voz.recording) return;
@@ -2788,14 +4487,29 @@ function tickVoz() {
     amostras = new Float32Array(voz.analyser.fftSize);
     voz.analyser.getFloatTimeDomainData(amostras);
   } catch (e) { return; }
-  var eventos = voz.vad.feed(computeRMS(amostras), agora);
+  var rms = computeRMS(amostras);
+  var avatarRms = $("voz-avatar");
+  if (avatarRms && avatarRms.style && avatarRms.style.setProperty) {
+    avatarRms.style.setProperty("--user-rms", Math.min(1, rms * 14).toFixed(2));
+  }
+  var eventos = voz.vad.feed(rms, agora);
   eventos.forEach(function (ev) {
     if (ev.type === "speech-start" && !voz.recording) {
-      if (iniciarGravacaoVoz()) definirEstadoVoz("vozOuvindo", "Ouvindo você…");
+      if (iniciarGravacaoVoz()) {
+        definirEstadoVoz("vozOuvindo", "Ouvindo você…");
+      } else {
+        if (voz.vad) voz.vad.reset();
+        definirEstadoVoz("vozErro",
+          "Não consegui gravar sua fala. Toque em Falar de novo ou reinicie a conversa.");
+      }
     } else if (ev.type === "speech-end" && voz.recording) {
       pararGravacaoVoz(true);
     } else if (ev.type === "silence-reject" && voz.recording) {
-      pararGravacaoVoz(false);
+      /* Fala rapida/baixa pode nao cruzar o limiar de pico: se houve
+       * sinal e tempo suficientes, manda para o STT em vez de descartar. */
+      var limiarInicio = (voz.vad && voz.vad.config && voz.vad.config.thresholdStart) || 0.02;
+      var recuperavel = (ev.peakRms || 0) >= limiarInicio && (ev.durationMs || 0) >= 200;
+      pararGravacaoVoz(recuperavel);
     }
   });
   /* Teto de seguranca: fala longa demais vira turno valido sozinha. */
@@ -2822,9 +4536,15 @@ function iniciarGravacaoVoz() {
   }
   var recorder = null;
   try {
-    recorder = voz.mime ? new MediaRecorder(voz.stream, { mimeType: voz.mime })
+    recorder = voz.mime ? new MediaRecorder(voz.stream, { mimeType: voz.mime, audioBitsPerSecond: 128000 })
       : new MediaRecorder(voz.stream);
-  } catch (e) { return false; }
+  } catch (e) {
+    /* Nem toda implementacao aceita o bitrate: tenta o formato simples. */
+    try {
+      recorder = voz.mime ? new MediaRecorder(voz.stream, { mimeType: voz.mime })
+        : new MediaRecorder(voz.stream);
+    } catch (e2) { return false; }
+  }
   if (!voz.mime && recorder.mimeType) voz.mime = recorder.mimeType;
   voz.chunks = [];
   voz.descartarGravacao = false;
@@ -2833,7 +4553,10 @@ function iniciarGravacaoVoz() {
     if (ev.data && ev.data.size > 0) voz.chunks.push(ev.data);
   };
   recorder.onstop = function () { aoPararGravacaoVoz(recorder); };
-  recorder.start(250); /* timeslice de 250ms, sem streaming p/ servidor */
+  try { recorder.start(250); } catch (e) {
+    voz.recorder = null;
+    return false;
+  } /* timeslice de 250ms, sem streaming p/ servidor */
   voz.recording = true;
   return true;
 }
@@ -2925,6 +4648,7 @@ async function processarFalaVoz(blob, mime, turnIdExistente) {
 async function enviarFalaAoChat(transcricao, turnId) {
   /* Novo turno da conversa continua envia SEM a confirmacao manual:
    * e a excecao explicita do modo continuo (o manual segue com gate). */
+  falaPendenteRetomada = null;
   voz.turnLock = true;
   voz.processandoChat = true;
   voz.suspended = true;
@@ -2966,27 +4690,66 @@ async function enviarFalaAoChat(transcricao, turnId) {
     }
   }, 250);
   voz.controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+  /* (todo 5) A RESERVA UNICA de POST: a voz continua e' UM dos caminhos
+   * que disputam `envioEmAndamento` — exatamente um `/api/chat` no ar
+   * por vez, de qualquer caminho. Sem a reserva, um envio por texto e
+   * a voz continua poderiam postar ao mesmo tempo (duas respostas, a
+   * segunda desenhando por cima da primeira). */
+  if (envioEmAndamento) {
+    mostrarErroVoz("A tutora ainda está respondendo — aguarde o envio atual terminar.");
+    voz.processandoChat = false;
+    voz.turnLock = false;
+    sincronizarBotoesVoz();
+    return;
+  }
+  var meuEnvio = {
+    controller: voz.controller, texto: transcricao, origem: "voice", tipo: "voice",
+  };
+  envioEmAndamento = meuEnvio;
+  /* (todo 5) A GERACAO: este envio foi ADMITO. */
+  var minhaGeracao = ++envioGeracao;
+  var guarda = abrirGuardaEnvio(minhaGeracao);
+  var meuToken = falaTutoraToken;
   try {
     var corpo = {
       message_en: transcricao, client_turn_id: turnId,
       conversation_mode: modoConversaAtual,
+      lesson_type: lessonTypeAtual,
     };
+    if (ultimaMetricaFala) {
+      corpo.speech_metrics = ultimaMetricaFala;
+      ultimaMetricaFala = null;
+    }
     if (currentSessionId) corpo.session_id = currentSessionId;
     var dados = await apiJson("/api/chat", "POST", corpo,
       voz.controller ? { signal: voz.controller.signal } : undefined);
+    /* (todo 5) O POST TERMINOU: a reserva e' liberada AQUI (ela cobre
+     * o POST, nunca o audio). A liberacao e' IDENTIFICADA — um envio
+     * mais novo (que tomou a reserva) nao e' tocado. */
+    if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+    sincronizarBotaoEnviar();
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
+    /* A EMOCAO DESTA RESPOSTA (local, nao global): uma resposta
+     * DEDUPLICADA nao gesticula — `null` explicito desde o inicio, nos
+     * DOIS caminhos de render. */
+    var emocaoResposta = dados.deduplicated ? null : emocaoTurno;
     var chaveRender = turnId + "|" + dados.assistant_message_id;
     /* O degrau do SERVIDOR e lido ANTES do cartao (o cartao mostra o
      * degrau vigente). */
     await atualizarEstadoLadder();
     if (!(dados.deduplicated && voz.renderizados[chaveRender])) {
+      /* O texto/legenda so aparece quando o primeiro audio TTS fica pronto. */
+      ocultarTextoAteAudioPronto();
       /* A voz mostra o ORIGINAL? Nao: a transcricao ja esta na bolha do
        * aluno (e no painel de voz) — repetirla no cartao duplicaria o
        * dado no DOM. */
       renderizarTurno(transcricao, dados, "voice");
       voz.renderizados[chaveRender] = true;
+      /* O render armou a emocao deste turno — o espelho local vale
+       * mais que o global (que outro render pode ter trocado). */
+      if (!dados.deduplicated) emocaoResposta = emocaoTurno;
     }
     recolherPreChat();
     atualizarBotaoEncerrar();
@@ -2994,9 +4757,19 @@ async function enviarFalaAoChat(transcricao, turnId) {
     adicionarCompactoVoz("Mia",
       modeMainText(dados, dados.conversation_mode || modoConversaAtual));
     voz.pendingRetry = null;
-    if (!voz.active || voz.paused) return; /* desfecho guardado, sem falar agora */
-    await falarPayloadVoz(dados);
+    if (!voz.active || voz.paused) { /* desfecho guardado, sem falar agora */
+      falaPendenteRetomada = { payload: dados, emotion: emocaoResposta };
+      revelarTextoQuandoAudioPronto();
+      return;
+    }
+    /* (todo 5) O AUTOPLAY VELHO: um envio mais novo (ou um turno
+     * interrompido) invalida esta fala — a resposta chegou, mas o turno
+     * ja nao e' o dono da tela. */
+    if (minhaGeracao !== envioGeracao) { revelarTextoQuandoAudioPronto(); return; }
+    if (meuToken !== falaTutoraToken) { revelarTextoQuandoAudioPronto(); return; }
+    await falarPayloadVoz(dados, { emotion: emocaoResposta });
   } catch (e) {
+    revelarTextoQuandoAudioPronto();
     if (voz.active && !voz.paused) {
       if (ehAbortError(e)) {
         definirEstadoVoz("vozErro",
@@ -3015,12 +4788,34 @@ async function enviarFalaAoChat(transcricao, turnId) {
     voz.processandoChat = false;
     voz.controller = null;
     voz.turnLock = false;
+    /* (todo 5) A reserva e' liberada nos DOIS caminhos (o POST deu
+     * erro ou deu certo) — uma reserva vazada bloqueia todo envio
+     * seguinte, em qualquer caminho. */
+    if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+    sincronizarBotaoEnviar();
+    fecharGuardaEnvio(guarda);
     sincronizarBotoesVoz();
   }
 }
 
 async function esperarFimDaFala() {
-  while (voz.active && !voz.paused && (falaTutoraEmAndamento || audioAtual)) {
+  var semProgressoDesde = Date.now();
+  var assinaturaAnterior = "";
+  while (voz.active && !voz.paused
+    && (falaTutoraEmAndamento || audioAtual || avatar3dPlaybackAtual)) {
+    /* Se nada muda por 30s E nenhum som esta tocando, o turno ficou
+     * preso (flag vazada, promessa de audio que nunca resolve): corta
+     * em vez de esperar para sempre. Com som tocando, espera normal. */
+    var assinatura = falaTutoraToken + "|"
+      + (audioAtual ? "2d" : "") + (avatar3dPlaybackAtual ? "3d" : "")
+      + (tutorAudioTocando ? "som" : "") + (falaTutoraEmAndamento ? "fala" : "");
+    if (assinatura !== assinaturaAnterior) {
+      assinaturaAnterior = assinatura;
+      semProgressoDesde = Date.now();
+    } else if (!tutorAudioTocando && Date.now() - semProgressoDesde > 30000) {
+      interromperFala();
+      break;
+    }
     await dormirVoz(100);
   }
 }
@@ -3031,12 +4826,17 @@ async function esperarFimDaFala() {
  * AUTOPLAY (todo 18 (c)): com o toggle OFF, a voz continua NAO fala
  * sozinha — nenhuma chamada automatica de TTS. O botao "Ouvir tutora"
  * do balao continua disponivel (clique explicito). */
-async function falarPayloadVoz(payload) {
+async function falarPayloadVoz(payload, opts) {
   var autoplay = registrarDecisaoAutoplay("voz");
   if (!autoplay) {
     /* Sem autoplay: nao sintetiza, so volta a escutar. O botao
-     * "Ouvir tutora" do balao continua disponivel (clique explicito). */
+     * "Ouvir tutora" do balao continua disponivel (clique explicito).
+     * (todo 5) A suspensao do VAD e' IDENTITICA: um ramo antigo (de
+     * um turno que ja foi superado) nao pode des-suspender o
+     * microfone enquanto a fala NOVA ainda esta no ar. */
+    revelarTextoQuandoAudioPronto();
     if (!voz.active || voz.paused) return;
+    if (falaSuspendidaAtual) return;
     avisarToqueParaOuvir();
     voz.guardUntil = Date.now() + 500;
     if (voz.vad) voz.vad.reset();
@@ -3044,19 +4844,52 @@ async function falarPayloadVoz(payload) {
     definirEstadoVoz("vozPodeFalar", "Pode falar.");
     return;
   }
+  var retomarMicrofone = false;
+  if (ehDispositivoMovelAudio() && (voz.stream || voz.fonteAnalyser)) {
+    teardownMicrofoneVoz();
+    retomarMicrofone = true;
+  }
+  prepararAudioAltoFalante();
+  /* A liberacao da suspensao e' IDENTIFICADA: uma fala velha nunca
+   * des-suspende a fala nova. */
+  var minhaFala = { token: falaTutoraToken };
   voz.suspended = true;
+  falaSuspendidaAtual = minhaFala;
   definirEstadoVoz("vozFalando", "A Mia está falando…");
   try {
-    await tocarTutor(payload);
+    /* A emocao da RESPOSTA viaja explicita (inclusive o `null` de um
+     * turno sem gesto) — o `tocarTutor` decide pela PRESENCA da chave. */
+    await tocarTutor(payload, opts);
     await esperarFimDaFala();
   } catch (e) {
+    revelarTextoQuandoAudioPronto();
     await esperarFimDaFala();
   }
+  revelarTextoQuandoAudioPronto();
   if (!voz.active || voz.paused) return;
+  if (retomarMicrofone && !retomandoFalaAposPausa) {
+    var microOk = await adquirirMicrofoneVoz();
+    if (!microOk) {
+      /* Sem o microfone de volta, a suspensao desta fala nao pode ficar
+       * presa: senao a escuta nunca mais des-suspende. */
+      if (falaSuspendidaAtual === minhaFala) {
+        falaSuspendidaAtual = null;
+        voz.suspended = false;
+      }
+      definirEstadoVoz("vozErro", "Não consegui retomar o microfone. Toque em Pausar e tente de novo.");
+      return;
+    }
+    if (voz.vad) voz.vad.reset();
+    iniciarLoopVoz();
+  }
   voz.guardUntil = Date.now() + 500;
   if (voz.vad) voz.vad.reset();
-  voz.suspended = false;
-  definirEstadoVoz("vozPodeFalar", "Pode falar.");
+  /* (todo 5) A liberacao IDENTIFICADA da suspensao. */
+  if (falaSuspendidaAtual === minhaFala) {
+    falaSuspendidaAtual = null;
+    voz.suspended = false;
+    definirEstadoVoz("vozPodeFalar", "Pode falar.");
+  }
 }
 
 async function falarTextoVoz(texto, lang) {
@@ -3066,26 +4899,52 @@ async function falarTextoVoz(texto, lang) {
   await falarPayloadVoz(payload);
 }
 
-async function abrirTurnoVoz() {
+async function abrirTurnoVoz(opcoes) {
+  falaPendenteRetomada = null;
   voz.turnLock = true;
+  var resumeId = opcoes && opcoes.resumeSessionId ? opcoes.resumeSessionId : null;
+  /* (todo 5) A RESERVA UNICA de POST: a abertura por voz e' um dos
+   * caminhos que disputam `envioEmAndamento`. Sem a reserva, ela
+   * poderia postar junto com um envio por texto (duas respostas). A
+   * recusa e' VISIVEL e NAO deixa `voz.turnLock` preso. */
+  if (envioEmAndamento) {
+    avisarEnvioBloqueado();
+    voz.turnLock = false;
+    sincronizarBotoesVoz();
+    return false;
+  }
+  var meuEnvio = { controller: null, texto: "", origem: "opening", tipo: "opening" };
+  envioEmAndamento = meuEnvio;
+  var minhaGeracao = ++envioGeracao;
+  var guarda = abrirGuardaEnvio(minhaGeracao);
+  var meuToken = falaTutoraToken;
   try {
     var corpo = {
       message_en: "", opening: true, mode: modoChatAtual,
       conversation_mode: modoConversaAtual,
+      lesson_type: lessonTypeAtual || "aula",
     };
-    var temaEl = $("topico-personalizado");
-    var tema = temaEl ? temaEl.value.trim() : "";
-    var cenarioEl = $("cenario-select");
-    var cenario = modoChatAtual === "guided" && cenarioEl ? cenarioEl.value : "";
-    var pendente = lerUnidadePendenteEm(armazenamentoLocal());
     var unidadeUsada = null;
-    if (cenario) corpo.scenario = cenario;
-    else if (tema) corpo.topic = tema;
-    else if (pendente && pendente.unit_id) {
-      corpo.lesson_unit_id = pendente.unit_id;
-      unidadeUsada = pendente.unit_id;
-    } else corpo.topic = "Dia a dia";
+    if (resumeId) {
+      corpo.session_id = resumeId;
+    } else {
+      var temaEl = $("topico-personalizado");
+      var tema = temaEl ? temaEl.value.trim() : "";
+      var cenarioEl = $("cenario-select");
+      var cenario = modoChatAtual === "guided" && cenarioEl ? cenarioEl.value : "";
+      var pendente = lerUnidadePendenteEm(armazenamentoLocal());
+      if (cenario) corpo.scenario = cenario;
+      else if (tema) corpo.topic = tema;
+      else if (pendente && pendente.unit_id) {
+        corpo.lesson_unit_id = pendente.unit_id;
+        unidadeUsada = pendente.unit_id;
+      }
+    }
     var dados = await apiJson("/api/chat", "POST", corpo);
+    /* (todo 5) O POST TERMINOU: a reserva e' liberada (ela cobre o
+     * POST, nunca o audio). */
+    if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+    sincronizarBotaoEnviar();
     if (unidadeUsada) {
       limparUnidadePendenteEm(armazenamentoLocal());
       contextoUnidadeId = unidadeUsada;
@@ -3093,17 +4952,29 @@ async function abrirTurnoVoz() {
     currentSessionId = dados.session_id;
     persistirSessaoSelecionada(currentSessionId);
     if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
+    ocultarTextoAteAudioPronto();
     renderizarAberturaTutora(dados);
     recolherPreChat();
+    if (typeof fecharDrawerConversa === "function") fecharDrawerConversa();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
     await carregarSessoes(true);
     adicionarCompactoVoz("Mia",
       modeMainText(dados, dados.conversation_mode || modoConversaAtual));
     voz.pendingRetry = null;
-    if (voz.active && !voz.paused) await falarPayloadVoz(dados);
+    /* (todo 5) O TURNO SUPERVADO: um envio mais novo (ou uma
+     * interrupcao) invalidam a fala desta abertura. */
+    if (minhaGeracao !== envioGeracao) { revelarTextoQuandoAudioPronto(); return true; }
+    if (meuToken !== falaTutoraToken) { revelarTextoQuandoAudioPronto(); return true; }
+    if (voz.active && !voz.paused) {
+      await falarPayloadVoz(dados);
+    } else {
+      falaPendenteRetomada = { payload: dados, emotion: null };
+      revelarTextoQuandoAudioPronto();
+    }
     return true;
   } catch (e) {
+    revelarTextoQuandoAudioPronto();
     if (voz.active && !voz.paused) {
       voz.pendingRetry = { kind: "opening" };
       definirEstadoVoz("vozErro",
@@ -3113,6 +4984,12 @@ async function abrirTurnoVoz() {
     return false;
   } finally {
     voz.turnLock = false;
+    /* (todo 5) A reserva e' liberada nos DOIS caminhos (o POST deu
+     * erro ou deu certo) — uma reserva vazada bloqueia todo envio
+     * seguinte, em qualquer caminho. */
+    if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+    sincronizarBotaoEnviar();
+    fecharGuardaEnvio(guarda);
     sincronizarBotoesVoz();
   }
 }
@@ -3120,9 +4997,14 @@ async function abrirTurnoVoz() {
 function iniciarEscutaVoz() {
   if (!voz.active || voz.paused) return;
   if (voz.vad) voz.vad.reset();
-  voz.suspended = false;
+  /* (todo 5) A suspensao que pertence a uma fala VIVA nao e' liberada
+   * aqui: o microfone ficaria mudo no meio da resposta de uma fala
+   * mais nova (o aluno seria capturado como resposta da Mia). */
+  if (!falaSuspendidaAtual) {
+    voz.suspended = false;
+    definirEstadoVoz("vozPodeFalar", "Pode falar.");
+  }
   iniciarLoopVoz();
-  definirEstadoVoz("vozPodeFalar", "Pode falar.");
 }
 
 async function iniciarConversaVoz() {
@@ -3131,7 +5013,10 @@ async function iniciarConversaVoz() {
   mostrarErroVoz("");
   var dicaEl = $("voz-dica");
   if (dicaEl) dicaEl.textContent = "A Mia vai ouvir você…";
-  var ok = await adquirirMicrofoneVoz();
+  /* Sem captura automatica: no modo manual o microfone so abre quando
+   * o aluno toca no botao de falar. */
+  var capturaManual = modoFalaManualAtivo();
+  var ok = capturaManual ? true : await adquirirMicrofoneVoz();
   if (!ok) {
     voz.starting = false;
     definirEstadoVoz("vozMicDesligado", "");
@@ -3142,24 +5027,30 @@ async function iniciarConversaVoz() {
   voz.paused = false;
   voz.suspended = true;
   voz.pendingRetry = null;
+  voz.starting = false;
   var digite = $("voz-ou-digite");
   if (digite) digite.removeAttribute("open");
-  iniciarLoopVoz();
+  if (!capturaManual) iniciarLoopVoz();
   sincronizarBotoesVoz();
   var lista = $("chat-messages");
   var vazio = !currentSessionId || !lista || !lista.querySelector(".balao-tutor");
   try {
-    if (vazio) {
-      definirEstadoVoz("vozPensando", "Mia está pensando…");
-      await abrirTurnoVoz();
-    } else {
+    definirEstadoVoz("vozPensando", "Mia está pensando…");
+    var okAbertura = await abrirTurnoVoz(vazio ? null : { resumeSessionId: currentSessionId });
+    if (!okAbertura && !vazio && voz.active && !voz.paused) {
       adicionarCompactoVoz("Mia", "Continuando nossa conversa. Pode falar.");
       await falarTextoVoz("Continuando nossa conversa. Pode falar.", "pt");
     }
   } finally {
     voz.starting = false;
   }
-  if (voz.active && !voz.paused && voz.estadoAtual !== "vozErro") iniciarEscutaVoz();
+  if (capturaManual) {
+    if (voz.active && !voz.paused) {
+      definirEstadoVoz("vozMicDesligado", "Use o botão Falar para responder.");
+    }
+  } else if (voz.active && !voz.paused && voz.estadoAtual !== "vozErro") {
+    iniciarEscutaVoz();
+  }
   sincronizarBotoesVoz();
 }
 
@@ -3182,15 +5073,94 @@ function teardownMicrofoneVoz() {
   }
   voz.analyser = null;
   if (voz.vad) voz.vad.reset();
+  if (ehDispositivoMovelAudio() && voz.audioCtx) {
+    var contextoAnterior = voz.audioCtx;
+    voz.audioCtx = null;
+    try {
+      var fechamento = contextoAnterior.close();
+      if (fechamento && fechamento.catch) fechamento.catch(function () {});
+    } catch (e) { /* contexto ja fechado */ }
+  }
+  prepararAudioAltoFalante();
+}
+
+function pausarFalaAtual() {
+  if (falaPausadaAtual) return true;
+  if (avatar3dPlaybackAtual && typeof avatar3dPlaybackAtual.pause === "function") {
+    try {
+      if (avatar3dPlaybackAtual.pause()) {
+        falaPausadaAtual = "3d";
+        return true;
+      }
+    } catch (e) { /* segue para o audio 2D */ }
+  }
+  if (audioAtual && typeof audioAtual.pause === "function") {
+    try {
+      if (audioAtual.paused) {
+        falaPausadaAtual = "2d";
+        return true;
+      }
+      audioAtual.pause();
+      falaPausadaAtual = "2d";
+      try {
+        if (typeof window !== "undefined" && window.MiaAvatar3D
+          && typeof window.MiaAvatar3D.setFallbackSpeaking === "function") {
+          window.MiaAvatar3D.setFallbackSpeaking(false);
+        }
+      } catch (e) { /* segue */ }
+      return true;
+    } catch (e) { /* sem audio pausavel */ }
+  }
+  return false;
+}
+
+function retomarFalaAtual() {
+  prepararAudioAltoFalante();
+  if (falaPausadaAtual === "3d" && avatar3dPlaybackAtual
+    && typeof avatar3dPlaybackAtual.resume === "function") {
+    try {
+      if (avatar3dPlaybackAtual.resume()) {
+        falaPausadaAtual = null;
+        return true;
+      }
+    } catch (e) { /* segue */ }
+  }
+  if (falaPausadaAtual === "2d" && audioAtual
+    && typeof audioAtual.play === "function") {
+    falaPausadaAtual = null;
+    try {
+      var reproducao = audioAtual.play();
+      if (reproducao && typeof reproducao.then === "function") {
+        reproducao.then(function () {
+          try {
+            if (typeof window !== "undefined" && window.MiaAvatar3D
+              && typeof window.MiaAvatar3D.setFallbackSpeaking === "function") {
+              window.MiaAvatar3D.setFallbackSpeaking(true);
+            }
+          } catch (e) { /* segue */ }
+        }, function () { /* ouvinte playing religa a boca quando tocar */ });
+      }
+      if (reproducao && reproducao.catch) reproducao.catch(function () { /* segue */ });
+      return true;
+    } catch (e) { /* segue */ }
+  }
+  return false;
 }
 
 function pausarVoz(escondido) {
   if (!voz.active || voz.paused) return;
   voz.paused = true;
   voz.suspended = true;
-  interromperFala();
-  if (voz.controller) {
-    try { voz.controller.abort(); } catch (e) { /* controller ja encerrado */ }
+  var pausouFala = pausarFalaAtual();
+  /* Fala em voo (TTS/decode) nao e' cortada: o audio nasce pausado e
+   * continua no Retomar. Sem fala em andamento, cancela o turno pendente
+   * como antes. */
+  if (!pausouFala && !falaPausadaAtual
+    && !falaTutoraEmAndamento && !audioAtual && !avatar3dPlaybackAtual
+    && !envioEmAndamento) {
+    if (voz.controller) {
+      try { voz.controller.abort(); } catch (e) { /* controller ja encerrado */ }
+    }
   }
   teardownMicrofoneVoz();
   mostrarErroVoz("");
@@ -3202,27 +5172,76 @@ function pausarVoz(escondido) {
 async function retomarConversaVoz() {
   if (!voz.active || !voz.paused || voz.starting) return;
   voz.starting = true;
-  mostrarErroVoz("");
-  var ok = await adquirirMicrofoneVoz();
-  voz.starting = false;
-  if (!ok) {
-    definirEstadoVoz("vozPausado", "Escuta pausada — toque em Retomar");
+  /* O `finally` e' obrigatorio: qualquer await que lance (TTS, mic,
+   * audio) nao pode deixar `voz.starting` preso para sempre, senao o
+   * botao Retomar vira um no-op e a conversa trava. */
+  try {
+    mostrarErroVoz("");
+    var pausaPendente = falaPausadaAtual;
+    var retomouAudio = retomarFalaAtual();
+    if (!retomouAudio && pausaPendente) {
+      /* Handle de uma bridge antiga sem resume: evita travar a conversa. */
+      interromperFala();
+    }
+    var pendente = falaPendenteRetomada;
+    falaPendenteRetomada = null;
+    var falaEmCurso = retomouAudio
+      || !!(falaTutoraEmAndamento || audioAtual || avatar3dPlaybackAtual);
+    if (falaEmCurso) {
+      /* Retoma o som de onde parou e espera terminar antes de religar o
+       * microfone — nunca escuta por cima da fala nem a corta. */
+      voz.paused = false;
+      voz.suspended = true;
+      retomandoFalaAposPausa = true;
+      if (retomouAudio) {
+        definirEstadoVoz("vozFalando", "A Mia está falando…");
+      } else {
+        sincronizarBotoesVoz();
+      }
+      try {
+        await esperarFimDaFala();
+      } finally {
+        retomandoFalaAposPausa = false;
+      }
+      if (!voz.active || voz.paused) return;
+    } else if (pendente) {
+      /* A resposta chegou enquanto estava pausada: fala o que ficou
+       * guardado antes de religar o microfone. */
+      voz.paused = false;
+      voz.suspended = true;
+      retomandoFalaAposPausa = true;
+      try {
+        await falarPayloadVoz(pendente.payload, { emotion: pendente.emotion });
+      } finally {
+        retomandoFalaAposPausa = false;
+      }
+      if (!voz.active || voz.paused) return;
+    }
+    var ok = modoFalaManualAtivo() ? true : await adquirirMicrofoneVoz();
+    if (!ok) {
+      definirEstadoVoz("vozPausado", "Escuta pausada — toque em Retomar");
+      return;
+    }
+    voz.paused = false;
+    voz.guardUntil = Date.now() + 500;
+    if (voz.vad) voz.vad.reset();
+    if (falaSuspendidaAtual) falaSuspendidaAtual = null;
+    if (!modoFalaManualAtivo()) iniciarLoopVoz();
+    if (voz.pendingRetry) {
+      voz.suspended = true;
+      definirEstadoVoz("vozErro",
+        "Sua fala anterior ficou guardada — toque em Tentar novamente ou Falar de novo.");
+    } else if (modoFalaManualAtivo()) {
+      voz.suspended = false;
+      definirEstadoVoz("vozMicDesligado", "Use o botão Falar para responder.");
+    } else {
+      voz.suspended = false;
+      definirEstadoVoz("vozPodeFalar", "Pode falar.");
+    }
+  } finally {
+    voz.starting = false;
     sincronizarBotoesVoz();
-    return;
   }
-  voz.paused = false;
-  voz.guardUntil = Date.now() + 500;
-  if (voz.vad) voz.vad.reset();
-  iniciarLoopVoz();
-  if (voz.pendingRetry) {
-    voz.suspended = true;
-    definirEstadoVoz("vozErro",
-      "Sua fala anterior ficou guardada — toque em Tentar novamente ou Falar de novo.");
-  } else {
-    voz.suspended = false;
-    definirEstadoVoz("vozPodeFalar", "Pode falar.");
-  }
-  sincronizarBotoesVoz();
 }
 
 function encerrarConversaVoz() {
@@ -3287,7 +5306,10 @@ function initVozContinua() {
   var selSens = $("voz-sensibilidade-select");
   if (selSens) selSens.addEventListener("change", salvarConfigVozDosSeletores);
   var btnIniciar = $("btn-voz-iniciar");
-  if (btnIniciar) btnIniciar.addEventListener("click", iniciarConversaVoz);
+  if (btnIniciar) btnIniciar.addEventListener("click", function () {
+    destravarAudioAvatar3D();
+    iniciarConversaVoz();
+  });
   var btnPausar = $("btn-voz-pausar");
   if (btnPausar) btnPausar.addEventListener("click", function () { pausarVoz(false); });
   var btnRetomar = $("btn-voz-retomar");
@@ -3305,6 +5327,9 @@ function initVozContinua() {
   if (btnRetryVoz) btnRetryVoz.addEventListener("click", tentarNovamenteVoz);
   var btnFalarNovo = $("btn-voz-falar-de-novo");
   if (btnFalarNovo) btnFalarNovo.addEventListener("click", falarDeNovoVoz);
+  var btnRepetirFala = $("btn-repetir-fala");
+  if (btnRepetirFala) btnRepetirFala.addEventListener("click", function () { repetirUltimaFala(); });
+  atualizarBotaoRepetirFala();
   var btnVerCompleta = $("btn-voz-ver-completa");
   if (btnVerCompleta) btnVerCompleta.addEventListener("click", function () {
     var lista = $("chat-messages");
@@ -3327,6 +5352,10 @@ async function carregarSessoes(somenteLista) {
   if (!seletor) return;
   try {
     var sessoes = await apiFetch("/api/sessions");
+    /* (todo 5) A GUARDA do dono: o seletor e' REESCRITO aqui (dentro
+     * do helper) — um turno superado nao pode reescrever a lista de
+     * sessoes por cima do turno mais novo. */
+    if (!donoDoTurnoMantido()) return;
     seletor.textContent = "";
     var nova = document.createElement("option");
     nova.value = "";
@@ -3431,7 +5460,7 @@ function aplicarQueryPreChat() {
 
 /* Abertura R3: opening=true, message_en vazia; a tutora fala primeiro.
  * Sessao so existe apos o LLM responder (mesma regra do chat normal). */
-async function comecarConversa() {
+async function comecarConversa(opcoesAula) {
   if (envioEmAndamento || falaTutoraEmAndamento) {
     avisarEnvioBloqueado();
     return;
@@ -3443,11 +5472,13 @@ async function comecarConversa() {
   var cenarioEl = $("cenario-select");
   var cenario = modo === "guided" && cenarioEl ? cenarioEl.value : "";
   var pendente = lerUnidadePendenteEm(armazenamentoLocal());
-  if (modo === "guided" && !cenario) {
+  var tipoAulaOpt = opcoesAula && opcoesAula.lessonType ? String(opcoesAula.lessonType) : "";
+  if (tipoAulaOpt) lessonTypeAtual = tipoAulaOpt;
+  if (modo === "guided" && !cenario && !tipoAulaOpt) {
     mostrarErro("pre-chat-erro", "Escolha um cenário guiado para começar.");
     return;
   }
-  if (!cenario && !tema && !(pendente && pendente.unit_id)) {
+  if (!cenario && !tema && !(pendente && pendente.unit_id) && !tipoAulaOpt) {
     mostrarErro("pre-chat-erro", "Escolha um tema (botão ou texto), um cenário guiado ou comece pela unidade do plano.");
     return;
   }
@@ -3455,15 +5486,50 @@ async function comecarConversa() {
     mostrarErro("pre-chat-erro", "O tema deve ter no máximo 120 caracteres.");
     return;
   }
-  var rotulo = cenario ? ("Cenário: " + cenario) : (tema || "Começando conversa");
+  var rotulo = cenario ? ("Cenário: " + cenario) : (tema || "Iniciando aula");
   var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
   var pendenteUi = iniciarEstadoPendente(rotulo);
-  envioEmAndamento = { controller: controller, texto: "", origem: "opening", tipo: "opening" };
+  var meuEnvio = { controller: controller, texto: "", origem: "opening", tipo: "opening" };
+  envioEmAndamento = meuEnvio;
+  /* (todo 5) A GERACAO: a abertura tambem e' um envio admitido. */
+  var minhaGeracao = ++envioGeracao;
+  var guarda = abrirGuardaEnvio(minhaGeracao);
+  /* (todo 5) O TOKEN da fala: uma abertura interrompida nao fala. */
+  var meuToken = falaTutoraToken;
+  destravarAudioAvatar3D();
   var btnComecar = $("btn-comecar-conversa");
   if (btnComecar) btnComecar.disabled = true;
   mostrarErro("chat-erro", "");
+  var cleanupFeito = false;
+  function limparMinhaAbertura() {
+    if (cleanupFeito) return;
+    cleanupFeito = true;
+    /* (todo 5) A UI de "enviando" fecha ANTES da liberacao. */
+    encerrarEstadoPendente(pendenteUi);
+    /* (todo 5) O controle da abertura e' REABILITADO antes da liberacao
+     * (se nao, ele ficaria desabilitado pelo resto da vida da pagina
+     * — o aluno nunca comecaria uma segunda conversa). */
+    if (btnComecar) btnComecar.disabled = false;
+  }
+  function liberarMinhaReserva() {
+    /* A liberacao e' IDENTIFICADA: um envio mais novo (que tomou a
+     * reserva) nao e' tocado por esta abertura. */
+    if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+    sincronizarBotaoEnviar();
+    var erroChat = $("chat-erro");
+    if (minhaGeracao === envioGeracao && !audioAtual && !falaTutoraEmAndamento
+      && !(erroChat && erroChat.textContent)) {
+      definirPillEstado("pronta");
+    }
+  }
   try {
-    var corpo = { message_en: "", opening: true, mode: modo, conversation_mode: modoConversaAtual };
+    var corpo = {
+      message_en: "",
+      opening: true,
+      mode: modo,
+      conversation_mode: modoConversaAtual,
+      lesson_type: tipoAulaOpt || lessonTypeAtual,
+    };
     if (tema) corpo.topic = tema;
     if (cenario) corpo.scenario = cenario;
     var unidadeUsada = null;
@@ -3472,6 +5538,10 @@ async function comecarConversa() {
       unidadeUsada = pendente.unit_id;
     }
     var dados = await apiJson("/api/chat", "POST", corpo, controller ? { signal: controller.signal } : undefined);
+    /* (todo 5) O POST TERMINOU: o cleanup e a liberacao da reserva
+     * acontecem AQUI (a trava cobre o POST, nunca o audio). */
+    limparMinhaAbertura();
+    liberarMinhaReserva();
     if (unidadeUsada) {
       limparUnidadePendenteEm(armazenamentoLocal());
       contextoUnidadeId = unidadeUsada;
@@ -3482,22 +5552,53 @@ async function comecarConversa() {
     /* O degrau do SERVIDOR antes do cartao (o cartao mostra o degrau
      * vigente). */
     await atualizarEstadoLadder();
+    /* (todo 5) O TURNO SUPERVADO: um envio mais novo (admitido na
+     * janela da abertura) invalida o render e a fala desta abertura. */
+    ocultarTextoAteAudioPronto();
+    if (minhaGeracao !== envioGeracao) return dados;
     renderizarAberturaTutora(dados);
     recolherPreChat();
+    if (typeof fecharDrawerConversa === "function") fecharDrawerConversa();
     mostrarOculto("resumo-sessao", true);
     atualizarBotaoEncerrar();
     await carregarSessoes(true);
+    /* (todo 5) E a fala tambem e' rejeitada se o turno foi superado
+     * (a geracao) ou interrompido (o token). */
+    if (minhaGeracao !== envioGeracao) return dados;
+    if (meuToken !== falaTutoraToken) return dados;
     var autoplay = registrarDecisaoAutoplay("opening");
     if (autoplay) {
+      /* (todo 5) A fala da abertura tambem suspende o VAD (o modelo do
+       * `falarPayloadVoz`) e a suspensao e' IDENTITICA — a liberacao de
+       * uma abertura velha nao des-suspende a fala nova. */
+      var minhaFala = { token: meuToken };
+      var continuo = vozEscutaOcupada();
+      if (continuo) {
+        voz.suspended = true;
+        falaSuspendidaAtual = minhaFala;
+        definirEstadoVoz("vozFalando", "A Mia está falando…");
+      }
       try {
         await tocarTutor(dados);
       } catch (e) {
         definirPillEstado("pronta");
         avisarToqueParaOuvir();
+      } finally {
+        if (continuo && falaSuspendidaAtual === minhaFala) {
+          falaSuspendidaAtual = null;
+          voz.suspended = false;
+          voz.guardUntil = Date.now() + 500;
+          if (voz.vad) voz.vad.reset();
+          if (voz.active && !voz.paused) definirEstadoVoz("vozPodeFalar", "Pode falar.");
+        }
       }
+    } else {
+      revelarTextoQuandoAudioPronto();
+      avisarToqueParaOuvir();
     }
     return dados;
   } catch (e) {
+    revelarTextoQuandoAudioPronto();
     var msg = ehAbortError(e)
       ? "Abertura cancelada. Ajuste o tema ou cenário e toque em Começar a conversar de novo."
       : "Não foi possível começar a conversa: " + e.message;
@@ -3505,12 +5606,20 @@ async function comecarConversa() {
     mostrarErro("chat-erro", msg);
     return null;
   } finally {
-    encerrarEstadoPendente(pendenteUi);
-    envioEmAndamento = null;
-    if (btnComecar) btnComecar.disabled = false;
-    sincronizarBotaoEnviar();
-    var erroChat = $("chat-erro");
-    if (!audioAtual && !falaTutoraEmAndamento && !(erroChat && erroChat.textContent)) definirPillEstado("pronta");
+    /* (todo 5) A rede de seguranca do caminho de ERRO: o cleanup NAO
+     * e' repetido (o rascunho/UI nao pode ser limpo duas vezes) e
+     * todo estado e' IDENTIFICADO contra `meuEnvio`. */
+    if (!cleanupFeito) {
+      limparMinhaAbertura();
+      cleanupFeito = true;
+      if (envioEmAndamento === meuEnvio) {
+        envioEmAndamento = null;
+        if (btnComecar) btnComecar.disabled = false;
+        sincronizarBotaoEnviar();
+      }
+    }
+    fecharGuardaEnvio(guarda);
+    revelarTextoQuandoAudioPronto();
   }
 }
 
@@ -3603,6 +5712,10 @@ function resetarTelaNovaConversa() {
   var fb = $("resumo-feedback");
   if (fb) fb.textContent = "";
   expandirPreChat();
+  var atalhos = $("voz-atalhos-inicio");
+  if (atalhos) atalhos.classList.remove("oculto");
+  var legenda = $("voz-legenda-mia");
+  if (legenda) legenda.classList.add("oculto");
   definirPillEstado("pronta");
   atualizarBotaoEncerrar();
 }
@@ -3674,8 +5787,11 @@ async function initChat() {
   }
   var btnComecar = $("btn-comecar-conversa");
   if (btnComecar) btnComecar.addEventListener("click", comecarConversa);
-  var btnInterromper = $("btn-interromper-fala");
-  if (btnInterromper) btnInterromper.addEventListener("click", interromperFala);
+  /* (todo 4) O "Falar agora" esta nas DUAS abas e faz a mesma coisa:
+   * interrompe a Mia e entrega o microfone. O botao de interrupcao
+   * antigo foi SUBSTITUIDO por este — nao ha um segundo botao de
+   * interrupcao. */
+  ligarBotoesFalarAgora();
   var btnEncerrar = $("btn-encerrar-conversa");
   if (btnEncerrar) btnEncerrar.addEventListener("click", encerrarConversa);
   var btnNovaResumo = $("btn-nova-conversa-resumo");
@@ -3699,22 +5815,16 @@ async function initChat() {
     });
   }
 
-  /* Rascunhos nao enviados voltam para o campo, com aviso (R1 #1). */
-  var restaurouRascunho = false;
+  /* Rascunhos nao enviados voltam para o campo, sem aviso (R1 #1). */
   var rascunhoMensagem = lerTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE);
   var entradaMensagem = $("message-input");
   if (rascunhoMensagem && entradaMensagem) {
     entradaMensagem.value = rascunhoMensagem;
-    restaurouRascunho = true;
   }
   var rascunhoTranscricao = parseRascunhoTranscricao(
     lerTextoArmazenado(armazenamentoLocal(), RASCUNHO_TRANSCRICAO_CHAVE));
   if (rascunhoTranscricao) {
     transcriptState = rascunhoTranscricao;
-    restaurouRascunho = true;
-  }
-  if (restaurouRascunho) {
-    mostrarAvisoRascunho("Rascunho restaurado. Confira o texto antes de enviar — ou apague para recomeçar.");
   }
   renderTranscriptState();
 
@@ -3892,10 +6002,6 @@ function renderNivelPlano(perfil) {
 async function carregarPerfil() {
   try {
     perfilAtual = await apiFetch("/api/learning/profile");
-    if (perfilAtual && perfilAtual.prefs) {
-      vozesPrefs.voice_en = perfilAtual.prefs.voice_en || null;
-      vozesPrefs.voice_pt = perfilAtual.prefs.voice_pt || null;
-    }
     renderNivelPlano(perfilAtual);
     return perfilAtual;
   } catch (e) {
@@ -3943,6 +6049,16 @@ function renderProgresso(dados) {
     var campo = dd.getAttribute("data-campo");
     if (Object.prototype.hasOwnProperty.call(valores, campo)) dd.textContent = String(valores[campo]);
   });
+  var kpiMapa = {
+    "kpi-nivel": valores.nivel,
+    "kpi-streak": valores.streak,
+    "kpi-acerto": valores.acerto,
+    "kpi-unidades": valores.unidades,
+  };
+  Object.keys(kpiMapa).forEach(function (kid) {
+    var el = $(kid);
+    if (el) el.textContent = String(kpiMapa[kid]);
+  });
   /* No Plano o #nivel-atual usa a origem (perfil); sem perfil lido,
    * mostra "nao definido" em vez do antigo A1 mascarado. */
   var nivelEl = $("nivel-atual");
@@ -3968,6 +6084,10 @@ function renderProgressoCarregando() {
   if (lista) {
     lista.querySelectorAll("[data-campo]").forEach(function (dd) { dd.textContent = "Carregando..."; });
   }
+  ["kpi-nivel", "kpi-streak", "kpi-acerto", "kpi-unidades"].forEach(function (kid) {
+    var el = $(kid);
+    if (el) el.textContent = "Carregando...";
+  });
   /* (g) O `#nivel-atual` vem do `/api/learning/level/insights`: quando
    * os insights JA chegaram, o carregamento do progresso nao pode
    * sobrescrever o nivel com "Carregando...". */
@@ -3981,6 +6101,10 @@ function renderProgressoIndisponivel(mensagem) {
   if (lista) {
     lista.querySelectorAll("[data-campo]").forEach(function (dd) { dd.textContent = "Não carregado"; });
   }
+  ["kpi-nivel", "kpi-streak", "kpi-acerto", "kpi-unidades"].forEach(function (kid) {
+    var el = $(kid);
+    if (el) el.textContent = "Não carregado";
+  });
   var nivelEl = $("nivel-atual");
   if (nivelEl) nivelEl.textContent = "Não carregado";
   mostrarErro("progresso-erro", mensagem);
@@ -4016,17 +6140,23 @@ function popularSelectVozes(selectId, lista) {
   (lista || []).forEach(function (v) {
     var opt = document.createElement("option");
     opt.value = v.id || "";
-    opt.textContent = v.label || v.id || "";
+    opt.textContent = (v.label || v.id || "") + (v.provider_label ? " — " + v.provider_label : "");
     sel.appendChild(opt);
   });
 }
 
 async function initConfiguracoes() {
   if (!$("config-nome")) return;
+  var catalogoVozes = { en: [], pt: [] };
   try {
     var vozes = await apiFetch("/api/tts/voices");
-    popularSelectVozes("config-voz-en", vozes && vozes.en);
-    popularSelectVozes("config-voz-pt", vozes && vozes.pt);
+    catalogoVozes = {
+      en: (vozes && vozes.en) || [],
+      pt: (vozes && vozes.pt) || [],
+    };
+    popularSelectVozes("config-voz-en", catalogoVozes.en);
+    popularSelectVozes("config-voz-pt", catalogoVozes.pt);
+    renderCatalogoVozes(catalogoVozes);
   } catch (e) { /* selects ficam so com o padrao da Mia */ }
   try {
     var perfil = await apiFetch("/api/learning/profile");
@@ -4073,14 +6203,123 @@ async function initConfiguracoes() {
       corpo.voice_pt = vozPtEl2 && vozPtEl2.value ? vozPtEl2.value : null;
       try {
         await apiJson("/api/learning/onboarding", "POST", corpo);
-        vozesPrefs.voice_en = corpo.voice_en;
-        vozesPrefs.voice_pt = corpo.voice_pt;
         if (ret) ret.textContent = "Configurações salvas.";
       } catch (e) {
         mostrarErro("config-erro", "Não foi possível salvar suas configurações: " + e.message);
       }
     });
   }
+
+  function renderCatalogoVozes(vozes) {
+    var box = $("catalogo-vozes");
+    if (!box) return;
+    box.textContent = "";
+    var porId = {};
+    var ordem = [];
+    ["en", "pt"].forEach(function (lang) {
+      (vozes[lang] || []).forEach(function (v) {
+        if (!v || !v.id) return;
+        if (!porId[v.id]) {
+          porId[v.id] = { voz: v, langs: {} };
+          ordem.push(v.id);
+        } else if (!porId[v.id].voz.name && v.name) {
+          porId[v.id].voz = v;
+        }
+        porId[v.id].langs[lang] = true;
+      });
+    });
+    var total = 0;
+    ordem.forEach(function (id) {
+      var entry = porId[id];
+      var v = entry.voz;
+      total += 1;
+      var item = elemento("div", "voz-item");
+      var info = elemento("div", "voz-info");
+      var titulo = elemento("strong", null, v.name || v.id);
+      info.appendChild(titulo);
+      var meta = [v.gender, v.accent, v.provider_label || "PT-BR"].filter(Boolean).join(" · ");
+      if (meta) info.appendChild(elemento("span", "voz-meta", meta));
+      if (v.description) info.appendChild(elemento("p", "voz-desc", v.description));
+      item.appendChild(info);
+      var acoes = elemento("div", "acoes");
+      ["en", "pt"].forEach(function (lang) {
+        if (!entry.langs[lang]) return;
+        var btn = elemento("button", "secundario", "▶ Testar " + lang.toUpperCase());
+        btn.type = "button";
+        btn.setAttribute("data-testar-voz", v.id);
+        btn.setAttribute("data-testar-lang", lang);
+        btn.addEventListener("click", function () {
+          testarVozId(lang, v.id, btn);
+        });
+        acoes.appendChild(btn);
+      });
+      item.appendChild(acoes);
+      box.appendChild(item);
+    });
+    if (!total) box.appendChild(elemento("p", "aviso", "Nenhuma voz disponível para teste neste provedor."));
+  }
+
+  async function testarVozId(lang, voiceId, btn) {
+    var statusEl = $("config-voz-status");
+    if (statusEl) statusEl.textContent = "Gerando amostra de voz...";
+    if (btn) btn.disabled = true;
+    try {
+      var frase = lang === "en"
+        ? "Hi! I am Mia, let's practice English together!"
+        : "Oi! Eu sou a Mia, vamos praticar inglês juntos!";
+      var corpo = { text: frase, lang: lang, voice_style: "warm" };
+      if (lang === "en") corpo.voice_en = voiceId;
+      else corpo.voice_pt = voiceId;
+      var resp = await fetch(appUrl("/api/tts"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corpo),
+      });
+      if (!resp.ok) throw new Error("áudio indisponível");
+      var blob = await resp.blob();
+      var url = URL.createObjectURL(blob);
+      await tocarAudio(url);
+      if (statusEl) statusEl.textContent = "Amostra reproduzida.";
+    } catch (e) {
+      if (statusEl) statusEl.textContent = "Não consegui reproduzir agora: " + e.message;
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  async function testarVozSelecionada(lang) {
+    var sel = $(lang === "en" ? "config-voz-en" : "config-voz-pt");
+    var statusEl = $("config-voz-status");
+    if (statusEl) statusEl.textContent = "Gerando amostra de voz...";
+    try {
+      var frase = lang === "en"
+        ? "Hi! I am Mia, let's practice English together!"
+        : "Oi! Eu sou a Mia, vamos praticar inglês juntos!";
+      var corpo = { text: frase, lang: lang, voice_style: "warm" };
+      if (sel && sel.value) {
+        if (lang === "en") corpo.voice_en = sel.value;
+        else corpo.voice_pt = sel.value;
+      }
+      var resp = await fetch(appUrl("/api/tts"), {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(corpo),
+      });
+      if (!resp.ok) throw new Error("áudio indisponível");
+      var blob = await resp.blob();
+      var url = URL.createObjectURL(blob);
+      await tocarAudio(url);
+      if (statusEl) statusEl.textContent = "Amostra reproduzida.";
+    } catch (e) {
+      if (statusEl) statusEl.textContent = "Não consegui reproduzir agora: " + e.message;
+    }
+  }
+  var btnTestarEn = $("btn-testar-voz-en");
+  if (btnTestarEn) btnTestarEn.addEventListener("click", function () { testarVozSelecionada("en"); });
+  var btnTestarPt = $("btn-testar-voz-pt");
+  if (btnTestarPt) btnTestarPt.addEventListener("click", function () { testarVozSelecionada("pt"); });
 }
 
 /* ---------------- plano, trilha, escada de passos, placement e SRS ----------------
@@ -4400,7 +6639,7 @@ async function carregarPassoAtivoDaUnidade(unitId) {
 function comecarUnidadeAtual() {
   if (!unidadeAtualId) return;
   salvarUnidadePendenteEm(armazenamentoLocal(), unidadeAtualId);
-  window.location.href = "/conversa";
+  window.location.href = appUrl("/conversa");
 }
 
 var retryPlanoLigado = false;
@@ -4573,7 +6812,7 @@ function iniciarPassoSelecionado() {
   if (!unitId) unitId = unidadeSelecionadaId;
   if (!unitId) return;
   salvarUnidadePendenteEm(armazenamentoLocal(), unitId);
-  window.location.href = "/conversa";
+  window.location.href = appUrl("/conversa");
 }
 
 /* (f) "Encerrar esta tarefa" — a entrega SEM nota de UMA tarefa de uma
@@ -6494,17 +8733,43 @@ function hashDoBoot() {
  * frases. A MESMA funcao serve no boot e na mudanca de hash (o link
  * "Revisar palavras" da home cai direto no SRS mesmo quando o aluno
  * ja esta no /plano). */
+function ativarAbaPlano(aba) {
+  var alvo = aba || "hoje";
+  var botoes = document.querySelectorAll("[data-plano-tab]");
+  var paineis = document.querySelectorAll("[data-plano-panel]");
+  if (!botoes.length || !paineis.length) return;
+  botoes.forEach(function (b) {
+    b.setAttribute("aria-selected", b.getAttribute("data-plano-tab") === alvo ? "true" : "false");
+  });
+  paineis.forEach(function (p) {
+    var match = p.getAttribute("data-plano-panel") === alvo;
+    p.classList.toggle("oculto", !match);
+  });
+}
+
 async function abrirPainelDoHash() {
   var hash = hashDoBoot();
   if (!hash) return false;
   var abriu = false;
   if (hash.indexOf("placement") >= 0) {
+    ativarAbaPlano("hoje");
     await carregarTarefasPlacement();
+    var gavetaPl = $("placement-gaveta");
+    if (gavetaPl) gavetaPl.open = true;
     var secaoHash = $("secao-placement");
     if (secaoHash) secaoHash.classList.remove("oculto");
+    var alvoPl = $("placement") || gavetaPl;
+    if (alvoPl && alvoPl.scrollIntoView) alvoPl.scrollIntoView({ block: "start" });
+    abriu = true;
+  }
+  if (hash.indexOf("plano-hoje") >= 0) {
+    ativarAbaPlano("hoje");
+    var secaoHoje = $("plano-hoje");
+    if (secaoHoje && secaoHoje.scrollIntoView) secaoHoje.scrollIntoView({ block: "start" });
     abriu = true;
   }
   if (hash.indexOf("revisao") >= 0) {
+    ativarAbaPlano("vocab");
     await carregarSrs();
     var secaoRevisao = $("revisao");
     if (secaoRevisao && secaoRevisao.scrollIntoView) {
@@ -6513,6 +8778,7 @@ async function abrirPainelDoHash() {
     abriu = true;
   }
   if (hash.indexOf("pratica") >= 0) {
+    ativarAbaPlano("frases");
     await carregarFrases();
     var secaoPratica = $("pratica");
     if (secaoPratica && secaoPratica.scrollIntoView) {
@@ -6520,10 +8786,34 @@ async function abrirPainelDoHash() {
     }
     abriu = true;
   }
+  if (hash.indexOf("trilha") >= 0) {
+    ativarAbaPlano("hoje");
+    var gavetaTr = $("trilha-gaveta");
+    if (gavetaTr) gavetaTr.open = true;
+    abriu = true;
+  }
   return abriu;
 }
 
 async function initPlano() {
+  document.querySelectorAll("[data-plano-tab]").forEach(function (btnTab) {
+    btnTab.addEventListener("click", function () {
+      var alvo = btnTab.getAttribute("data-plano-tab");
+      ativarAbaPlano(alvo);
+      if (alvo === "vocab") carregarSrs();
+      if (alvo === "frases") carregarFrases();
+    });
+  });
+  var btnSrsOuvir = $("btn-srs-ouvir");
+  if (btnSrsOuvir) {
+    btnSrsOuvir.addEventListener("click", async function () {
+      var palavraEl = $("srs-en");
+      var texto = palavraEl ? palavraEl.textContent.trim() : "";
+      if (!texto) return;
+      try { await tocarTextoEm(texto, "en"); }
+      catch (e) { mostrarErro("srs-erro", "Áudio indisponível: " + e.message); }
+    });
+  }
   ligarRetryPlano();
   ligarRetryProgresso();
   await carregarPlano();
@@ -6537,8 +8827,12 @@ async function initPlano() {
   if (btnPlacement) {
     btnPlacement.addEventListener("click", async function () {
       await carregarTarefasPlacement();
+      var gavetaPl = $("placement-gaveta");
+      if (gavetaPl) gavetaPl.open = true;
       var secao = $("secao-placement");
       if (secao) secao.classList.remove("oculto");
+      var alvo = $("placement") || gavetaPl;
+      if (alvo && alvo.scrollIntoView) alvo.scrollIntoView({ block: "start" });
     });
   }
   /* Hash no boot: #placement abre o teste, #revisao o painel SRS,
@@ -6950,7 +9244,7 @@ function irParaConversaDoPlano(payload) {
   if (sessionId) params.push("session_id=" + encodeURIComponent(String(sessionId)));
   if (unitId) params.push("unit_id=" + encodeURIComponent(String(unitId)));
   if (stepId) params.push("step_id=" + encodeURIComponent(String(stepId)));
-  window.location.href = "/conversa" + (params.length ? "?" + params.join("&") : "");
+  window.location.href = appUrl("/conversa" + (params.length ? "?" + params.join("&") : ""));
 }
 
 /* O clique do CTA: consulta a sessao do dia, retoma ou inicia, e so
@@ -7090,7 +9384,7 @@ async function initHome() {
         if (!isNaN(data.getTime())) quando = " — " + data.toLocaleDateString("pt-BR");
       }
       texto.textContent = (ultima.titulo || ("Conversa " + ultima.id)) + quando;
-      link.href = "/conversa";
+      link.href = appUrl("/conversa");
       link.addEventListener("click", function () {
         persistirSessaoSelecionada(Number(ultima.id));
       });
@@ -7208,7 +9502,7 @@ async function initOnboarding() {
         /* Salva o que foi preenchido e marca o onboarding como feito
          * p/ o guarda nao devolver o aluno do Plano p/ ca. */
         await salvarOnboarding(coletarOnboarding());
-        window.location.href = "/plano#placement";
+        window.location.href = appUrl("/plano#placement");
       } catch (e) {
         mostrarErro("onboarding-erro", "Não foi possível salvar suas respostas: " + e.message);
       }
@@ -7221,7 +9515,7 @@ async function initOnboarding() {
       mostrarErro("onboarding-erro", "");
       try {
         await salvarOnboarding({});
-        window.location.href = "/";
+        window.location.href = appUrl("/");
       } catch (e) {
         mostrarErro("onboarding-erro", "Não foi possível concluir agora: " + e.message);
       }
@@ -7235,7 +9529,7 @@ async function initOnboarding() {
       mostrarErro("onboarding-erro", "");
       try {
         await salvarOnboarding(coletarOnboarding());
-        window.location.href = "/";
+        window.location.href = appUrl("/");
       } catch (e) {
         mostrarErro("onboarding-erro", "Não foi possível começar agora: " + e.message);
       }
@@ -7243,9 +9537,542 @@ async function initOnboarding() {
   }
 }
 
+/* ---------------- UX v3: tema claro/escuro, foco voz/chat, chips, wizard ---------------- */
+
+function aplicarTema(tema) {
+  if (typeof document === "undefined" || !document.documentElement) return;
+  var t = tema === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", t);
+  document.querySelectorAll(".btn-tema").forEach(function (btn) {
+    btn.setAttribute("aria-pressed", t === "dark" ? "true" : "false");
+    btn.title = t === "dark" ? "Mudar para modo claro" : "Mudar para modo escuro";
+  });
+}
+
+function initTema() {
+  var salvo = "light";
+  try {
+    var st = armazenamentoLocal();
+    var bruto = st ? st.getItem(ODDDI_THEME_CHAVE) : null;
+    if (bruto === "dark" || bruto === "light") salvo = bruto;
+  } catch (e) { /* segue tema claro */ }
+  aplicarTema(salvo);
+  document.querySelectorAll(".btn-tema").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      var atual = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
+      var proximo = atual === "dark" ? "light" : "dark";
+      aplicarTema(proximo);
+      salvarTextoArmazenado(armazenamentoLocal(), ODDDI_THEME_CHAVE, proximo);
+    });
+  });
+}
+
+function initTabsLogin() {
+  var tabEntrar = $("tab-entrar");
+  var tabCriar = $("tab-criar");
+  var painelEntrar = $("painel-entrar");
+  var painelCriar = $("painel-criar");
+  if (!tabEntrar || !tabCriar || !painelEntrar || !painelCriar) return;
+  function selecionar(modo) {
+    var criar = modo === "criar";
+    tabEntrar.setAttribute("aria-selected", criar ? "false" : "true");
+    tabCriar.setAttribute("aria-selected", criar ? "true" : "false");
+    painelEntrar.classList.toggle("oculto", criar);
+    painelCriar.classList.toggle("oculto", !criar);
+  }
+  tabEntrar.addEventListener("click", function () { selecionar("entrar"); });
+  tabCriar.addEventListener("click", function () { selecionar("criar"); });
+}
+
+function abrirDrawerConversa() {
+  var dr = $("conversa-drawer");
+  var bd = $("conversa-drawer-backdrop");
+  var btn = $("btn-abrir-drawer");
+  if (dr) dr.classList.remove("oculto");
+  if (bd) bd.classList.remove("oculto");
+  if (btn) btn.setAttribute("aria-expanded", "true");
+}
+
+function fecharDrawerConversa() {
+  var dr = $("conversa-drawer");
+  var bd = $("conversa-drawer-backdrop");
+  var btn = $("btn-abrir-drawer");
+  if (dr) dr.classList.add("oculto");
+  if (bd) bd.classList.add("oculto");
+  if (btn) btn.setAttribute("aria-expanded", "false");
+}
+
+function initSegurarParaFalar() {
+  var btnSegurar = $("btn-segurar-falar");
+  if (!btnSegurar) return;
+  var pttState = { ativo: false, stream: null, recorder: null, chunks: [], mime: "", inicio: 0, cancelado: false, modo: "", limite: null };
+  var LIMITE_TOQUE_MS = 400;
+  var LIMITE_GRAVACAO_MS = 60000;
+
+  function rotuloPtt() {
+    if (!pttState.ativo) return "🎙️ Segure ou toque para falar";
+    return pttState.modo === "toque" ? "⏹️ Toque para enviar" : "🎙️ Solte para enviar";
+  }
+
+  function limparLimitePtt() {
+    if (pttState.limite) {
+      clearTimeout(pttState.limite);
+      pttState.limite = null;
+    }
+  }
+
+  function limparStreamPtt() {
+    if (pttState.stream) {
+      pttState.stream.getTracks().forEach(function (t) { t.stop(); });
+      pttState.stream = null;
+    }
+  }
+
+  async function iniciarPtt(ev) {
+    if (ev && ev.preventDefault) ev.preventDefault();
+    /* (todo 4) O PTT nunca fica em silencio: cada recusa tem uma
+     * explicacao visivel. E a fala da Mia NAO bloqueia o PTT — ela e'
+     * INTERROMPIDA antes do microfone ser pedido (para a gravacao nao
+     * capturar o eco dela). */
+    if (pttState.ativo) return;
+    if (envioEmAndamento) {
+      mostrarErroVoz("A tutora ainda está respondendo — aguarde o envio atual terminar.");
+      return;
+    }
+    if (vozEscutaOcupada()) {
+      if (!modoFalaManualAtivo()) {
+        mostrarErroVoz("A conversa por voz contínua está ativa — pause a escuta para usar o Segure para falar.");
+        return;
+      }
+      /* No modo manual o botao e' o unico jeito de falar: libera o
+       * microfone da escuta continua antes de abrir o do PTT. */
+      teardownMicrofoneVoz();
+    }
+    if (falaTutoraEmAndamento) interromperFala();
+    if (typeof navigator === "undefined" || !navigator.mediaDevices
+      || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
+      mostrarErroVoz(mensagemSemMicrofone());
+      return;
+    }
+    pttState.ativo = true;
+    pttState.modo = "segurar";
+    destravarAudioAvatar3D();
+    pttState.cancelado = false;
+    pttState.chunks = [];
+    pttState.inicio = Date.now();
+    mostrarErroVoz("");
+    btnSegurar.classList.add("gravando");
+    btnSegurar.textContent = rotuloPtt();
+    definirEstadoVoz("vozOuvindo", "Ouvindo você…");
+    try {
+      pttState.stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
+      if (!pttState.ativo) { limparStreamPtt(); return; }
+      var cands = ["audio/webm;codecs=opus", "audio/webm", "audio/ogg;codecs=opus", "audio/ogg"];
+      pttState.mime = "";
+      for (var i = 0; i < cands.length; i++) {
+        if (typeof MediaRecorder.isTypeSupported === "function" && MediaRecorder.isTypeSupported(cands[i])) {
+          pttState.mime = cands[i];
+          break;
+        }
+      }
+      var rec = pttState.mime
+        ? new MediaRecorder(pttState.stream, { mimeType: pttState.mime })
+        : new MediaRecorder(pttState.stream);
+      if (!pttState.mime && rec.mimeType) pttState.mime = rec.mimeType;
+      rec.ondataavailable = function (e) {
+        if (e.data && e.data.size > 0) pttState.chunks.push(e.data);
+      };
+      rec.onstop = async function () {
+        var partes = pttState.chunks;
+        var mime = pttState.mime;
+        var dur = Date.now() - pttState.inicio;
+        pttState.chunks = [];
+        limparStreamPtt();
+        if (pttState.cancelado || !partes.length || dur < 300) {
+          definirEstadoVoz("vozMicDesligado", dur < 300 ? "Segure um pouco mais para falar." : "");
+          return;
+        }
+        definirEstadoVoz("vozEntendendo", "Entendendo sua fala…");
+        try {
+          var blob = new Blob(partes, { type: mime || "audio/webm" });
+          var turnId = novoClientTurnId();
+          var sttResp = await transcreverBlob(blob, mime, "auto");
+          var txt = (sttResp && sttResp.transcript ? sttResp.transcript : "").trim();
+          if (!txt) {
+            definirEstadoVoz("vozNaoOuvi", "Não consegui ouvir — segure e fale de novo.");
+            return;
+          }
+          mostrarTranscricaoAtual(txt);
+          definirEstadoVoz("vozPensando", "Mia está pensando…");
+          /* (todo 5) A RESERVA UNICA de POST: o PTT tambem disputa
+           * `envioEmAndamento`. A gravacao ja foi feita (o gravador
+           * abriu no `pointerdown`, muito antes do POST) — a reserva
+           * decide se o POST SAI, e a recusa e' VISIVEL. */
+          if (envioEmAndamento) {
+            mostrarErroVoz("A tutora ainda está respondendo — aguarde o envio atual terminar.");
+            definirEstadoVoz("vozErro", "Tente segurar e falar novamente.");
+            return;
+          }
+          var corpo = { message_en: txt, client_turn_id: turnId, conversation_mode: modoConversaAtual };
+          if (currentSessionId) corpo.session_id = currentSessionId;
+          var meuEnvio = { controller: null, texto: txt, origem: "voice", tipo: "voice" };
+          envioEmAndamento = meuEnvio;
+          var minhaGeracao = ++envioGeracao;
+          var guarda = abrirGuardaEnvio(minhaGeracao);
+          var meuToken = falaTutoraToken;
+          var dados = null;
+          try {
+            dados = await apiJson("/api/chat", "POST", corpo);
+            /* (todo 5) O POST TERMINOU: a reserva e' liberada (ela cobre
+             * o POST, nunca o audio). */
+            if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+            sincronizarBotaoEnviar();
+            currentSessionId = dados.session_id;
+            persistirSessaoSelecionada(currentSessionId);
+            if (dados && dados.conversation_mode) aplicarCopiaModoConversa(dados.conversation_mode);
+            await atualizarEstadoLadder();
+            renderizarTurno(txt, dados, "voice");
+            recolherPreChat();
+            atualizarBotaoEncerrar();
+            await carregarSessoes(true);
+            /* (todo 5) O TURNO SUPERVADO: um envio mais novo (ou uma
+             * interrupcao) invalidam a fala deste turno. */
+            if (minhaGeracao === envioGeracao && meuToken === falaTutoraToken) {
+              try { await tocarTutor(dados); } catch (eAudio) { /* texto segue na legenda */ }
+            }
+            if (!voz.active) definirEstadoVoz("vozMicDesligado", "Segure para responder ou toque em Iniciar.");
+          } finally {
+            /* (todo 5) A reserva e' liberada nos DOIS caminhos (o POST
+             * deu erro ou deu certo) — uma reserva vazada bloqueia todo
+             * envio seguinte, em qualquer caminho. */
+            if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+            sincronizarBotaoEnviar();
+            fecharGuardaEnvio(guarda);
+          }
+        } catch (err) {
+          mostrarErroVoz("Não consegui enviar agora: " + err.message);
+          definirEstadoVoz("vozErro", "Tente segurar e falar novamente.");
+        }
+      };
+      pttState.recorder = rec;
+      rec.start();
+      if (pttState.modo === "toque") btnSegurar.textContent = rotuloPtt();
+      limparLimitePtt();
+      pttState.limite = setTimeout(function () {
+        if (pttState.ativo) soltarPtt();
+      }, LIMITE_GRAVACAO_MS);
+    } catch (errMic) {
+      pttState.ativo = false;
+      btnSegurar.classList.remove("gravando");
+      btnSegurar.textContent = rotuloPtt();
+      limparStreamPtt();
+      mostrarErroVoz("Não consegui acessar o microfone: " + errMic.message);
+      definirEstadoVoz("vozMicDesligado", "");
+    }
+  }
+
+  function soltarPtt() {
+    if (!pttState.ativo) return;
+    pttState.ativo = false;
+    pttState.modo = "";
+    limparLimitePtt();
+    btnSegurar.classList.remove("gravando");
+    btnSegurar.textContent = rotuloPtt();
+    if (pttState.recorder && pttState.recorder.state === "recording") {
+      try { pttState.recorder.stop(); } catch (e) { limparStreamPtt(); }
+    } else {
+      limparStreamPtt();
+      definirEstadoVoz("vozMicDesligado", "");
+    }
+  }
+
+  btnSegurar.addEventListener("pointerdown", function (ev) {
+    if (pttState.ativo) { soltarPtt(); return; }
+    /* O dedo pode sair do botao durante a fala: capturar o ponteiro
+     * garante que o `pointerup` de soltura chegue mesmo assim. */
+    if (ev.pointerId !== undefined && btnSegurar.setPointerCapture) {
+      try { btnSegurar.setPointerCapture(ev.pointerId); } catch (e) { /* sem captura */ }
+    }
+    iniciarPtt(ev);
+  });
+  btnSegurar.addEventListener("pointerup", function () {
+    if (!pttState.ativo || pttState.modo === "toque") return;
+    /* Soltou antes de o microfone ficar pronto: em vez de cancelar em
+     * silencio, vira "toque para enviar" quando a gravacao comecar. */
+    if (!pttState.recorder || pttState.recorder.state !== "recording") {
+      pttState.modo = "toque";
+      btnSegurar.textContent = rotuloPtt();
+      return;
+    }
+    if (Date.now() - pttState.inicio < LIMITE_TOQUE_MS) {
+      /* Toque curto: continua gravando ate o proximo toque. */
+      pttState.modo = "toque";
+      btnSegurar.textContent = rotuloPtt();
+      return;
+    }
+    soltarPtt();
+  });
+  btnSegurar.addEventListener("pointercancel", soltarPtt);
+}
+
+function initControlesConversaV3() {
+  /* Restaura a preferencia sem criar uma preferencia quando nao existe. */
+  speechRateAtual = lerVelocidadeSalva();
+  speechRateDefinida = temVelocidadeSalva();
+  var btnVel = $("btn-velocidade-voz");
+  if (btnVel) {
+    atualizarBotaoVelocidadeUI();
+    btnVel.addEventListener("click", function () {
+      var nova = Math.abs(speechRateAtual - 1.0) < 0.01 ? 0.8 : 1.0;
+      aplicarVelocidadeFala(nova, true);
+    });
+  }
+
+  var btnAbrirDr = $("btn-abrir-drawer");
+  var btnFecharDr = $("btn-fechar-drawer");
+  var backdropDr = $("conversa-drawer-backdrop");
+  if (btnAbrirDr) btnAbrirDr.addEventListener("click", abrirDrawerConversa);
+  if (btnFecharDr) btnFecharDr.addEventListener("click", fecharDrawerConversa);
+  if (backdropDr) backdropDr.addEventListener("click", fecharDrawerConversa);
+  var btnNovaDr = $("btn-nova-conversa");
+  if (btnNovaDr) btnNovaDr.addEventListener("click", fecharDrawerConversa);
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("keydown", function (ev) {
+      if (ev.key === "Escape") fecharDrawerConversa();
+    });
+  }
+
+  var mainConv = $("main-conversa");
+  var btnVoz = $("btn-foco-voz");
+  var btnChat = $("btn-foco-chat");
+  if (mainConv && btnVoz && btnChat) {
+    function definirFoco(modo) {
+      var ehVoz = modo === "voz";
+      mainConv.classList.toggle("foco-voz", ehVoz);
+      mainConv.classList.toggle("foco-chat", !ehVoz);
+      btnVoz.setAttribute("aria-pressed", ehVoz ? "true" : "false");
+      btnVoz.setAttribute("aria-selected", ehVoz ? "true" : "false");
+      btnChat.setAttribute("aria-pressed", ehVoz ? "false" : "true");
+      btnChat.setAttribute("aria-selected", ehVoz ? "false" : "true");
+      if (!ehVoz) {
+        var listaMsg = $("chat-messages");
+        if (listaMsg) {
+          listaMsg.classList.remove("oculto");
+          listaMsg.scrollTop = listaMsg.scrollHeight;
+        }
+      }
+      if (typeof window !== "undefined" && window.MiaAvatar3D) {
+        window.MiaAvatar3D.setVisible(ehVoz && ehModoAvatar3d());
+      }
+    }
+    var paramsUrl = typeof window !== "undefined" && window.location && window.location.search
+      ? new URLSearchParams(window.location.search) : null;
+    var tabParam = paramsUrl ? paramsUrl.get("tab") : null;
+    definirFoco(tabParam === "chat" ? "chat" : "voz");
+    var autoParam = paramsUrl ? paramsUrl.get("autostart") : null;
+    if (paramsUrl && (paramsUrl.get("scenario") || paramsUrl.get("topic")) && autoParam !== "1") {
+      abrirDrawerConversa();
+    }
+    btnVoz.addEventListener("click", function () { definirFoco("voz"); });
+    btnChat.addEventListener("click", function () { definirFoco("chat"); });
+    var btnVozStart = $("btn-voz-iniciar");
+    if (btnVozStart) btnVozStart.addEventListener("click", function () { definirFoco("voz"); });
+    var btnVerComp = $("btn-voz-ver-completa");
+    if (btnVerComp) btnVerComp.addEventListener("click", function () { definirFoco("chat"); });
+  }
+
+  document.querySelectorAll(".chip-atalho-voz").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      destravarAudioAvatar3D();
+      var tipo = chip.getAttribute("data-lesson-type") || "aula";
+      var cen = chip.getAttribute("data-scenario");
+      var top = chip.getAttribute("data-topic");
+      lessonTypeAtual = tipo;
+      if (cen) {
+        definirModoChat("guided");
+        var selCen = $("cenario-select");
+        if (selCen) selCen.value = cen;
+      } else {
+        definirModoChat("free");
+        var inpTop = $("topico-personalizado");
+        if (inpTop) inpTop.value = top || "";
+      }
+      comecarConversa({ lessonType: tipo });
+    });
+  });
+
+  var btnPularVoz = $("btn-voz-pular");
+  if (btnPularVoz) {
+    btnPularVoz.addEventListener("click", async function () {
+      /* (todo 5) O CHIP "Pode passar": a RESERVA e' verificada ANTES
+       * de qualquer ramo (o ramo continuo rodava antes do teste e
+       * postava sem consultar a trava). Cada ramo tem UM dono da
+       * reserva:
+       * - o ramo CONTINUO nao toma a reserva — `enviarFalaAoChat` a
+       *   toma (e recusa com o aviso visivel quando nao pode);
+       * - o ramo de TEXTO toma a reserva (porque `enviarParaChat`
+       *   NUNCA a toma — quem segura e' o chamador) e a libera pelo
+       *   `aoResolverPost`.
+       * O ramo de texto fala a resposta DEPOIS da liberacao, no
+       * mesmo `try/catch` do envio por texto (uma falha de TTS nunca
+       * vira "Não foi possível enviar"). */
+      if (envioEmAndamento) {
+        avisarEnvioBloqueado();
+        return;
+      }
+      if (voz && voz.active && !voz.paused && !voz.turnLock) {
+        interromperFala();
+        enviarFalaAoChat("Pode passar", novoTurnoVozId());
+        return;
+      }
+      var meuEnvio = { controller: null, texto: "Pode passar", origem: "text", tipo: "text" };
+      envioEmAndamento = meuEnvio;
+      var minhaGeracao = ++envioGeracao;
+      var guarda = abrirGuardaEnvio(minhaGeracao);
+      var meuToken = falaTutoraToken;
+      var dados = null;
+      try {
+        dados = await enviarParaChat("Pode passar", "text", null, { lesson_type: lessonTypeAtual }, {
+          pularAutoplay: true,
+          aoResolverPost: function () {
+            if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+            sincronizarBotaoEnviar();
+          },
+        });
+      } catch (e) {
+        mostrarErro("chat-erro", "Não foi possível enviar: " + e.message + " Seu texto foi mantido.");
+        mostrarOculto("chat-retry-btn", false);
+      } finally {
+        /* (todo 5) A reserva e' liberada nos DOIS caminhos (o POST
+         * falhou ou nao) — uma reserva vazada bloqueia todo envio
+         * seguinte, em qualquer caminho. */
+        if (envioEmAndamento === meuEnvio) envioEmAndamento = null;
+        sincronizarBotaoEnviar();
+        fecharGuardaEnvio(guarda);
+      }
+      /* A fala da resposta (com a MESMA protecao do envio por texto). */
+      if (dados) {
+        /* (todo 5) O TURNO SUPERVADO: um envio mais novo (ou uma
+         * interrupcao) invalidam a fala deste turno. */
+        var superado = minhaGeracao !== envioGeracao || meuToken !== falaTutoraToken;
+        var ligado = lerAutoplayAtual();
+        if (!superado && shouldAutoplayTutor("text", ligado)) {
+          try {
+            await tocarTutor(dados);
+          } catch (e) {
+            definirPillEstado("pronta");
+            avisarToqueParaOuvir();
+          }
+        } else {
+          avisarToqueParaOuvir();
+        }
+      }
+    });
+  }
+
+  initSegurarParaFalar();
+  initAvatar3D();
+
+  document.querySelectorAll(".chip-resgate").forEach(function (chip) {
+    chip.addEventListener("click", function () {
+      var texto = chip.getAttribute("data-quick-text") || "";
+      var inp = $("message-input");
+      if (!inp || !texto) return;
+      inp.value = texto;
+      salvarTextoArmazenado(armazenamentoLocal(), RASCUNHO_MENSAGEM_CHAVE, texto);
+      var btnSend = $("send-btn");
+      if (btnSend) btnSend.click();
+    });
+  });
+
+  if (typeof document !== "undefined" && document.addEventListener) {
+    document.addEventListener("click", function (ev) {
+      if (popoverPalavraAtual && !popoverPalavraAtual.contains(ev.target)) {
+        fecharPopoverPalavra();
+      }
+    });
+  }
+}
+
+function initWizardOnboarding() {
+  var form = $("form-onboarding");
+  if (!form) return;
+  var steps = Array.prototype.slice.call(form.querySelectorAll(".wizard-step"));
+  if (!steps.length) return;
+  var passoAtual = 0;
+  var mostrarTodos = false;
+
+  document.querySelectorAll(".opcoes-cards[data-sync-select]").forEach(function (grupo) {
+    var selectId = grupo.getAttribute("data-sync-select");
+    var sel = $(selectId);
+    if (!sel) return;
+    function syncCards() {
+      grupo.querySelectorAll(".opcao-card").forEach(function (card) {
+        card.setAttribute("aria-pressed", card.getAttribute("data-value") === sel.value ? "true" : "false");
+      });
+    }
+    grupo.querySelectorAll(".opcao-card").forEach(function (card) {
+      card.addEventListener("click", function () {
+        var val = card.getAttribute("data-value") || "";
+        sel.value = sel.value === val ? "" : val;
+        syncCards();
+      });
+    });
+    sel.addEventListener("change", syncCards);
+    syncCards();
+  });
+
+  var btnVoltar = $("btn-wizard-voltar");
+  var btnProximo = $("btn-wizard-proximo");
+  var btnVerTodos = $("btn-wizard-ver-todos");
+  var textoPasso = $("wizard-passo-texto");
+  var barraPasso = $("wizard-progresso-barra");
+
+  function renderWizard() {
+    steps.forEach(function (sec, idx) {
+      sec.classList.toggle("oculto", !mostrarTodos && idx !== passoAtual);
+    });
+    if (btnVoltar) btnVoltar.classList.toggle("oculto", mostrarTodos || passoAtual === 0);
+    if (btnProximo) btnProximo.classList.toggle("oculto", mostrarTodos || passoAtual >= steps.length - 1);
+    if (textoPasso) {
+      textoPasso.textContent = mostrarTodos
+        ? "Todos os passos"
+        : ("Passo " + (passoAtual + 1) + " de " + steps.length);
+    }
+    if (barraPasso) {
+      var pct = mostrarTodos ? 100 : Math.round(((passoAtual + 1) / steps.length) * 100);
+      barraPasso.style.width = pct + "%";
+    }
+    if (btnVerTodos) {
+      btnVerTodos.textContent = mostrarTodos ? "Modo passo a passo" : "Ver tudo de uma vez";
+    }
+  }
+
+  if (btnVoltar) {
+    btnVoltar.addEventListener("click", function () {
+      if (passoAtual > 0) { passoAtual -= 1; renderWizard(); }
+    });
+  }
+  if (btnProximo) {
+    btnProximo.addEventListener("click", function () {
+      if (passoAtual < steps.length - 1) { passoAtual += 1; renderWizard(); }
+    });
+  }
+  if (btnVerTodos) {
+    btnVerTodos.addEventListener("click", function () {
+      mostrarTodos = !mostrarTodos;
+      renderWizard();
+    });
+  }
+  renderWizard();
+}
+
 /* ---------------- inicializacao por pagina ---------------- */
 
 async function init() {
+  initTema();
   /* R4: PWA — registra o SW em toda pagina (feature-detect, so contexto
    * seguro); falha nunca quebra o app. */
   registrarServiceWorker(
@@ -7256,6 +10083,7 @@ async function init() {
   if (btnSair) btnSair.addEventListener("click", sair);
 
   if ($("form-login") || $("form-registro")) {
+    initTabsLogin();
     await initLogin();
     return;
   }
@@ -7270,13 +10098,31 @@ async function init() {
   /* R2: onboarding pendente redireciona (exceto na propria pagina). */
   if ($("form-onboarding")) {
     await initOnboarding();
+    initWizardOnboarding();
     return;
   }
   if (!(await exigirOnboardingConcluido())) return;
 
   if (ehHome) await initHome();
   if ($("privacidade-provedor-atual")) await initPrivacidade();
-  if ($("chat-messages")) await initChat();
+  if ($("chat-messages")) {
+    initControlesConversaV3();
+    await initChat();
+    try {
+      var qsAuto = typeof window !== "undefined" && window.location && window.location.search
+        ? new URLSearchParams(window.location.search) : null;
+      if (qsAuto && qsAuto.get("autostart") === "1"
+        && (qsAuto.get("scenario") || qsAuto.get("topic"))) {
+        comecarConversa();
+      } else {
+        var listaJaTem = $("chat-messages");
+        var atalhosInit = $("voz-atalhos-inicio");
+        if (atalhosInit && listaJaTem && listaJaTem.querySelector(".balao-tutor")) {
+          atalhosInit.classList.add("oculto");
+        }
+      }
+    } catch (eAuto) { /* segue sem autostart */ }
+  }
   if ($("trilha-unidades")) await initPlano();
   else if ($("progresso-lista")) { ligarRetryProgresso(); await carregarProgresso(); await initConfiguracoes(); }
 }
@@ -7343,6 +10189,10 @@ if (typeof module !== "undefined" && module.exports) {
     copyModoConversa: copyModoConversa,
     modeMainText: modeMainText,
     modeMainLang: modeMainLang,
+    dividirTextoEmPedacos: dividirTextoEmPedacos,
+    MAX_CARACTERES_TTS: MAX_CARACTERES_TTS,
+    resolverEmocaoPayload: resolverEmocaoPayload,
+    decidirAcaoFalarAgora: decidirAcaoFalarAgora,
     PLANO_HOJE_TITULO: PLANO_HOJE_TITULO,
     tituloDoPlano: tituloDoPlano,
     metaDoPlano: metaDoPlano,

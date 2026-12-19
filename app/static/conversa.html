@@ -3,110 +3,425 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Conversar com a Mia — Tutora de inglês</title>
-<link rel="stylesheet" href="/static/style.css">
+<title>Conversar com a Mia — Odddi</title>
+<link rel="stylesheet" href="/static/style.css?v=7">
 <meta name="theme-color" content="#1f3a5f">
 <link rel="manifest" href="/manifest.webmanifest">
 <link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
 <link rel="icon" href="/static/icons/icon-192.png" type="image/png">
 </head>
 <body>
-<header class="topo">
-  <span class="marca">Tutora de inglês</span>
+<header class="topo topo-chat">
+  <a class="marca" href="/">
+    <span class="marca-dot" aria-hidden="true">M</span>
+    <span>Odddi</span>
+  </a>
   <nav aria-label="Navegação principal">
-    <a href="/">Início</a>
-    <a href="/conversa" aria-current="page">Conversar</a>
-    <a href="/plano">Plano</a>
-    <a href="/progresso">Progresso</a>
-    <a href="/privacidade">Privacidade</a>
+    <a class="nav-dup" href="/">Início</a>
+    <a class="nav-dup" href="/plano">Plano</a>
+    <a class="nav-dup" href="/progresso">Progresso</a>
+    <a href="/privacidade" class="nav-dup">Privacidade</a>
+    <button type="button" id="btn-tema" class="btn-tema" aria-label="Alternar tema claro ou escuro" title="Alternar tema">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/></svg>
+    </button>
     <button type="button" id="btn-sair">Sair</button>
   </nav>
 </header>
-<main class="pagina-chat">
-  <h1>Conversa com a Mia</h1>
-  <p id="conversa-subtitulo">A Mia conversa em português e ensina as frases em inglês.</p>
 
-  <div class="linha-acoes" role="group" aria-label="Modo da conversa com a Mia">
-    <button type="button" class="secundario modo-conversa-btn selecionado" data-conversation-mode="aprender" id="modo-aprender-btn" aria-pressed="true">Aprender com ajuda em português</button>
-    <button type="button" class="secundario modo-conversa-btn" data-conversation-mode="praticar" id="modo-praticar-btn" aria-pressed="false">Praticar inglês com ajuda</button>
-    <button type="button" class="secundario modo-conversa-btn" data-conversation-mode="imersao" id="modo-imersao-btn" aria-pressed="false">Imersão em inglês</button>
+<main class="pagina-chat foco-voz" id="main-conversa">
+  <div class="chat-topbar">
+    <div class="chat-topbar-identidade">
+      <h1 class="chat-titulo-compacto">Conversa com a Mia</h1>
+      <p id="conversa-subtitulo" class="sr-only">A Mia é sua professora de inglês: ensina regras, pronúncia e pede para você repetir em voz alta.</p>
+    </div>
+    <div class="foco-alternador" role="tablist" aria-label="Modo de interação">
+      <button type="button" class="foco-btn" id="btn-foco-voz" role="tab" aria-pressed="true" aria-selected="true">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        <span>Voz</span>
+      </button>
+      <button type="button" class="foco-btn" id="btn-foco-chat" role="tab" aria-pressed="false" aria-selected="false">
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+        <span>Texto</span>
+      </button>
+    </div>
+    <button type="button" id="btn-repetir-fala" class="secundario btn-icone" aria-label="Repetir a última fala da Mia" title="Ouvir novamente a última fala, sem gerar novo áudio">
+      <span aria-hidden="true">🔊</span>
+      <span>Repetir</span>
+    </button>
+    <button type="button" id="btn-abrir-drawer" class="secundario btn-icone" aria-haspopup="dialog" aria-controls="conversa-drawer" aria-expanded="false" title="Modos, cenários e ajustes">
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="10" cy="18" r="2" fill="currentColor"/></svg>
+      <span>Opções</span>
+    </button>
   </div>
 
-  <div class="linha-acoes">
-    <label for="lista-sessoes">Conversa:</label>
-    <select id="lista-sessoes" style="flex:1 1 200px"></select>
-    <button type="button" id="btn-nova-conversa" class="secundario">Nova conversa</button>
-    <button type="button" id="btn-encerrar-conversa" class="secundario oculto">Encerrar conversa</button>
-  </div>
   <p id="rascunho-aviso" class="aviso oculto" role="status"></p>
   <p id="aviso-contexto-inseguro" class="aviso oculto" role="status">
     O microfone do navegador exige conexão segura — nesta página ele não vai funcionar.
     Veja o <a href="/privacidade#android-access">guia de acesso Android</a> para usar a voz no celular.
   </p>
 
-  <section class="cartao" id="pre-chat" aria-labelledby="titulo-pre-chat">
-    <div class="linha-acoes">
-      <h2 id="titulo-pre-chat">Como começar?</h2>
-      <button type="button" id="pre-chat-toggle" class="secundario" aria-expanded="true" aria-controls="pre-chat-corpo">Recolher</button>
+  <!-- ABA 1: PALCO DE VOZ AO VIVO -->
+  <section class="voz-palco" id="voz-painel" aria-labelledby="titulo-voz-continua">
+    <h2 id="titulo-voz-continua" class="sr-only">Conversa por voz contínua</h2>
+    <p id="voz-preambulo" class="sr-only">A Mia vai ouvir você. Toque em iniciar, fale normalmente e espere a resposta dela — sem apertar botões a cada frase. O microfone só fica ligado enquanto a escuta estiver ativa; pausar, encerrar ou trocar de aba desliga.</p>
+
+    <div class="voz-palco-centro" id="voz-centro-visual">
+      <div id="voz-avatar" class="voz-avatar estado-desligado" role="img" aria-label="Mia, sua tutora">
+        <div class="mia-halo" aria-hidden="true"></div>
+        <svg class="mia-face-svg" viewBox="0 0 220 220" aria-hidden="true">
+          <defs>
+            <radialGradient id="mia-corpo-grad" cx="35%" cy="28%" r="72%">
+              <stop offset="0%" stop-color="#ffa88e"/>
+              <stop offset="55%" stop-color="#f26b57"/>
+              <stop offset="100%" stop-color="#d94635"/>
+            </radialGradient>
+            <linearGradient id="mia-barriga-grad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stop-color="#fff4ee"/>
+              <stop offset="100%" stop-color="#ffe1d6"/>
+            </linearGradient>
+            <clipPath id="mia-boca-clip">
+              <ellipse id="mia-boca-clip-el" cx="110" cy="127" rx="7.2" ry="2.8"/>
+            </clipPath>
+          </defs>
+
+          <!-- Sombra suave no chão -->
+          <ellipse class="mia-sombra" cx="110" cy="196" rx="48" ry="9"/>
+
+          <g class="mia-cabeca">
+            <!-- Orelhinhas fofas no topo -->
+            <g class="mia-orelha mia-orelha-esq">
+              <ellipse cx="68" cy="60" rx="14" ry="22" transform="rotate(-18 68 60)" fill="url(#mia-corpo-grad)"/>
+              <ellipse cx="69" cy="61" rx="7" ry="12" transform="rotate(-18 69 61)" fill="#ffd8cc" opacity="0.7"/>
+            </g>
+            <g class="mia-orelha mia-orelha-dir">
+              <ellipse cx="152" cy="60" rx="14" ry="22" transform="rotate(18 152 60)" fill="url(#mia-corpo-grad)"/>
+              <ellipse cx="151" cy="61" rx="7" ry="12" transform="rotate(18 151 61)" fill="#ffd8cc" opacity="0.7"/>
+            </g>
+
+            <!-- Bracinhos / patinhas fofas -->
+            <ellipse class="mia-bracinho mia-bracinho-esq" cx="46" cy="134" rx="12" ry="16" transform="rotate(24 46 134)" fill="url(#mia-corpo-grad)"/>
+            <ellipse class="mia-bracinho mia-bracinho-dir" cx="174" cy="134" rx="12" ry="16" transform="rotate(-24 174 134)" fill="url(#mia-corpo-grad)"/>
+
+            <!-- Corpo mochi arredondado -->
+            <path class="mia-corpo-forma" d="M50 124 C50 64, 170 64, 170 124 C170 166, 146 184, 110 184 C74 184, 50 166, 50 124 Z" fill="url(#mia-corpo-grad)"/>
+
+            <!-- Rosto / barriguinha clara -->
+            <ellipse cx="110" cy="126" rx="46" ry="38" fill="url(#mia-barriga-grad)"/>
+
+            <!-- Brilho fofinho no topo -->
+            <ellipse cx="88" cy="78" rx="16" ry="6" transform="rotate(-14 88 78)" fill="#ffffff" opacity="0.32"/>
+
+            <!-- Bochechas coradas -->
+            <ellipse class="mia-blush" cx="76" cy="118" rx="9" ry="5.5"/>
+            <ellipse class="mia-blush" cx="144" cy="118" rx="9" ry="5.5"/>
+
+            <!-- Sobrancelhas fofas -->
+            <path class="mia-sobrancelha mia-sobrancelha-esq" d="M77 95 Q85 90 93 94"/>
+            <path class="mia-sobrancelha mia-sobrancelha-dir" d="M127 94 Q135 90 143 95"/>
+
+            <!-- Olhos grandes expressivos -->
+            <g class="mia-olhos">
+              <g class="mia-olho mia-olho-esq">
+                <ellipse class="mia-pupila-base" cx="85" cy="108" rx="9.2" ry="11"/>
+                <circle class="mia-brilho" cx="88.2" cy="103.8" r="3.4"/>
+                <circle class="mia-brilho" cx="82.5" cy="111.5" r="1.5"/>
+                <ellipse class="mia-palpebra" cx="85" cy="108" rx="11" ry="12.5"/>
+              </g>
+              <g class="mia-olho mia-olho-dir">
+                <ellipse class="mia-pupila-base" cx="135" cy="108" rx="9.2" ry="11"/>
+                <circle class="mia-brilho" cx="138.2" cy="103.8" r="3.4"/>
+                <circle class="mia-brilho" cx="132.5" cy="111.5" r="1.5"/>
+                <ellipse class="mia-palpebra" cx="135" cy="108" rx="11" ry="12.5"/>
+              </g>
+            </g>
+
+            <!-- Boca repouso: sorriso fofo minimalista -->
+            <path class="mia-boca-sorriso" d="M100 124 Q110 132 120 124"/>
+
+            <!-- Boca falando: pequena e proporcional -->
+            <g class="mia-boca-fala-grupo">
+              <ellipse id="mia-boca-fala" class="mia-boca-fala" cx="110" cy="127" rx="7.2" ry="2.8"/>
+              <g clip-path="url(#mia-boca-clip)">
+                <ellipse cx="110" cy="131.5" rx="5" ry="2.6" fill="#ff9e9e"/>
+              </g>
+            </g>
+          </g>
+        </svg>
+        <div id="mia-3d-stage" class="mia-3d-stage oculto" aria-hidden="true"></div>
+        <span id="mia-3d-loading" class="mia-3d-loading oculto" aria-live="polite">Carregando Mia 3D…</span>
+        <span class="voz-barras" aria-hidden="true"><i></i><i></i><i></i></span>
+      </div>
+
+      <p id="voz-estado" class="voz-estado" role="status" aria-live="polite">Microfone desligado</p>
+      <p id="voz-dica" class="aviso voz-dica-limpa" role="status"></p>
+      <p id="voz-erro" class="erro" role="alert"></p>
+
+      <div id="voz-legenda-mia" class="voz-legenda-mia oculto" aria-live="polite">
+        <p id="voz-aula-badge" class="voz-aula-badge oculto"></p>
+        <p id="voz-legenda-texto"></p>
+        <p id="voz-alvo-en" class="oculto"></p>
+        <p id="voz-correcao-pill" class="voz-correcao-pill oculto"></p>
+        <div class="voz-legenda-acoes">
+          <button type="button" id="btn-voz-pular" class="voz-pular-btn oculto">⏭️ Pode passar</button>
+        </div>
+      </div>
+      <p id="voz-transcricao-atual" class="voz-transcricao-pill oculto" aria-live="polite"></p>
+
+      <div id="voz-atalhos-inicio" class="voz-atalhos-inicio" aria-label="Escolha o tipo de aula com a Professora Mia">
+        <button type="button" class="chip-atalho-voz" data-lesson-type="aula">🎯 Aula guiada</button>
+        <button type="button" class="chip-atalho-voz" data-lesson-type="repeticao">🗣️ Repetir e pronunciar</button>
+        <button type="button" class="chip-atalho-voz" data-lesson-type="gramatica">📘 Aprender uma regra</button>
+        <button type="button" class="chip-atalho-voz" data-lesson-type="simulacao" data-scenario="cafe">🎭 Simular situação</button>
+      </div>
+    </div>
+
+    <div class="voz-dock">
+      <div class="linha-acoes voz-acoes">
+        <button type="button" id="btn-voz-iniciar">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+          Iniciar conversa por voz
+        </button>
+        <button type="button" id="btn-segurar-falar" class="secundario btn-segurar-falar" title="Segure para falar e solte para enviar">
+          🎙️ Segure para falar
+        </button>
+        <button type="button" id="btn-voz-pausar" class="secundario oculto">Pausar</button>
+        <button type="button" id="btn-voz-retomar" class="secundario oculto">Retomar</button>
+        <button type="button" id="btn-voz-encerrar" class="perigo oculto">Encerrar</button>
+        <button type="button" id="btn-voz-cancelar" class="perigo oculto">Cancelar</button>
+      </div>
+      <div id="voz-erro-acoes" class="linha-acoes voz-acoes oculto">
+        <button type="button" id="btn-voz-retry">Tentar novamente</button>
+        <button type="button" id="btn-voz-falar-de-novo" class="secundario">Falar de novo</button>
+      </div>
+      <button type="button" id="btn-voz-ver-completa" class="voz-link-discreto" aria-expanded="false" aria-controls="chat-messages">ver conversa completa</button>
+    </div>
+    <ol id="voz-historico-compacto" class="voz-historico oculto" aria-label="Resumo dos últimos turnos por voz"></ol>
+  </section>
+
+  <!-- ABA 2: CHAT DE TEXTO PURO -->
+  <section class="aba-texto-wrap" id="aba-texto-wrap" aria-label="Conversa por texto">
+    <div id="chat-messages" aria-live="polite"></div>
+
+    <section class="cartao oculto" id="runner-passo" aria-labelledby="titulo-runner">
+      <div class="linha-acoes">
+        <h2 id="titulo-runner">Passo de hoje</h2>
+        <span id="runner-unidade" class="selo-confianca oculto"></span>
+        <span id="runner-tipo" class="selo-confianca oculto"></span>
+      </div>
+      <p id="runner-aviso-unidade" class="aviso oculto" role="alert"></p>
+      <div class="linha-acoes">
+        <button type="button" id="btn-trocar-unidade" class="secundario oculto">Encerrar a atual e começar outra</button>
+      </div>
+      <div class="linha-acoes">
+        <label for="runner-unidade-select">Outra unidade:</label>
+        <select id="runner-unidade-select" style="flex:1 1 200px"></select>
+      </div>
+      <p id="runner-can-do"></p>
+      <p id="runner-enunciado"></p>
+      <div id="runner-derivado" class="cartao-frase oculto">
+        <p>O que falta para dominar esta unidade:</p>
+        <p id="runner-derivado-status"></p>
+        <p id="runner-derivado-motivo"></p>
+        <p id="runner-derivado-passos"></p>
+      </div>
+      <div id="runner-modelo" class="cartao-frase oculto">
+        <p>Frase de apoio:</p>
+        <p id="runner-modelo-frase"></p>
+        <p id="runner-modelo-banco"></p>
+        <p id="runner-modelo-dica" class="aviso"></p>
+      </div>
+      <div id="runner-srs" class="cartao-frase oculto">
+        <p>Palavra em inglês:</p>
+        <p id="runner-srs-palavra"></p>
+        <p id="runner-srs-aviso" class="aviso"></p>
+      </div>
+      <label for="runner-resposta">Sua resposta</label>
+      <textarea id="runner-resposta" rows="2" placeholder="Escreva a resposta do passo — em português ou em inglês."></textarea>
+      <div class="linha-acoes">
+        <button type="button" id="btn-enviar-passo">Enviar resposta</button>
+        <span id="runner-estado" class="selo-confianca" role="status" aria-live="polite"></span>
+      </div>
+      <p id="runner-degrau" class="aviso"></p>
+      <p id="runner-erro" class="erro" role="alert"></p>
+      <p id="runner-feedback" class="aviso" role="status"></p>
+      <div id="runner-acoes" class="linha-acoes oculto">
+        <button type="button" id="btn-tentar-de-novo">Tentar de novo</button>
+        <button type="button" id="btn-seguir-sem-corrigir" class="secundario">Seguir sem corrigir</button>
+      </div>
+      <div class="linha-acoes">
+        <button type="button" id="btn-encerrar-sessao" class="secundario">Encerrar sessão</button>
+        <span id="runner-sessao-status" class="aviso" role="status"></span>
+      </div>
+    </section>
+
+    <section class="cartao oculto" id="resumo-sessao" aria-labelledby="titulo-resumo">
+      <h2 id="titulo-resumo">Resumo da conversa</h2>
+      <div id="resumo-conteudo"></div>
+      <div class="linha-acoes">
+        <a class="botao-link secundario-link" href="/plano#revisao">Revisar frases corrigidas</a>
+        <button type="button" id="btn-nova-conversa-resumo" class="secundario">Nova conversa</button>
+      </div>
+      <p id="resumo-feedback" class="aviso" role="status"></p>
+    </section>
+
+    <section class="cartao oculto" id="painel-transcricao" aria-labelledby="titulo-transcricao">
+      <h2 id="titulo-transcricao">Sua fala transcrita</h2>
+      <p>
+        <span id="confidence-badge" class="selo-confianca oculto"></span>
+        <span id="transcript-lang" class="aviso"></span>
+      </p>
+      <p id="transcript-aviso-confirmacao" class="aviso oculto">
+        Confiança baixa: confira o texto antes de enviar. Ele nunca é enviado sozinho.
+      </p>
+      <label for="transcript-box">Transcrição (você pode editar antes de enviar)</label>
+      <textarea id="transcript-box" rows="3" placeholder="A transcrição da sua fala aparece aqui para você conferir e editar."></textarea>
+      <div class="linha-acoes">
+        <button type="button" id="transcript-confirm-btn" class="oculto">Confirmo o texto acima</button>
+        <button type="button" id="transcript-send-btn">Enviar transcrição</button>
+        <button type="button" id="transcript-cancel-btn" class="perigo">Cancelar e regravar</button>
+      </div>
+    </section>
+
+    <details class="cartao composer" id="voz-ou-digite" open aria-label="Enviar mensagem">
+      <summary id="voz-ou-digite-titulo">Escrever para a Mia (ou digite)</summary>
+      <div class="chips-resgate" aria-label="Atalhos de ajuda rápida">
+        <button type="button" class="chip-resgate" data-quick-text="Não entendi, pode explicar em português?">Não entendi</button>
+        <button type="button" class="chip-resgate" data-quick-text="Como eu respondo isso em inglês?">Como eu respondo?</button>
+        <button type="button" class="chip-resgate" data-quick-text="Explica em português, por favor.">Explica em português</button>
+      </div>
+      <div id="chat-pendente" class="chat-pendente oculto" aria-live="polite">
+        <span id="chat-pendente-texto">Enviando… 0s</span>
+        <button type="button" id="chat-cancelar-btn" class="perigo">Cancelar envio</button>
+      </div>
+      <p id="chat-erro" class="erro oculto-vazio" role="alert"></p>
+      <div class="linha-acoes composer-status-row">
+        <span id="estado-pill" class="selo-confianca pill-ocioso" role="status" aria-live="polite">Pronta para ouvir</span>
+        <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
+      </div>
+      <label for="message-input" id="message-label" class="sr-only">Sua mensagem em português ou inglês</label>
+      <div class="composer-linha-principal">
+        <textarea id="message-input" rows="1" placeholder="O que você quer dizer? Fale ou escreva em português ou inglês — sem vergonha."></textarea>
+        <button type="button" id="mic-btn" aria-label="Gravar áudio" class="secundario btn-mic-compacto" title="Enviar mensagem de áudio">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/></svg>
+        </button>
+        <button type="button" id="send-btn">Enviar</button>
+      </div>
+      <div class="linha-acoes composer-gravacao-row">
+        <button type="button" id="mic-cancel-btn" class="perigo oculto">Cancelar gravação</button>
+        <span id="gravacao-status" class="aviso" role="status" aria-live="polite"></span>
+      </div>
+      <p id="stt-erro" class="erro oculto-vazio" role="alert"></p>
+    </details>
+
+    <!-- (todo 3) O controle de barge-in fica FORA do <details id="voz-ou-digite">:
+     * o compositor e colapsado durante a conversa continua (iniciarConversaVoz
+     * remove o atributo "open"), entao um botao dentro dele ficaria invisivel
+     * exatamente quando o aluno precisa dele. -->
+    <div class="linha-acoes"><button type="button" id="btn-falar-agora-texto" class="secundario btn-falar-agora oculto" title="Interromper a fala da Mia e falar agora" aria-label="Interromper a fala da Mia e falar agora">🎙️ Falar agora</button></div>
+  </section>
+</main>
+
+<!-- DRAWER LATERAL DE OPÇÕES (FECHADO POR PADRÃO) -->
+<div id="conversa-drawer-backdrop" class="drawer-backdrop oculto" aria-hidden="true"></div>
+<aside id="conversa-drawer" class="drawer-painel oculto" role="dialog" aria-modal="true" aria-labelledby="drawer-titulo">
+  <div class="drawer-cabecalho">
+    <h2 id="drawer-titulo">Opções da conversa</h2>
+    <button type="button" id="btn-fechar-drawer" class="secundario btn-icone" aria-label="Fechar opções">✕</button>
+  </div>
+
+  <div class="drawer-bloco">
+    <h3>Modo da Mia</h3>
+    <p id="drawer-subtitulo-modo" class="aviso">A Mia conversa em português e ensina as frases em inglês.</p>
+    <div class="modo-segmented drawer-modos" role="group" aria-label="Modo da conversa com a Mia">
+      <button type="button" class="modo-conversa-btn selecionado" data-conversation-mode="aprender" id="modo-aprender-btn" aria-pressed="true">Aprender com ajuda em português</button>
+      <button type="button" class="modo-conversa-btn" data-conversation-mode="praticar" id="modo-praticar-btn" aria-pressed="false">Praticar inglês com ajuda</button>
+      <button type="button" class="modo-conversa-btn" data-conversation-mode="imersao" id="modo-imersao-btn" aria-pressed="false">Imersão em inglês</button>
+    </div>
+    <div class="linha-acoes" style="margin-top:8px; justify-content:space-between;">
+      <span class="aviso">Velocidade da fala:</span>
+      <button type="button" id="btn-velocidade-voz" class="secundario btn-icone" title="Alternar velocidade da fala da Mia" aria-pressed="false">1.0x</button>
+    </div>
+    <div class="linha-acoes" style="margin-top:8px; justify-content:space-between;">
+      <span class="aviso">Visual da Mia:</span>
+      <button type="button" id="btn-avatar-modo" class="secundario btn-icone" aria-pressed="true" title="Alternar entre Seu Avatar 3D, VRoid 3D, Julia 3D e Mascote 2D">Seu Avatar 3D</button>
+    </div>
+  </div>
+
+  <section class="drawer-bloco" id="pre-chat" aria-labelledby="titulo-pre-chat">
+    <div class="linha-acoes" style="justify-content:space-between;">
+      <h3 id="titulo-pre-chat" style="margin:0;">Cenário ou tema</h3>
+      <button type="button" id="pre-chat-toggle" class="secundario" style="min-height:36px; padding:4px 10px; font-size:0.84rem;" aria-expanded="true" aria-controls="pre-chat-corpo">Recolher</button>
     </div>
     <div id="pre-chat-corpo">
-      <div class="linha-acoes" role="group" aria-label="Modo da conversa">
+      <div class="linha-acoes" role="group" aria-label="Modo da conversa" style="margin-top:8px;">
         <button type="button" id="modo-livre-btn" class="secundario" aria-pressed="true">Livre</button>
         <button type="button" id="modo-guiada-btn" class="secundario" aria-pressed="false">Guiada</button>
       </div>
-      <p>Tema:</p>
-      <div class="linha-acoes" id="topico-chips">
+      <div class="linha-acoes" id="topico-chips" style="margin-top:8px;">
         <button type="button" class="secundario topico-chip" data-topic="Viagem">Viagem</button>
         <button type="button" class="secundario topico-chip" data-topic="Trabalho">Trabalho</button>
         <button type="button" class="secundario topico-chip" data-topic="Dia a dia">Dia a dia</button>
         <button type="button" class="secundario topico-chip" data-topic="Comida">Comida</button>
         <button type="button" class="secundario topico-chip" data-topic="Hobbies">Hobbies</button>
       </div>
-      <label for="topico-personalizado">Tema personalizado</label>
-      <input type="text" id="topico-personalizado" maxlength="120" placeholder="Ex.: minha viagem para o Japão">
-      <div id="cenario-wrap" class="oculto">
-        <label for="cenario-select">Cenário guiado</label>
-        <select id="cenario-select">
-          <option value="">Escolha um cenário</option>
-          <option value="entrevista">Entrevista de emprego</option>
-          <option value="restaurante">Restaurante</option>
-          <option value="viagem">Viagem</option>
-          <option value="apresentacao">Apresentação pessoal</option>
-          <option value="compras">Compras</option>
-          <option value="hotel">Hotel</option>
-        </select>
+      <label for="topico-personalizado" style="display:block; margin-top:8px;">Tema personalizado
+        <input type="text" id="topico-personalizado" maxlength="120" placeholder="Ex.: minha viagem para o Japão">
+      </label>
+      <div id="cenario-wrap" class="oculto" style="margin-top:8px;">
+        <label for="cenario-select">Cenário guiado
+          <select id="cenario-select">
+            <option value="">Escolha um cenário</option>
+            <option value="cafe">Pedindo um café</option>
+            <option value="amigos">Papo com amigos</option>
+            <option value="restaurante">Restaurante</option>
+            <option value="viagem">Viagem</option>
+            <option value="imigracao">Imigração no aeroporto</option>
+            <option value="hotel">Hotel</option>
+            <option value="compras">Compras</option>
+            <option value="apresentacao">Apresentação pessoal</option>
+            <option value="entrevista">Entrevista de emprego</option>
+            <option value="reclamacao">Resolvendo um problema</option>
+            <option value="medico">Farmácia e saúde</option>
+          </select>
+        </label>
       </div>
       <p id="pre-chat-erro" class="erro" role="alert"></p>
-      <button type="button" id="btn-comecar-conversa">Começar a conversar</button>
+      <button type="button" id="btn-comecar-conversa" style="margin-top:6px; width:100%;">Começar a conversar</button>
     </div>
   </section>
 
-  <section class="cartao" id="voz-painel" aria-labelledby="titulo-voz-continua">
-    <h2 id="titulo-voz-continua">Conversa por voz contínua</h2>
-    <p id="voz-preambulo">A Mia vai ouvir você. Toque em iniciar, fale normalmente e espere a resposta dela — sem apertar botões a cada frase. O microfone só fica ligado enquanto a escuta estiver ativa; pausar, encerrar ou trocar de aba desliga.</p>
-    <div class="voz-centro" id="voz-centro-visual">
-      <div id="voz-avatar" class="voz-avatar estado-desligado" role="img" aria-label="Mia, sua tutora">
-        <span aria-hidden="true">M</span>
-        <span class="voz-barras" aria-hidden="true"><i></i><i></i><i></i></span>
-      </div>
-      <p id="voz-estado" class="voz-estado" role="status" aria-live="polite">Microfone desligado</p>
-      <p id="voz-dica" class="aviso" role="status"></p>
-      <p id="voz-erro" class="erro" role="alert"></p>
-      <p id="voz-transcricao-atual" class="cartao-frase oculto" aria-live="polite"></p>
+  <div class="drawer-bloco">
+    <h3>Conversas salvas</h3>
+    <label for="lista-sessoes" class="sr-only">Conversa:</label>
+    <select id="lista-sessoes"></select>
+    <div class="linha-acoes" style="margin-top:8px;">
+      <button type="button" id="btn-nova-conversa" class="secundario">Nova conversa</button>
+      <button type="button" id="btn-encerrar-conversa" class="secundario oculto">Encerrar conversa</button>
     </div>
-    <div class="linha-acoes voz-acoes">
-      <button type="button" id="btn-voz-iniciar">Iniciar conversa por voz</button>
-      <button type="button" id="btn-voz-pausar" class="secundario oculto">Pausar</button>
-      <button type="button" id="btn-voz-retomar" class="secundario oculto">Retomar</button>
-      <button type="button" id="btn-voz-encerrar" class="perigo oculto">Encerrar</button>
-      <button type="button" id="btn-interromper-fala" class="secundario oculto">Interromper</button>
-      <button type="button" id="btn-voz-cancelar" class="perigo oculto">Cancelar</button>
+  </div>
+
+  <div class="drawer-bloco">
+    <h3>Áudio e microfone</h3>
+    <label class="rotulo-autoplay" for="autoplay-toggle">
+      <input type="checkbox" id="autoplay-toggle" checked> Ouvir tutor automaticamente
+    </label>
+    <p id="autoplay-decision" class="aviso" aria-live="polite">A tutora vai falar as respostas em voz alta.</p>
+    <div class="linha-acoes" style="margin-top:8px;">
+      <label for="stt-lang-select" style="width:100%;">Idioma da transcrição:
+        <select id="stt-lang-select">
+          <option value="auto" selected>Automático (pt/en)</option>
+          <option value="pt">Português</option>
+          <option value="en">English</option>
+        </select>
+      </label>
+      <label for="stt-provider-select" id="stt-provider-label" class="oculto" style="width:100%;">Transcrição:
+        <select id="stt-provider-select">
+          <option value="local">Local</option>
+          <option value="api" selected>API (teste)</option>
+        </select>
+      </label>
     </div>
-    <div id="voz-erro-acoes" class="linha-acoes oculto">
-      <button type="button" id="btn-voz-retry">Tentar novamente</button>
-      <button type="button" id="btn-voz-falar-de-novo" class="secundario">Falar de novo</button>
-    </div>
-    <details id="voz-ajustes">
+    <details id="voz-ajustes" style="margin-top:8px;">
       <summary>Ajustes avançados da escuta</summary>
       <div class="linha-acoes">
         <label for="voz-silencio-select">Silêncio para fim de fala:
@@ -125,147 +440,35 @@
         </label>
       </div>
     </details>
-    <ol id="voz-historico-compacto" class="voz-historico oculto" aria-label="Resumo dos últimos turnos por voz"></ol>
-    <button type="button" id="btn-voz-ver-completa" class="secundario" aria-expanded="true" aria-controls="chat-messages">ver conversa completa</button>
-  </section>
+  </div>
 
-  <section class="cartao" id="ladder-painel" aria-labelledby="titulo-ladder">
-    <h2 id="titulo-ladder">Nível do reparo</h2>
-    <p id="ladder-estado" role="status" aria-live="polite">Agora: Reformulação (degrau 1 de 4).</p>
-    <ol id="ladder-degraus" class="ladder-degraus" aria-label="Degraus do reparo"></ol>
-  </section>
-
-  <div id="chat-messages" aria-live="polite"></div>
-
-  <section class="cartao oculto" id="runner-passo" aria-labelledby="titulo-runner">
-    <div class="linha-acoes">
-      <h2 id="titulo-runner">Passo de hoje</h2>
-      <span id="runner-unidade" class="selo-confianca oculto"></span>
-      <span id="runner-tipo" class="selo-confianca oculto"></span>
-    </div>
-    <p id="runner-aviso-unidade" class="aviso oculto" role="alert"></p>
-    <div class="linha-acoes">
-      <button type="button" id="btn-trocar-unidade" class="secundario oculto">Encerrar a atual e começar outra</button>
-    </div>
-    <div class="linha-acoes">
-      <label for="runner-unidade-select">Outra unidade:</label>
-      <select id="runner-unidade-select" style="flex:1 1 200px"></select>
-    </div>
-    <p id="runner-can-do"></p>
-    <p id="runner-enunciado"></p>
-    <div id="runner-derivado" class="cartao-frase oculto">
-      <p>O que falta para dominar esta unidade:</p>
-      <p id="runner-derivado-status"></p>
-      <p id="runner-derivado-motivo"></p>
-      <p id="runner-derivado-passos"></p>
-    </div>
-    <div id="runner-modelo" class="cartao-frase oculto">
-      <p>Frase de apoio:</p>
-      <p id="runner-modelo-frase"></p>
-      <p id="runner-modelo-banco"></p>
-      <p id="runner-modelo-dica" class="aviso"></p>
-    </div>
-    <div id="runner-srs" class="cartao-frase oculto">
-      <p>Palavra em inglês:</p>
-      <p id="runner-srs-palavra"></p>
-      <p id="runner-srs-aviso" class="aviso"></p>
-    </div>
-    <label for="runner-resposta">Sua resposta</label>
-    <textarea id="runner-resposta" rows="2" placeholder="Escreva a resposta do passo — em português ou em inglês."></textarea>
-    <div class="linha-acoes">
-      <button type="button" id="btn-enviar-passo">Enviar resposta</button>
-      <span id="runner-estado" class="selo-confianca" role="status" aria-live="polite"></span>
-    </div>
-    <p id="runner-degrau" class="aviso"></p>
-    <p id="runner-erro" class="erro" role="alert"></p>
-    <p id="runner-feedback" class="aviso" role="status"></p>
-    <div id="runner-acoes" class="linha-acoes oculto">
-      <button type="button" id="btn-tentar-de-novo">Tentar de novo</button>
-      <button type="button" id="btn-seguir-sem-corrigir" class="secundario">Seguir sem corrigir</button>
-    </div>
-    <div class="linha-acoes">
-      <button type="button" id="btn-encerrar-sessao" class="secundario">Encerrar sessão</button>
-      <span id="runner-sessao-status" class="aviso" role="status"></span>
-    </div>
-  </section>
-
-  <section class="cartao oculto" id="resumo-sessao" aria-labelledby="titulo-resumo">
-    <h2 id="titulo-resumo">Resumo da conversa</h2>
-    <div id="resumo-conteudo"></div>
-    <div class="linha-acoes">
-      <a class="botao-link secundario-link" href="/plano#revisao">Revisar frases corrigidas</a>
-      <button type="button" id="btn-nova-conversa-resumo" class="secundario">Nova conversa</button>
-    </div>
-    <p id="resumo-feedback" class="aviso" role="status"></p>
-  </section>
-
-  <section class="cartao oculto" id="painel-transcricao" aria-labelledby="titulo-transcricao">
-    <h2 id="titulo-transcricao">Sua fala transcrita</h2>
-    <p>
-      <span id="confidence-badge" class="selo-confianca oculto"></span>
-      <span id="transcript-lang" class="aviso"></span>
-    </p>
-    <p id="transcript-aviso-confirmacao" class="aviso oculto">
-      Confiança baixa: confira o texto antes de enviar. Ele nunca é enviado sozinho.
-    </p>
-    <label for="transcript-box">Transcrição (você pode editar antes de enviar)</label>
-    <textarea id="transcript-box" rows="3" placeholder="A transcrição da sua fala aparece aqui para você conferir e editar."></textarea>
-    <div class="linha-acoes">
-      <button type="button" id="transcript-confirm-btn" class="oculto">Confirmo o texto acima</button>
-      <button type="button" id="transcript-send-btn">Enviar transcrição</button>
-      <button type="button" id="transcript-cancel-btn" class="perigo">Cancelar e regravar</button>
-    </div>
-  </section>
-
-  <details class="cartao composer" id="voz-ou-digite" open aria-label="Enviar mensagem">
-    <summary id="voz-ou-digite-titulo">ou digite</summary>
-    <div id="chat-pendente" class="chat-pendente oculto" aria-live="polite">
-      <span id="chat-pendente-texto">Enviando… 0s</span>
-      <button type="button" id="chat-cancelar-btn" class="perigo">Cancelar envio</button>
-    </div>
-    <p id="chat-erro" class="erro" role="alert"></p>
-    <div class="linha-acoes">
-      <span id="estado-pill" class="selo-confianca" role="status" aria-live="polite">Pronta para ouvir</span>
-    </div>
-    <button type="button" id="chat-retry-btn" class="secundario oculto">Tentar de novo</button>
-    <label for="message-input" id="message-label">Sua mensagem em português ou inglês</label>
-    <div class="linha-acoes">
-      <textarea id="message-input" rows="2" placeholder="O que você quer dizer? Fale ou escreva em português ou inglês — sem vergonha."></textarea>
-    </div>
-    <div class="linha-acoes">
-      <button type="button" id="mic-btn" aria-label="Gravar áudio">🎤 Gravar</button>
-      <button type="button" id="mic-cancel-btn" class="perigo oculto">Cancelar gravação</button>
-      <span id="gravacao-status" class="aviso" role="status" aria-live="polite"></span>
-      <label for="stt-lang-select">Idioma da transcrição:
-        <select id="stt-lang-select">
-          <option value="auto" selected>Automático (pt/en)</option>
-          <option value="pt">Português</option>
-          <option value="en">English</option>
-        </select>
-      </label>
-      <label for="stt-provider-select" id="stt-provider-label" class="oculto">Transcrição:
-        <select id="stt-provider-select">
-          <option value="local">Local</option>
-          <option value="api">API (teste)</option>
-        </select>
-      </label>
-      <button type="button" id="send-btn">Enviar</button>
-    </div>
-    <div class="linha-acoes">
-      <label class="rotulo-autoplay" for="autoplay-toggle">
-        <input type="checkbox" id="autoplay-toggle" checked> Ouvir tutor automaticamente
-      </label>
-      <span id="autoplay-decision" aria-live="polite">A tutora vai falar as respostas em voz alta.</span>
-    </div>
-    <p id="stt-erro" class="erro" role="alert"></p>
+  <details class="gaveta-discreta" id="ladder-gaveta">
+    <summary>
+      <span>Apoio pedagógico desta sessão</span>
+    </summary>
+    <section class="cartao" id="ladder-painel" aria-labelledby="titulo-ladder">
+      <h2 id="titulo-ladder">Nível do reparo</h2>
+      <p id="ladder-estado" role="status" aria-live="polite">Agora: Reformulação (degrau 1 de 4).</p>
+      <ol id="ladder-degraus" class="ladder-degraus" aria-label="Degraus do reparo"></ol>
+    </section>
   </details>
-</main>
+</aside>
+
 <nav class="nav-inferior" aria-label="Navegação principal">
-  <a href="/">Início</a>
-  <a href="/conversa" aria-current="page">Conversar</a>
-  <a href="/plano">Plano</a>
-  <a href="/progresso">Progresso</a>
+  <a href="/">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span>Início</span>
+  </a>
+  <a href="/plano">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+    <span>Plano</span>
+  </a>
+  <a href="/progresso">
+    <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+    <span>Progresso</span>
+  </a>
 </nav>
-<script src="/static/app.js"></script>
+<script src="/static/app.js?v=31"></script>
+<script type="module" src="/static/avatar3d/mia-bridge.mjs?v=11"></script>
 </body>
 </html>

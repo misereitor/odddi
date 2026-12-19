@@ -686,11 +686,11 @@ async function main() {
     assert.ok(!ctx.__slot("btn-segurar-falar").classList.contains("oculto"),
       "com a sessao pausada o PTT tem que aparecer");
 
-    /* (b) com a sessao RODANDO o PTT some. */
+    /* (b) com a sessao RODANDO o PTT CONTINUA: a captura e' manual. */
     ctx.voz.paused = false;
     ctx.sincronizarBotoesVoz();
-    assert.ok(ctx.__slot("btn-segurar-falar").classList.contains("oculto"),
-      "com a sessao rodando o PTT tem que sumir");
+    assert.ok(!ctx.__slot("btn-segurar-falar").classList.contains("oculto"),
+      "com a sessao rodando o PTT continua visivel (captura manual)");
 
     /* (c) sem sessao o PTT aparece. */
     ctx.voz.active = false;
@@ -1208,26 +1208,25 @@ def test_a_flag_de_output_tambem_e_identitario_scoped():
 # ------------------------------------------------------------------
 
 
-def test_a_visibilidade_do_ptt_espelha_a_regra_de_admissao():
-    """O PTT aparece quando nao ha sessao OU quando a sessao esta
-    pausada."""
+def test_o_ptt_fica_sempre_visivel_na_captura_manual():
+    """A captura e' manual: o botao nunca some enquanto a conversa roda."""
     js = _js()
     corpo = _corpo_de_funcao(js, "sincronizarBotoesVoz")
-    assert 'alternar("btn-segurar-falar", !voz.active || voz.paused);' in corpo, (
-        "a visibilidade do PTT tem que ser `!voz.active || voz.paused`"
+    assert 'alternar("btn-segurar-falar", true);' in corpo, (
+        "o PTT tem que ficar sempre visivel na captura manual"
     )
-    assert 'alternar("btn-segurar-falar", !voz.active);' not in corpo, (
+    assert 'alternar("btn-segurar-falar", !voz.active || voz.paused);' not in corpo, (
         "a visibilidade antiga do PTT nao pode sobrar"
     )
 
 
 def test_a_mutacao_com_a_visibilidade_antiga_do_ptt_faz_o_contrato_falhar():
-    """A visibilidade antiga (`!voz.active`) tem que fazer o contrato
-    falhar."""
+    """A visibilidade antiga (`!voz.active || voz.paused`) tem que fazer
+    o contrato falhar."""
     run = _rodar_mutado(
         "ptt",
-        'alternar("btn-segurar-falar", !voz.active || voz.paused);',
-        'alternar("btn-segurar-falar", !voz.active);',
+        'alternar("btn-segurar-falar", true);',
+        'alternar("btn-segurar-falar", false);',
     )
     assert run.returncode != 0, (
         "a mutacao (visibilidade antiga do PTT) NAO foi detectada: "

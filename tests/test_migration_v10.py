@@ -409,8 +409,8 @@ def test_v9_to_v10_idempotente_2x_preserva_linhas(v9_db):
     db.init_db()
     depois = _snapshot(v9_db)
 
-    assert meio["version"] == db.SCHEMA_USER_VERSION == 10
-    assert depois["version"] == 10
+    assert meio["version"] == db.SCHEMA_USER_VERSION
+    assert depois["version"] == db.SCHEMA_USER_VERSION
 
     # (2) contagem de linhas de cada tabela legada IDENTICA antes/depois.
     for tabela in ("users", "sessions", "learning_sessions", "messages",
@@ -443,7 +443,7 @@ def test_init_db_em_banco_ja_v10_e_noop(v9_db):
     db.init_db()
     db.init_db()
     depois = _snapshot(v9_db)
-    assert depois["version"] == 10
+    assert depois["version"] == db.SCHEMA_USER_VERSION
     assert antes["cols"] == depois["cols"]
     assert antes["master"] == depois["master"]
     assert antes["rows"] == depois["rows"]
@@ -873,7 +873,7 @@ def test_v9_to_v10_integrity_check_e_fk_check_ok(v9_db):
     try:
         assert conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert conn.execute("PRAGMA foreign_key_check").fetchall() == []
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION
     finally:
         conn.close()
 
@@ -925,7 +925,7 @@ def test_init_db_recusa_esquema_mais_novo(tmp_path, monkeypatch):
     path = tmp_path / "futuro.db"
     conn = sqlite3.connect(str(path))
     try:
-        conn.execute("PRAGMA user_version = 11")
+        conn.execute(f"PRAGMA user_version = {db.SCHEMA_USER_VERSION + 1}")
         conn.commit()
     finally:
         conn.close()
@@ -934,6 +934,6 @@ def test_init_db_recusa_esquema_mais_novo(tmp_path, monkeypatch):
         db.init_db()
     conn = sqlite3.connect(str(path))
     try:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 11
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == db.SCHEMA_USER_VERSION + 1
     finally:
         conn.close()

@@ -59,8 +59,10 @@ services:
       TTS_ENABLED: "0"
       # Endpoint/modelo do LLM FIXADOS no serviço `llm` INTERNO do projeto
       # de smoke (nao herdados do `.env` do host).
+      LLM_PROVIDER: "ollama"
       LLM_BASE_URL: "http://llm:11434"
       TUTOR_MODEL: "gemma4:12b"
+      TTS_PROVIDER: "kokoro"
       LLM_WARMUP: "1"
       ALLOW_REGISTRATION: "1"
 

@@ -63,7 +63,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 
-SCHEMA_USER_VERSION = 10
+SCHEMA_USER_VERSION = 12
 
 # Meta diaria de minutos do aluno (valor de LEITURA p/ linha ausente).
 # O DDL de user_learning mantem o literal 15 (o SQLite nao aceita
@@ -735,7 +735,7 @@ def _migrate_to_v10(conn, current: int) -> None:
 
 
 def init_db() -> None:
-    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (10).
+    """Migracao versionada idempotente ate SCHEMA_USER_VERSION (12).
 
     - v0/v1: cria users/sessions (auth) + tabelas v3 + v4 + v5.
     - v2 (schema inicial do Todo 5, divergente do plano): DROPa as
@@ -761,6 +761,7 @@ def init_db() -> None:
       a conversao UNICA dos `vocab` legados em oportunidades de
       revisao (vencidas E nao vencidas, `source='llm'` para legado sem
       origem). ADITIVA: nada e apagado, nada e reescrito.
+    - v11: cria as tabelas independentes da carreira e seu progresso.
     users/sessions (auth) nunca sao alterados.
 
     A v10 roda DENTRO de uma transacao EXPLICITA (BEGIN/COMMIT): o
@@ -826,6 +827,63 @@ def init_db() -> None:
         for ddl in _V9_INDEXES_DDL:
             conn.execute(ddl)
         _migrate_to_v10(conn, current)
+        for ddl in (
+            """CREATE TABLE IF NOT EXISTS career_levels (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, position INTEGER NOT NULL,
+                archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1)))""",
+            """CREATE TABLE IF NOT EXISTS career_units (
+                id TEXT PRIMARY KEY, level_id TEXT NOT NULL REFERENCES career_levels(id),
+                title TEXT NOT NULL, position INTEGER NOT NULL,
+                archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1)))""",
+            """CREATE TABLE IF NOT EXISTS career_lessons (
+                id TEXT PRIMARY KEY, unit_id TEXT NOT NULL REFERENCES career_units(id),
+                title TEXT NOT NULL, position INTEGER NOT NULL,
+                published_revision_id INTEGER REFERENCES career_revisions(id),
+                archived INTEGER NOT NULL DEFAULT 0 CHECK(archived IN (0, 1)))""",
+            """CREATE TABLE IF NOT EXISTS career_revisions (
+                id INTEGER PRIMARY KEY, lesson_id TEXT NOT NULL REFERENCES career_lessons(id),
+                content_json TEXT NOT NULL, created_at TEXT NOT NULL,
+                UNIQUE(id, lesson_id))""",
+            """CREATE TABLE IF NOT EXISTS career_progress (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                lesson_id TEXT NOT NULL REFERENCES career_lessons(id),
+                revision_id INTEGER NOT NULL,
+                cursor INTEGER NOT NULL DEFAULT 0 CHECK(cursor >= 0),
+                completed_at TEXT,
+                PRIMARY KEY(user_id, lesson_id),
+                FOREIGN KEY(revision_id, lesson_id) REFERENCES career_revisions(id, lesson_id))""",
+            """CREATE TABLE IF NOT EXISTS career_attempts (
+                id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+                lesson_id TEXT NOT NULL, activity_index INTEGER NOT NULL,
+                answer TEXT NOT NULL, correct INTEGER NOT NULL CHECK(correct IN (0, 1)),
+                created_at TEXT NOT NULL,
+                FOREIGN KEY(user_id, lesson_id) REFERENCES career_progress(user_id, lesson_id))""",
+            """CREATE TABLE IF NOT EXISTS career_practice_attempts (
+                id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL,
+                lesson_id TEXT NOT NULL, activity_index INTEGER NOT NULL,
+                kind TEXT NOT NULL CHECK(kind IN ('write', 'speak')),
+                answer TEXT NOT NULL, created_at TEXT NOT NULL,
+                FOREIGN KEY(user_id, lesson_id) REFERENCES career_progress(user_id, lesson_id))""",
+            """CREATE TABLE IF NOT EXISTS career_replays (
+                user_id INTEGER NOT NULL, lesson_id TEXT NOT NULL, revision_id INTEGER NOT NULL,
+                cursor INTEGER NOT NULL DEFAULT 0, completed_at TEXT, run_id TEXT NOT NULL,
+                PRIMARY KEY(user_id, lesson_id),
+                FOREIGN KEY(user_id, lesson_id) REFERENCES career_progress(user_id, lesson_id),
+                FOREIGN KEY(revision_id, lesson_id) REFERENCES career_revisions(id, lesson_id))""",
+            """CREATE TABLE IF NOT EXISTS career_replay_attempts (
+                id INTEGER PRIMARY KEY, user_id INTEGER NOT NULL, lesson_id TEXT NOT NULL,
+                revision_id INTEGER NOT NULL, activity_index INTEGER NOT NULL, kind TEXT NOT NULL,
+                answer TEXT NOT NULL, correct INTEGER, created_at TEXT NOT NULL,
+                FOREIGN KEY(user_id, lesson_id) REFERENCES career_progress(user_id, lesson_id),
+                FOREIGN KEY(revision_id, lesson_id) REFERENCES career_revisions(id, lesson_id))""",
+            """CREATE TABLE IF NOT EXISTS career_content_packs (
+                id TEXT PRIMARY KEY, installed_at TEXT NOT NULL)""",
+            """CREATE TABLE IF NOT EXISTS career_access_grants (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                lesson_id TEXT NOT NULL REFERENCES career_lessons(id),
+                PRIMARY KEY(user_id, lesson_id))""",
+        ):
+            conn.execute(ddl)
         # `PRAGMA user_version` e o ULTIMO passo, dentro da MESMA
         # transacao: se algo falhar antes, o ROLLBACK devolve a
         # versao anterior E desfaz as colunas/indices/dados.
@@ -2529,3 +2587,18 @@ def record_api_usage(duration_sec=None, provider="api", outcome="ok", status=Non
             f"SELECT {_API_USAGE_COLS} FROM api_usage WHERE id = ?",
             (cur.lastrowid,),
         ).fetchone()
+
+
+def recent_api_usage(since_iso):
+    """Linhas de api_usage a partir de `since_iso` (prefixo ISO de data).
+
+    Devolve colunas na ordem de _API_USAGE_COLS como dicionarios. Usada
+    pelo painel /admin; nunca grava conteudo de audio/transcript.
+    """
+    with get_connection() as conn:
+        linhas = conn.execute(
+            "SELECT date, duration_sec, provider, outcome, status"
+            " FROM api_usage WHERE date >= ? ORDER BY date",
+            (str(since_iso),),
+        ).fetchall()
+    return [dict(linha) for linha in linhas]

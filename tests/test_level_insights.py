@@ -66,6 +66,12 @@ def db_file(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(path))
     monkeypatch.setenv("ALLOW_REGISTRATION", "1")
     monkeypatch.setenv("LLM_WARMUP", "0")
+    estimate_band = level.estimate_band
+    monkeypatch.setattr(level, "estimate_band", lambda user_id, now=None:
+                        estimate_band(user_id, now=now if now is not None else T0 + DIA * 2))
+    retention = scoring.retention_7d
+    monkeypatch.setattr(scoring, "retention_7d", lambda user_id, now=None:
+                        retention(user_id, now=now if now is not None else T0 + DIA * 2))
     db.init_db()
     auth.reset_rate_limits()
     yield path

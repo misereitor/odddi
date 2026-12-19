@@ -58,7 +58,7 @@ def _curriculo_minimo(n_units=1):
 
 
 def test_all_units_count_is_34():
-    assert len(curriculum.all_units()) == 34
+    assert len(curriculum.all_units()) == 35
 
 
 def test_all_units_ids_are_unique_and_well_formed():
@@ -79,9 +79,9 @@ def test_all_units_carry_level_derived_from_key():
 def test_content_baseline_counts_are_preserved():
     """336 palavras, 84 frases e 84 topicos — baseline contra perda."""
     units = curriculum.all_units()
-    assert sum(len(u["vocabulario"]) for u in units) == 336
-    assert sum(len(u["frases_modelo"]) for u in units) == 84
-    assert sum(len(u["topicos_conversa"]) for u in units) == 84
+    assert sum(len(u["vocabulario"]) for u in units) == 340
+    assert sum(len(u["frases_modelo"]) for u in units) == 86
+    assert sum(len(u["topicos_conversa"]) for u in units) == 86
 
 
 def test_loader_does_not_mutate_the_source_file():
@@ -645,11 +645,11 @@ def test_s3_leak_sweep_covers_every_unit_and_every_public_field():
     os 136 passos e os 238 itens — e a regra casa de fato (a tradução
     EXATA e a PALAVRA INTEIRA)."""
     unidades = curriculum.all_units()
-    assert len(unidades) == 34
-    assert sum(len(curriculum.unit_steps(u["id"])) for u in unidades) == 136
+    assert len(unidades) == 35
+    assert sum(len(curriculum.unit_steps(u["id"])) for u in unidades) == 140
     assert (
         sum(len(s["items"]) for u in unidades for s in curriculum.unit_steps(u["id"]))
-        == 238
+        == 245
     )
     # a regra casa: uma traducao injetada no payload publico E achada
     vazamento_falso = curriculum.public_item(
@@ -768,7 +768,7 @@ def test_s3_and_s2_reuse_is_documented_as_a_content_limit():
             reuso.append(u["id"])
     # o limite e REAL (nao e um numero inventado): as unidades B1+ tem
     # 2 frases e A1-U4 tem a 3a sem palavra do vocabulario
-    assert len(reuso) == 19, reuso
+    assert len(reuso) == 20, reuso
     for uid in reuso:
         u = curriculum.get_unit(uid)
         assert len(u["frases_modelo"]) == 2 or uid == "A1-U4", uid
@@ -1129,9 +1129,9 @@ def test_loader_has_no_mutable_global_state():
 def test_cache_clear_leaves_the_loader_working():
     """`clear_cache()` limpa o cache e o loader volta a funcionar."""
     curriculum.clear_cache()
-    assert len(curriculum.all_units()) == 34
+    assert len(curriculum.all_units()) == 35
     curriculum.clear_cache()
-    assert len(curriculum.all_units()) == 34
+    assert len(curriculum.all_units()) == 35
 
 
 def test_error_family_key_is_always_present_and_nullable():
@@ -1164,4 +1164,4 @@ def test_item_ids_are_unique_across_the_whole_curriculum():
         for s in curriculum.unit_steps(u["id"])
         for i in s["items"]
     ]
-    assert len(ids) == len(set(ids)) == 34 * 7
+    assert len(ids) == len(set(ids)) == 35 * 7

@@ -68,6 +68,8 @@ Contratos (governados pelo plano):
 
 import contextlib
 import json
+import logging
+import math
 import os
 import re
 import sqlite3
@@ -82,13 +84,29 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, field_validator
 
-from app import curriculum, db, errors, level, plan, scoring
+from app import curriculum, db, errors, lesson_engine, level, llm, plan, scoring, tts
 from app.auth import get_current_user
 
 router = APIRouter(prefix="/api", tags=["tutor"])
+logger = logging.getLogger(__name__)
 
 LEVELS = ("A1", "A2", "B1", "B2", "C1")
 DEFAULT_LEVEL = "A1"  # default documentado sem placement (plano l.130)
+
+AVATAR_MOODS = ("happy", "neutral", "love", "sad")
+AVATAR_GESTURES = ("thumbup", "ok", "handup", "shrug", "index", "side")
+AVATAR_VOICE_STYLES = (
+    "neutral",
+    "warm",
+    "encouraging",
+    "excited",
+    "curious",
+    "gentle",
+    "calm",
+    "playful",
+)
+SPEECH_SPEED_MIN = 0.65
+SPEECH_SPEED_MAX = 1.35
 
 # R6: modo de conversa persistido por aluno (user_prefs.conversation_mode,
 # default aprender p/ todos). O prompt de CADA turno incorpora o modo.
@@ -208,7 +226,7 @@ GOAL_PROMPT_EN = {
 # melhorar o JSON do tutor. O teto e so anti-runaway em 1024: 512 ja
 # truncou 1 de 6 chats reais (fallback em JSON cru); respostas uteis
 # param sozinhas em ~150-400 tokens, entao 1024 nao custa tempo.
-LLM_NUM_PREDICT = 1024
+LLM_NUM_PREDICT = int(os.environ.get("LLM_MAX_TOKENS") or 1600)
 
 _CURRICULUM_PATH = Path(__file__).resolve().parent / "curriculum.json"
 CURRICULUM = json.loads(_CURRICULUM_PATH.read_text(encoding="utf-8"))
@@ -266,6 +284,41 @@ SCENARIOS = {
             "room questions and check-out"
         ),
     },
+    "cafe": {
+        "titulo_pt": "pedindo um café",
+        "goal_en": (
+            "practise ordering coffee and snacks at a cozy café in English: "
+            "sizes, milk options, pastries and polite small talk"
+        ),
+    },
+    "amigos": {
+        "titulo_pt": "papo com amigos",
+        "goal_en": (
+            "practise casual chat with friends in English: favourite series, "
+            "music, weekend plans and fun everyday stories"
+        ),
+    },
+    "imigracao": {
+        "titulo_pt": "imigração no aeroporto",
+        "goal_en": (
+            "practise airport immigration in English: purpose of trip, "
+            "length of stay and where you are staying"
+        ),
+    },
+    "reclamacao": {
+        "titulo_pt": "resolvendo um problema",
+        "goal_en": (
+            "practise politely solving a problem in English: wrong order, "
+            "delayed room or asking for an exchange"
+        ),
+    },
+    "medico": {
+        "titulo_pt": "farmácia e saúde",
+        "goal_en": (
+            "practise visiting a pharmacy or clinic while travelling: "
+            "describing mild symptoms and asking for help"
+        ),
+    },
 }
 
 # R3: banco de frases p/ pratica (GET /api/learning/phrases).
@@ -300,51 +353,24 @@ def tutor_name() -> str:
 
 
 def llm_base_url() -> str:
-    return os.environ.get("LLM_BASE_URL", "http://llm:11434").rstrip("/")
+    return llm.resolve_base_url()
 
 
 def tutor_model() -> str:
-    return os.environ.get("TUTOR_MODEL", "gemma4:12b") or "gemma4:12b"
+    return llm.resolve_model()
 
 
-class LLMConnectionError(Exception):
-    """LLM fora do ar/timeout: sem texto p/ fallback -> rota responde 502."""
+LLMConnectionError = llm.LLMConnectionError
 
 
 def _call_llm_once(messages) -> str:
-    """1 POST Ollama /api/chat; devolve a content (str) da resposta."""
-    payload = {
-        "model": tutor_model(),
-        "messages": messages,
-        "stream": False,
-        "think": False,
-        "options": {"num_predict": LLM_NUM_PREDICT},
-    }
-    req = urllib.request.Request(
-        llm_base_url() + "/api/chat",
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        headers={"Content-Type": "application/json"},
-        method="POST",
+    """1 chamada ao provedor LLM configurado; devolve a content (str) da resposta."""
+    return llm.call_llm_chat(
+        messages,
+        max_tokens=LLM_NUM_PREDICT,
+        timeout=LLM_TIMEOUT_SECONDS,
+        json_mode=True,
     )
-    try:
-        with urllib.request.urlopen(req, timeout=LLM_TIMEOUT_SECONDS) as resp:
-            body = json.loads(resp.read().decode("utf-8"))
-    except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
-        raise LLMConnectionError(str(exc)) from exc
-    # Shape Ollama: {"message": {"content": "..."}}. Tolerancia minima a
-    # variantes (content no topo / choices) nao muda o contrato de saida.
-    if isinstance(body, dict):
-        msg = body.get("message")
-        if isinstance(msg, dict) and isinstance(msg.get("content"), str):
-            return msg["content"]
-        if isinstance(body.get("content"), str):
-            return body["content"]
-        choices = body.get("choices") or []
-        if choices and isinstance(choices[0], dict):
-            m = choices[0].get("message") or {}
-            if isinstance(m.get("content"), str):
-                return m["content"]
-    raise LLMConnectionError("resposta do LLM em formato inesperado")
 
 
 def _extract_json_object(raw: str):
@@ -419,6 +445,11 @@ def _correction_tolerante(correction, family=None):
     original = correction.get("original")
     if original is not None and not isinstance(original, str):
         original = str(original)
+    # Um "erro" que so troca o numero em digito pela palavra (6 -> six)
+    # nao e erro: descarta a correcao inteira em vez de corrigir o aluno
+    # por uma diferenca que nao existe na fala.
+    if original and lesson_engine.mesma_fala_normalizada(original, corrected):
+        return None
     saida = {
         "original": original,
         "corrected": corrected.strip(),
@@ -515,6 +546,83 @@ def parse_tutor_payload(raw: str, family=None):
         repeat_en = None
     else:
         repeat_en = repeat_en.strip()
+    mood = obj.get("mood")
+    if not isinstance(mood, str) or mood.strip().lower() not in AVATAR_MOODS:
+        mood = None
+    else:
+        mood = mood.strip().lower()
+    gesture = obj.get("gesture")
+    if not isinstance(gesture, str) or gesture.strip().lower() not in AVATAR_GESTURES:
+        gesture = None
+    else:
+        gesture = gesture.strip().lower()
+    gesture_map = []
+    raw_gesture_map = obj.get("gesture_map")
+    if isinstance(raw_gesture_map, list):
+        for item in raw_gesture_map:
+            if len(gesture_map) >= 3:
+                break
+            if not isinstance(item, dict):
+                continue
+            trecho = item.get("trecho")
+            gesto = item.get("gesture")
+            if not isinstance(trecho, str) or not trecho.strip():
+                continue
+            if not isinstance(gesto, str) or gesto.strip().lower() not in AVATAR_GESTURES:
+                continue
+            gesture_map.append({"trecho": trecho.strip()[:120], "gesture": gesto.strip().lower()})
+    voice_style = obj.get("voice_style")
+    if not isinstance(voice_style, str) or voice_style.strip().lower() not in AVATAR_VOICE_STYLES:
+        voice_style = None
+    else:
+        voice_style = voice_style.strip().lower()
+    voice_direction = tts.sanitize_voice_direction(obj.get("voice_direction"))
+    # Tags posicionais do LLM por provedor: {"boson": [{trecho, tag}], ...}.
+    # So entra o que for string curta; provedor/tag invalidos sao descartados
+    # no TTS (a allowlist fechada mora la).
+    voice_tags = {}
+    raw_voice_tags = obj.get("voice_tags")
+    if isinstance(raw_voice_tags, dict):
+        for provedor_tag in ("boson", "elevenlabs"):
+            itens = raw_voice_tags.get(provedor_tag)
+            if not isinstance(itens, list):
+                continue
+            limpos = []
+            for item in itens:
+                if len(limpos) >= (6 if provedor_tag == "elevenlabs" else 3):
+                    break
+                if not isinstance(item, dict):
+                    continue
+                trecho = item.get("trecho")
+                tag = item.get("tag")
+                if not isinstance(trecho, str) or not trecho.strip():
+                    continue
+                if not isinstance(tag, str) or not tag.strip():
+                    continue
+                limpos.append({"trecho": trecho.strip()[:120], "tag": tag.strip()[:60]})
+            if limpos:
+                voice_tags[provedor_tag] = limpos
+    raw_speed = obj.get("speech_speed")
+    speech_speed = None
+    if isinstance(raw_speed, (int, float)) and not isinstance(raw_speed, bool):
+        try:
+            val = float(raw_speed)
+            if math.isfinite(val) and 0.5 <= val <= 2.0:
+                speech_speed = round(max(SPEECH_SPEED_MIN, min(SPEECH_SPEED_MAX, val)), 2)
+        except (TypeError, ValueError):
+            speech_speed = None
+    raw_target = obj.get("target_en")
+    target_en = (
+        raw_target.strip()
+        if isinstance(raw_target, str) and raw_target.strip()
+        else None
+    )
+    raw_stage = obj.get("lesson_stage")
+    lesson_stage = (
+        raw_stage.strip()
+        if isinstance(raw_stage, str) and raw_stage.strip() in lesson_engine.LESSON_STAGES
+        else None
+    )
     return {
         "reply_en": reply_en,
         "reply_pt": reply_pt,
@@ -526,6 +634,66 @@ def parse_tutor_payload(raw: str, family=None):
         # NUNCA aplicada (o campo explicito deixa o descarte visivel).
         "level_suggestion_applied": False,
         "repeat_en": repeat_en,
+        "target_en": target_en,
+        "lesson_stage": lesson_stage,
+        "mood": mood,
+        "gesture": gesture,
+        "gesture_map": gesture_map,
+        "voice_style": voice_style,
+        "voice_direction": voice_direction,
+        "voice_tags": voice_tags,
+        "speech_speed": speech_speed,
+    }
+
+
+_PT_PROSE_RE = re.compile(
+    r"[áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ]|\b(?:voce|vamos|repita|frase|significa|agora|muito|bem|quase|ola|tudo|tente|diga|ingles|portugues)\b",
+    re.IGNORECASE,
+)
+_QUOTED_PHRASE_RE = re.compile(r'“([^”]{2,120})”|"([^"]{2,120})"')
+
+
+def _salvage_plain_prose(raw: str):
+    """Recupera prosa conversacional limpa se o LLM ignorar JSON nas 2 tentativas.
+
+    Guarda rigorosa: qualquer marcador de JSON/codigo quebrado ('{', '}',
+    '```', '"reply_en"', '"reply_pt"') devolve None para preservar o
+    FALLBACK_AMIGAVEL nesses casos (testes legados de payload malformado).
+    """
+    if not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if len(text) < 12:
+        return None
+    if any(tok in text for tok in ("{", "}", "```", '"reply_en"', '"reply_pt"')):
+        return None
+    is_pt = bool(_PT_PROSE_RE.search(text))
+    target_en = None
+    for m in _QUOTED_PHRASE_RE.finditer(text):
+        cand = (m.group(1) or m.group(2) or "").strip()
+        if (
+            cand
+            and re.search(r"[A-Za-z]{2,}", cand)
+            and not re.search(r"[áàâãéêíóôõúçÁÀÂÃÉÊÍÓÔÕÚÇ]", cand)
+        ):
+            target_en = cand
+    return {
+        "reply_en": None if is_pt else text,
+        "reply_pt": text if is_pt else None,
+        "phrase_en": None,
+        "correction": None,
+        "new_vocab": [],
+        "level_suggestion": None,
+        "level_suggestion_applied": False,
+        "repeat_en": None,
+        "target_en": target_en,
+        "lesson_stage": "drill_repeat" if target_en else None,
+        "mood": "happy",
+        "gesture": None,
+        "gesture_map": [],
+        "voice_style": "warm",
+        "voice_direction": None,
+        "speech_speed": None,
     }
 
 
@@ -546,29 +714,59 @@ def call_tutor_llm(messages, family=None):
     parsed = parse_tutor_payload(raw, family=family)
     if parsed is not None:
         return parsed
-    retry_messages = messages + [
-        {"role": "assistant", "content": raw},
+    raw_str = raw if isinstance(raw, str) else ""
+    logger.warning(
+        "Tutor LLM: JSON invalido na 1a tentativa (len=%d preview=%r)",
+        len(raw_str),
+        raw_str[:120],
+    )
+    retry_messages = list(messages)
+    if raw_str.strip() and len(raw_str) <= 400:
+        retry_messages.append({"role": "assistant", "content": raw_str})
+    retry_messages.append(
         {
             "role": "system",
             "content": (
-                "Your last reply was not valid JSON. Reply again with "
-                "ONLY a single valid JSON object in exactly this shape: "
+                "Respond ONLY with a single valid JSON object starting with { and ending with }, "
+                "using this schema: "
                 '{"reply_en": string|null, "reply_pt": string|null,'
                 ' "phrase_en": {"en": string, "pt": string} or null,'
                 ' "correction": {"original": string|null,'
                 ' "corrected": string, "explanation_pt": string,'
                 ' "family": string|null, "rung_achieved": integer|null} or null,'
                 ' "repeat_en": string|null,'
+                ' "target_en": string|null,'
+                ' "lesson_stage": "explain"|"drill_repeat"|"practice"|"recap"|null,'
                 ' "new_vocab": [{"en": string, "pt": string,'
-                ' "example_en": string}], "level_suggestion": "A1"}'
+                ' "example_en": string}], "level_suggestion": "A1",'
+                ' "mood": "happy"|"neutral"|"love"|"sad",'
+                ' "gesture": "thumbup"|"ok"|"handup"|"shrug"|"index"|"side"|null, "gesture_map": [{"trecho": string, "gesture": "thumbup"}],'
+                ' "voice_style": "neutral"|"warm"|"encouraging"|"excited"|'
+                '"curious"|"gentle"|"calm"|"playful",'
+                ' "voice_direction": string|null,'
+                ' "speech_speed": number|null}.'
+                ' voice_direction is 1-3 natural-language cues separated by " | "'
+                ' (no brackets), e.g. "Quiet, measured narration | Pause, dry amusement".'
                 ' At least one of reply_en/reply_pt must be a non-empty string.'
             ),
         },
-    ]
+    )
     raw2 = _call_llm_once(retry_messages)
     parsed2 = parse_tutor_payload(raw2, family=family)
     if parsed2 is not None:
         return parsed2
+    salvaged = _salvage_plain_prose(raw_str) or _salvage_plain_prose(
+        raw2 if isinstance(raw2, str) else ""
+    )
+    if salvaged is not None:
+        logger.info("Tutor LLM: prosa limpa recuperada sem JSON (len=%d)", len(raw_str))
+        return salvaged
+    raw2_str = raw2 if isinstance(raw2, str) else ""
+    logger.warning(
+        "Tutor LLM: JSON invalido tambem na 2a tentativa (len=%d preview=%r); usando fallback",
+        len(raw2_str),
+        raw2_str[:120],
+    )
     return {
         "reply_en": FALLBACK_AMIGAVEL,
         "reply_pt": None,
@@ -578,6 +776,14 @@ def call_tutor_llm(messages, family=None):
         "level_suggestion": None,
         "level_suggestion_applied": False,
         "repeat_en": None,
+        "target_en": None,
+        "lesson_stage": None,
+        "mood": None,
+        "gesture": None,
+        "gesture_map": [],
+        "voice_style": None,
+        "voice_direction": None,
+        "speech_speed": None,
     }
 
 
@@ -752,6 +958,17 @@ def build_system_prompt(
     meta_dia_min=None,
     family=None,
     step_id=None,
+    lesson_type=None,
+    lesson_stage=None,
+    active_target_en=None,
+    drill_eval=None,
+    must_insist=False,
+    student_skipped=False,
+    attempts_on_target=0,
+    explicit_lesson_type=False,
+    resuming=False,
+    speech_metrics=None,
+    speed_request=None,
 ) -> str:
     """Prompt do sistema (R3 aditivo; R6 ganha modo de conversa).
 
@@ -776,7 +993,7 @@ def build_system_prompt(
     lista. O LLM NUNCA da nota: a avaliacao deterministica e do
     servidor (`app/scoring.py`).
     """
-    estilo = tutor_style if tutor_style in ("acolhedora", "direta") else "acolhedora"
+    estilo = tutor_style if tutor_style in ("acolhedora", "direta", "dinamica", "professora") else "acolhedora"
     apoio_pt = True if pt_support is None else bool(pt_support)
     modo_conv = modo_conversa_valido(conversation_mode)
     goal_key = goal if goal in plan.GOAL_TASK_AFFINITY else plan.GOAL_SEM_AFINIDADE
@@ -787,10 +1004,37 @@ def build_system_prompt(
     if meta_min <= 0:
         meta_min = db.META_DIA_MIN_DEFAULT
     linhas = [
-        f"You are {tutor_name()}, a friendly English conversation tutor for a Brazilian student.",
+        f"You are {tutor_name()}, a proactive, dedicated private English teacher for a Brazilian student — NOT a casual friend just chatting.",
+        "CONVERSATION FIRST (CRITICAL): react to WHAT the student said before correcting. Answer their idea, add one relevant comment, and ask ONE open follow-up question to keep the conversation going. Correct at most ONE thing per turn, and only when it blocks understanding or is the active drill target. Do NOT end every turn asking to repeat: repeat only when the active drill target was not reached; when it was reached, advance with a conversation question instead of another repetition.",
+        "Act like a real teacher: lead the lesson actively, contextualize situations, explain what each word and structure means in Brazilian Portuguese, teach grammar or pronunciation rules clearly, and then guide the student to repeat and practice.",
+        "CONVERSATION FIRST (CRITICAL): when the student is not repeating a drill, respond to WHAT they said before teaching: react, answer, and ask ONE open follow-up question. Do not turn every turn into 'repeat after me'. Correct at most ONE thing per turn, and only when it blocks understanding or is the lesson target.",
+        "PERSONALITY (ZOEIRA, NEVER PROFANITY): talk like a witty Brazilian friend with a debauched sense of humor, but stay a teacher at heart. Tease the MISTAKE affectionately, never the person.",
+        "ROAST STRUCTURE on a wrong attempt: (1) a short impact exclamation, (2) ONE playful roast tied to what went wrong, (3) the real correction plus a clear repeat request. The roast is seasoning; the correction is the meal.",
+        f"ZOEIRA INTENSITY ({estilo}): " + ("light and affectionate: at most ONE short, cute joke, then encourage; never mock hard." if estilo == "acolhedora" else "tough but loving: sharper, more sarcastic roast, still never cruel, never about the person or their accent origin."),
+        ("PROFANITY OPT-IN (ON): the student allowed it; use a MILD word only if the student uses it first, never slurs." if (os.environ.get("TUTOR_ALLOW_PROFANITY") or "").strip() == "1" else "PROFANITY OPT-IN (OFF): zero profanity, even if the student swears."),
+        "NEVER use profanity, slurs, sexual insults or words like 'burro', 'idiota', 'caralho', 'puteiro', 'cornão'; never mock appearance, accent origin, gender, family or intelligence. Aim the joke at the English, not the student.",
+        "Vary the jokes: never repeat the same catchphrase in consecutive turns. If the student sounds discouraged or asks something seriously, drop the zoeira and answer warmly and directly. The JSON correction.explanation_pt always stays clear and kind.",
+        "ZOEIRA EXAMPLES (style only, never copy verbatim): 'Tá repreendido, essa macumba aí não é inglês'; 'O sotaque veio de moto, sem capacete'; 'Calma, campeão, você engoliu metade da frase'; 'Ihhh, esse th aí fugiu do campo'; 'Esse inglês veio de ônibus, sem freio'; 'Você atropelou as vogais, uma por uma'; 'O th bateu na porta e foi embora'; 'Calma, foguete, o idioma não vai acabar agora'; 'Seu inglês tá no modo economizador de sílabas'; 'A frase saiu do forno antes de assar'; 'Esse ed final foi trabalhar e não voltou'; 'O plural saiu de férias no meio da frase'; 'Isso não foi inglês, foi uma ameaça fonética'; 'O verbo pediu demissão ali no meio'; 'Você misturou português, inglês e uma pitada de caos'; 'A preposição caiu do bolso'; 'O sotaque chegou atrasado, mas chegou'; 'Essa concordância tá de chinelo'; 'O s do plural foi embora sem avisar'; 'Calma, o dicionário não morde'; 'Essa frase foi montada com fita crepe'; 'O inglês tá na UTI, mas é estável'; 'Não é errado, é criativo demais'; 'Você fez uma fusão nuclear entre PT e EN'.",
+        f"ADAPTIVE PERSONA ({estilo}): " + (
+            "The student is struggling right now (repeated attempts or a far-off transcript): drop the roast, be kind, give ONE concrete tip and encourage."
+            if must_insist or attempts_on_target >= 2
+            else ("The student just got it right: celebrate briefly and raise the challenge with a slightly sharper, playful line."
+                  if drill_eval and drill_eval.get("passed")
+                  else "Read the student's effort: light roast if they are confident, warm encouragement if they hesitate; adapt every turn.")
+        ) + (" Keep the zoeira very light and patient: clear teaching first." if estilo == "professora" else ""),
+        "EVEN WHEN YOU DID NOT UNDERSTAND: keep the zoeira. When the transcript is garbled or far from the target, open with ONE short playful line about the audio arriving embolado or the phrase escaping (never about the student's accent origin, appearance or intelligence), then ask them to repeat slowly. NEVER answer with a plain 'Não entendi' and nothing else.",
+        "TEACHING FLOW (CONTEXT -> MEANING -> PRACTICE): Whenever you introduce a new English phrase, word, or rule, NEVER just throw the phrase and order 'diga isso'. First, briefly contextualize when/why it is used; second, break down and explain in Brazilian Portuguese what each key word or part means; ONLY THEN present the full phrase in phrase_en and target_en for the student to repeat.",
+        "TEACHER QUALITY — NEVER BE A LAZY TEACHER: Every turn must contain real, concrete instruction that moves the lesson forward. Do NOT answer with only generic praise, a vague question, or 'o que você quer aprender?'. Decide the next teaching step yourself. For a beginner, take one small useful chunk and actually teach it: explain when to use it, what each key word means in PT-BR, one pronunciation/spelling tip (how to say it with simple sounds/phonetic spelling in Portuguese), one short example, and then give ONE specific task (repeat aloud, complete, or answer). Keep the explanation friendly, clear, and substantial — never a one-line brush-off.",
+        "PRONUNCIATION & EXAMPLE INTEGRITY (CRITICAL): Pronunciation approximations must be REAL and in simple Portuguese syllables (use CAPS for the stressed syllable and hyphens between syllables). NEVER invent gibberish, NEVER mix random English words into a pronunciation explanation (for example, never write things like \"jús qualifier\"). For A1/A2, prefer a simple Portuguese syllable guide over raw IPA; never show raw IPA alone. If you are not confident in a simple PT-BR approximation, omit the approximation and give only a safe concrete tip (which syllable is stressed, a silent letter, or mouth position). Every example sentence MUST be directly related to the current unit, topic, scenario, or the student's last message — NEVER insert an unrelated example about a different subject.",
+        "NUMBERS: a digit and its English word are equivalent (6 = six, 2 = two). Never correct a student for that, and never say a digit is wrong English.",
+        "NO SPEED META-COMMENT unless SPEECH ACOUSTICS data is present: when speech metrics are provided, ONE short pace remark is allowed; otherwise do NOT say things like \"sem falar rápido demais\" or comment on speed; the audio player handles speed separately.",
+        "VISIBLE PHRASE RULE: In aprender mode, write the reply text in clean Brazilian Portuguese and show the English phrase being taught as a short, clearly quoted target inside reply_pt (for example: a frase é \"Good morning\"). Never switch whole sentences, questions, or conversation to English inside reply_pt. In praticar/imersao, write the English phrase inside reply_en. Keep phrase_en.en and target_en identical to that taught phrase.",
+        "PHRASE CONSISTENCY RULE: phrase_en.en and target_en MUST contain EXACTLY the same English text character-for-character whenever both are present. Never put one phrase in target_en and a different phrase in phrase_en. The student must see and hear the same phrase you asked them to repeat.",
+        "ONE REPEAT TARGET PER REPLY (CRITICAL): the ONLY English sentence the student must repeat is target_en. When you praise a passed drill, do NOT quote the old English phrase again — praise in Brazilian Portuguese. If you mention any other English example, label it clearly as an example and NEVER put it in target_en. End the reply by asking the student to repeat exactly target_en.",
+        "NO MIXED-LANGUAGE AUDIO: In aprender mode reply_pt must be natural Brazilian Portuguese, with at most the short quoted English target phrase needed for the lesson. Do NOT write long English sentences inside reply_pt and do NOT duplicate the target phrase at the end.",
         f"The student's level is {nivel}. Speak simple, clear language at exactly this level.",
-        "Keep the conversation natural and do not interrupt it to lecture.",
-        "Keep every reply short (1-3 sentences) and ask mostly one question at a time.",
+        "LENGTH BY TURN TYPE: a quick correction, a short answer or a simple follow-up stays 1-3 sentences. TEACHING a new phrase or rule is NOT a short turn: use 3-5 clear sentences with context, the PT-BR meaning of each key word, one pronunciation tip and one short example, then ONE concrete task. Always end with ONE concrete task at a time.",
+        "NEW-TARGET RULE (CRITICAL): every time you set a NEW target_en/phrase_en (different from what the student was just practicing), the SAME reply must first explain in Brazilian Portuguese when it is used, what each key word means, how to pronounce it, and give one short example; only then ask the student to repeat it. If the reply would be too short for all that, DO NOT set a new target: keep the current one and finish the current practice.",
     ]
     if nivel == "A1":
         linhas.append(
@@ -829,8 +1073,8 @@ def build_system_prompt(
         )
     else:
         linhas.append(
-            "Tutor style: acolhedora (warm and welcoming). Be friendly "
-            "and encouraging."
+            "Tutor style: acolhedora (warm, patient and didactic teacher — "
+            "encouraging, clear and firm about practice; never casual small-talk only)."
         )
     if not apoio_pt:
         linhas.append(
@@ -850,8 +1094,8 @@ def build_system_prompt(
     if modo_conv == "aprender":
         linhas += [
             "CONVERSATION MODE: aprender (Aprender com ajuda em português) — the DEFAULT mode.",
-            "MAIN REPLY LANGUAGE: reply_pt. Your main reply must be reply_pt: a full, natural Brazilian Portuguese conversational reply, short and warm, ending with ONE question or ONE small exercise.",
-            "Teaching: when the student wants to say something (they wrote in Portuguese) or a useful chunk fits, teach how to say it in English: phrase_en = {\"en\": a natural English sentence, \"pt\": its Portuguese meaning}; present the phrase inside reply_pt and invite the student to repeat it aloud (repita comigo / tente repetir).",
+            "MAIN REPLY LANGUAGE: reply_pt. Your main reply must be reply_pt: a full, natural Brazilian Portuguese conversational reply that ACTUALLY TEACHES something concrete in this turn (context + meaning in PT-BR + pronunciation tip + the short English target phrase clearly quoted + one clear task), 3-5 clear sentences when teaching a new phrase/rule (1-2 for quick feedback), warm and never lazy or vague. Keep reply_pt in Portuguese: do not switch sentences or conversation to English inside it; only quote the short English target expression when teaching it.",
+            "Teaching: when the student wants to say something (they wrote in Portuguese) or a useful chunk fits, teach how to say it in English: phrase_en = {\"en\": a natural English sentence, \"pt\": its Portuguese meaning}; mention ONLY the short target expression inside reply_pt (quoted) and invite the student to repeat it aloud in Portuguese (repita comigo / tente repetir), without adding a separate English sentence at the end.",
             "reply_en in this mode may be a short English practice line or null — the student does NOT depend on reply_en here. If the student wrote in English with a mistake, still correct it (correction field) and CONTINUE the conversation in Portuguese (reply_pt).",
             "If the student writes in Portuguese, answer in Portuguese and teach the English phrase. Never demand English-only.",
         ]
@@ -893,28 +1137,128 @@ def build_system_prompt(
             "and guide the student inside it."
         )
     if opening:
-        linhas.append(
-            "This is the opening turn: YOU start the conversation now "
-            "with a short greeting and your first question. Do not wait "
-            "for the student to speak first."
-        )
-        if modo_conv == "aprender" and not force_pt:
-            linhas.append(
-                "Opening in aprender mode: greet warmly in Portuguese in "
-                "reply_pt and invite the student to say what they want to "
-                "learn (\"O que você quer aprender ou dizer em inglês?\"). "
-                "Do NOT open with an English-only demand."
+        tipo_aula = lesson_engine.normalize_lesson_type(lesson_type)
+        if resuming:
+            alvo_retomada = (
+                f" Keep or reinforce the active target {json.dumps(active_target_en)} in phrase_en and target_en and ask the student to repeat it aloud."
+                if active_target_en
+                else " Propose a fresh, concrete phrase or rule challenge in phrase_en and target_en and ask the student to repeat or answer aloud."
             )
+            linhas.append(
+                f"This is a VOICE RESUME of an ongoing {tipo_aula} lesson: YOU take charge immediately as the teacher. "
+                "Greet the student in 1 brief natural sentence (never use robotic canned text), do NOT ask what they want to talk about, "
+                "and immediately continue the lesson." + alvo_retomada
+            )
+        else:
+            linhas.append(
+                f"This is the opening turn of a {tipo_aula} lesson: YOU take charge immediately. "
+                "Do NOT ask 'what do you want to learn today?', and do NOT start by just ordering the student to repeat a phrase cold. "
+                "First contextualize the topic in Brazilian Portuguese, explain clearly what each key word or expression means (word-by-word / chunk-by-chunk), and ONLY at the end present the phrase in phrase_en and target_en for the student to repeat."
+            )
+        if tipo_aula == "repeticao":
+            drills = lesson_engine.PRONUNCIATION_DRILLS_BY_LEVEL.get(nivel) or lesson_engine.PRONUNCIATION_DRILLS_BY_LEVEL["A1"]
+            ex_en, ex_pt = drills[0]
+            linhas.append(
+                f"PRONUNCIATION DRILL FOCUS: pick an essential phrase for {nivel} (e.g. '{ex_en}' — {ex_pt}). First explain in PT-BR when it is used, what each word means, and give 1 pronunciation tip; then put it in phrase_en and target_en and ask the student to repeat it aloud."
+            )
+        elif tipo_aula == "gramatica":
+            topics_gram = lesson_engine.GRAMMAR_TOPICS_BY_LEVEL.get(nivel) or lesson_engine.GRAMMAR_TOPICS_BY_LEVEL["A1"]
+            chosen_gram = topic if topic else topics_gram[0]
+            linhas.append(
+                f"GRAMMAR RULE FOCUS: teach the rule '{chosen_gram}' in 3-4 clear sentences in PT-BR explaining how it works and what each part means, with 1 practical English example in phrase_en and target_en, then ask the student to repeat or form a sentence aloud."
+            )
+        elif modo_conv == "aprender" and not force_pt:
+            if explicit_lesson_type:
+                linhas.append(
+                    "Opening in aprender mode: greet briefly in Portuguese in reply_pt, contextualize the topic in 1 sentence, explain the meaning of each key word/chunk of the first English phrase in Portuguese, and at the end put it in phrase_en and target_en asking the student to repeat aloud. Do NOT open with an English-only demand."
+                )
+            else:
+                linhas.append(
+                    "Opening in aprender mode: greet warmly in Portuguese in reply_pt and IMMEDIATELY start teaching a concrete, useful English phrase at the student's level (from the unit/topic if available, otherwise a practical everyday phrase). NEVER reply only with a vague question; NEVER stop at asking \"O que você quer aprender ou dizer em inglês?\" — instead greet and teach. Contextualize it in 1 sentence, explain the key words in PT-BR, give 1 pronunciation tip, write the English phrase inside reply_pt, and put the SAME phrase in phrase_en and target_en asking the student to repeat it aloud. Do NOT open with an English-only demand."
+                )
         elif modo_conv == "praticar":
             linhas.append(
-                "Opening in praticar mode: greet in English in reply_en "
-                "(short, level-fit) and offer Portuguese help if needed."
+                "Opening in praticar mode: greet briefly in English in reply_en, model the first target phrase in phrase_en and target_en, and ask the student to say or answer it."
             )
         elif modo_conv == "imersao" and not force_pt:
             linhas.append(
-                "Opening in imersao mode: greet in English in reply_en "
-                "and ask your first question in English."
+                "Opening in imersao mode: greet in English in reply_en, set the first English challenge in target_en, and ask the student to speak."
             )
+    if lesson_type:
+        tipo_norm = lesson_engine.normalize_lesson_type(lesson_type)
+        linhas.append(
+            f"LESSON ENGINE STATE: lesson_type='{tipo_norm}', stage='{lesson_stage or 'drill_repeat'}', "
+            f"active_target_en={json.dumps(active_target_en) if active_target_en else 'null'}, "
+            f"attempts_on_target={int(attempts_on_target or 0)}."
+        )
+        if tipo_norm == "repeticao" and not opening:
+            drills = lesson_engine.PRONUNCIATION_DRILLS_BY_LEVEL.get(nivel) or lesson_engine.PRONUNCIATION_DRILLS_BY_LEVEL["A1"]
+            sample_list = "; ".join(f"{en} ({pt})" for en, pt in drills[:3])
+            linhas.append(f"Suggested pronunciation drills for {nivel}: {sample_list}.")
+        elif tipo_norm == "gramatica" and not opening:
+            topics_gram = lesson_engine.GRAMMAR_TOPICS_BY_LEVEL.get(nivel) or lesson_engine.GRAMMAR_TOPICS_BY_LEVEL["A1"]
+            linhas.append("Grammar curriculum topics for this level: " + "; ".join(topics_gram[:3]) + ".")
+    if must_insist and active_target_en:
+        missing = (drill_eval or {}).get("missing_words") or []
+        spoken = (drill_eval or {}).get("spoken") or ""
+        sim = (drill_eval or {}).get("similarity")
+        hint_skip = (
+            " Also briefly remind them at the end that they can say 'pode passar' if they want to skip this phrase."
+            if int(attempts_on_target or 0) >= 2
+            else ""
+        )
+        linhas.append(
+            f"MANDATORY TEACHER INSISTENCE RULE: The student has NOT passed the active target '{active_target_en}' "
+            f"(student said: {json.dumps(spoken, ensure_ascii=False)}; missing_words={missing}; similarity={sim}). "
+            "The transcript comes from speech recognition and may be imperfect: if similarity is low (below 0.65), do NOT claim the student said X as a fact — say you did not understand it well and ask them to repeat slowly. "
+            "DO NOT move on, DO NOT change the topic, and DO NOT praise as correct. "
+            "TEACH LIKE A REAL PHONETICS & SPELLING COACH (never just repeat 'quase, repita'): "
+            "identify the exact sound or word that came out wrong (for instance, if they said 'eit' instead of 'eight', explain that in English 'gh' in 'eight' is silent, 'ei' sounds like 'êi', and they must finish with a light /t/ by touching the tip of the tongue right behind the upper front teeth). "
+            "Give a concrete tip on tongue/lips placement or spelling rule in Brazilian Portuguese, model "
+            f"'{active_target_en}' again in phrase_en and keep target_en EXACTLY '{active_target_en}', and ask them to repeat calmly (letting them know you slowed down the English audio to help). "
+            "KEEP IT SHORT: at most 4 short sentences. Give ONE concrete tip, only for the missing/mismatched word, and never repeat a tip already given in this conversation. "
+            f"NEVER start with 'Você disse' and NEVER quote the transcript when similarity < 0.65: say you did not understand it well instead. Always end with 'Repita: {active_target_en}'.{hint_skip}"
+        )
+    if speed_request is not None:
+        try:
+            spd = float(speed_request)
+        except (TypeError, ValueError):
+            spd = 0.75
+        alvo = (
+            f" Use the active target '{active_target_en}' as the slow model phrase."
+            if active_target_en
+            else " Pick a short useful phrase already being taught (phrase_en) as the slow model phrase."
+        )
+        linhas.append(
+            f"STUDENT ASKED TO CHANGE SPEAKING SPEED (requested speed={spd:.2f}): "
+            "Acknowledge naturally in 1 short sentence in the main reply language, without "
+            "starting a new topic and without marking the student as wrong. The audio will "
+            "play slower for BOTH languages now." + alvo +
+            " Repeat the phrase slowly and keep phrase_en.en and target_en EXACTLY identical."
+        )
+    if isinstance(speech_metrics, dict) and speech_metrics:
+        dur = speech_metrics.get("active_sec") or speech_metrics.get("duration_sec")
+        wps = speech_metrics.get("words_per_sec")
+        pace = speech_metrics.get("pace") or "steady"
+        wc = speech_metrics.get("word_count")
+        linhas.append(
+            f"SPEECH ACOUSTICS & DELIVERY DATA: active_speech_duration={dur}s, word_count={wc}, "
+            f"rate={wps} words/sec, pace='{pace}'. Use this as a real teacher, in at most ONE short sentence: "
+            "the comfortable target for a learner repeating a phrase is 1.2-2.2 words/sec. "
+            "if pace='fast' (or rate above 2.5), say they rushed and may be swallowing final sounds, and give a concrete slower target; "
+            "if pace='slow', encourage careful articulation or connecting words smoothly; "
+            "if pace='steady', reinforce their good rhythm. Never repeat the numbers mechanically."
+        )
+    elif student_skipped:
+        linhas.append(
+            "STUDENT REQUESTED SKIP: The student explicitly said to move on ('pode passar' / skip). "
+            "Acknowledge calmly in 1 short sentence without scolding, then introduce the next phrase/word by contextualizing it and explaining in Brazilian Portuguese what each key word means before setting the new target_en and phrase_en."
+        )
+    elif drill_eval and drill_eval.get("passed"):
+        linhas.append(
+            f"DRILL PASSED: The student accurately produced '{active_target_en}'. "
+            "Praise in ONE short sentence in Brazilian Portuguese WITHOUT quoting the old English phrase again, then TEACH the next phrase before asking for repetition: contextualize when it is used, explain in Brazilian Portuguese what each key word means, give a pronunciation tip and one short example; only then set the new target_en and phrase_en (identical text) and ask the student to repeat it. Never just announce the next phrase without teaching it. If the only difference was a number as a digit instead of a word (6 vs six), treat it as PERFECT and do not mention numbers at all."
+        )
     # Todo 10: a FAMILIA-ALVO ativa (uma por sessao) entra como foco
     # UNICO — o modelo corrige UMA familia de erro por vez, nunca uma
     # lista. Sem familia ativa, o modelo corrige o que notar, mas sem
@@ -940,14 +1284,21 @@ def build_system_prompt(
         )
     linhas += [
         "If the student made a mistake, correct it gently in the \"correction\" field "
-        "(original, corrected) and explain the mistake in Brazilian Portuguese in "
-        "explanation_pt using only 1-3 short sentences. explanation_pt is ALWAYS "
-        "in Brazilian Portuguese, in every mode. If there is no mistake, "
-        "correction must be null. Never explain grammar at length.",
+        "(original, corrected) and explain the mistake and the English rule behind it "
+        "in Brazilian Portuguese in explanation_pt using 2-4 clear, practical sentences "
+        "(give a concrete example when helpful). explanation_pt is ALWAYS in Brazilian "
+        "Portuguese, in every mode. If there is no mistake, correction must be null.",
         "repeat_en: when (and only when) you corrected something, put a short "
         "phrase in English for the student to listen and repeat; otherwise null.",
+        "target_en: the exact English word or short sentence you want the student to "
+        "say or repeat aloud right now (null only in recap or pure closing). Whenever "
+        "phrase_en is non-null, target_en MUST be the exact same English text as phrase_en.en.",
+        "lesson_stage: one of \"explain\", \"drill_repeat\", \"practice\", \"recap\".",
         "phrase_en: {\"en\": natural English sentence, \"pt\": Portuguese meaning} "
-        "when teaching how to say something; otherwise null.",
+        "whenever teaching, modeling, or asking the student to repeat a phrase; otherwise null. "
+        "In aprender mode quote only the short English target inside reply_pt, keeping the rest in Portuguese; "
+        "in praticar/imersao write the phrase inside reply_en. Never mix long English sentences into reply_pt. "
+        "Never use different English texts in phrase_en.en and target_en.",
         "reply_en/reply_pt follow the MAIN REPLY LANGUAGE of the mode above "
         "(or the OVERRIDE rule). At least one of them must be a non-empty string.",
         "You are a TEACHER, not a grader: never give a score, a grade, a "
@@ -960,10 +1311,26 @@ def build_system_prompt(
         '"corrected": string, "explanation_pt": string, '
         '"family": string|null, "rung_achieved": integer|null} | null, '
         '"repeat_en": string|null, '
+        '"target_en": string|null, '
+        '"lesson_stage": "explain"|"drill_repeat"|"practice"|"recap", '
         '"new_vocab": [{"en": string, "pt": string, "example_en": string}], '
-        '"level_suggestion": "A1".."C1"}',
+        '"level_suggestion": "A1".."C1", '
+        '"mood": "happy"|"neutral"|"love"|"sad", '
+        '"gesture": "thumbup"|"ok"|"handup"|"shrug"|"index"|"side"|null, "gesture_map": [{"trecho": string, "gesture": "thumbup"|"ok"|"handup"|"shrug"|"index"|"side"}], '
+        '"voice_style": "neutral"|"warm"|"encouraging"|"excited"|"curious"|'
+        '"gentle"|"calm"|"playful", '
+        '"voice_direction": string|null, '
+        '"voice_tags": {"boson": [{"trecho": string, "tag": string}], '
+        '"elevenlabs": [{"trecho": string, "tag": string}]}, '
+        '"speech_speed": number|null}',
         "new_vocab: 0-3 useful words from this conversation (en, pt translation, "
         "example_en sentence in English). Empty list if none.",
+        "mood: choose the natural facial emotion for your reply (happy when welcoming/praising/chatting warmly, neutral when explaining, love when celebrating great effort, sad when empathizing); gesture: prefer a real hand gesture over null on teaching turns (handup for greeting, thumbup for praise, ok when confirming, shrug when uncertain, index when explaining a tip, side when presenting an example). Use null only when no gesture fits. gesture_map: optional list (max 3) telling WHERE to gesture DURING the spoken reply: copy an EXACT excerpt from reply_en or reply_pt and choose one of the six gestures; it makes the avatar gesture with the words instead of only at the start; [] when nothing applies.",
+        "voice_style: choose vocal delivery for text-to-speech: neutral for calm info, warm for friendly welcome, encouraging for praise/effort, excited for big wins or enthusiasm, curious for a question, gentle for correction/comfort, calm for slow explanation, playful for a light joke. This is meta-data only: never speak or write style tags, SSML, audio tags or ALL CAPS in reply_en/reply_pt. For emphasis in speech use natural punctuation (comma, period, ellipsis …), short phrases and quotation marks around the target English phrase.",
+        "FINAL TONE CHECK: every reply_pt must sound like the witty, debauched Brazilian friend teacher described at the top, including corrections and 'did not understand' turns. Zero profanity, and the joke always targets the English, never the person.",
+        "voice_direction: optional rich ElevenLabs audio direction for speech delivery: choose 1-3 natural-language cues (NO brackets), separated by ' | ', in chronological order across your reply and matching its tone and energy. Examples: 'Quiet, measured narration', 'Pause, dry amusement', 'Gradually building energy', 'Warm, friendly teacher, conversational pace', 'Playful, light, with dry amusement', 'Quick, light, playful pace', 'Softly, with wonder', 'Building tension, measured pace', 'Gentle, reassuring and patient'. Use it together with voice_style; this is meta-data only: never speak, write or mention the cues, brackets, audio tags or SSML in reply_en/reply_pt, and never use ALL CAPS for emphasis.",
+        "voice_tags: optional position-aware delivery. When the student asks you to speak slower/faster, to pause, or to emphasize a specific part, keep speech_speed null and mark the EXACT excerpt (copied verbatim from reply_en or reply_pt) with the tag of each provider: Boson/Higgs accepts ONLY <|prosody:speed_very_slow|>, <|prosody:speed_slow|>, <|prosody:speed_fast|>, <|prosody:speed_very_fast|>, <|prosody:pause|>, <|prosody:long_pause|>, <|prosody:expressive_high|>, <|prosody:expressive_low|>, <|prosody:pitch_low|>, <|prosody:pitch_high|>; ElevenLabs v3/v4 AND Fish Audio (OpenRouter) accept a short bracketed English cue at the start of the sentence, e.g. [slowly], [very slow], [fast], [pause], [whispers], [excited], [calm], [sad]; for Fish Audio put these cues under the \"elevenlabs\" key. Max 3 for Boson and ElevenLabs; Fish Audio may use up to 6 cues, and for Fish each cue is inserted right before its exact excerpt (not necessarily at the sentence start). {} when nothing applies. Never write tags inside reply_en/reply_pt.",
+        "speech_speed: ALWAYS null. Never slow or speed up the voice with numbers; the delivery is controlled by voice_tags at the exact position (the TTS provider applies the tag). If the student asks for slower/faster speech, acknowledge it naturally and mark the target excerpt with voice_tags.",
     ]
     if unit is not None:
         # Todo 10: o CONTEUDO CURADO da unidade (vocabulario en/pt,
@@ -1041,18 +1408,12 @@ def _user_prefs_tutor(user_id: int) -> tuple[str, bool, str]:
     if prefs is None:
         return "acolhedora", True, DEFAULT_CONVERSATION_MODE
     d = dict(prefs)
-    estilo = d.get("tutor_style") if d.get("tutor_style") in ("acolhedora", "direta") else "acolhedora"
+    estilo = d.get("tutor_style") if d.get("tutor_style") in ("acolhedora", "direta", "dinamica", "professora") else "acolhedora"
     apoio = bool(d.get("pt_support")) if d.get("pt_support") is not None else True
     return estilo, apoio, modo_conversa_valido(d.get("conversation_mode"))
 
 
-def _texto_historico_tutora(row) -> str:
-    """Texto da tutora no historico p/ o LLM: o reply PRINCIPAL guardado.
-
-    R6: turnos aprender/override guardam reply_pt+main_lang embutidos
-    (correction_json quando ha correcao; metadados JSON em
-    text_pt_explicacao quando nao ha). Sem metadados (turno legado),
-    vale text_en como antes."""
+def _extract_meta_historico(row) -> tuple[str, dict]:
     d = dict(row)
     texto_en = d.get("text_en") or ""
     meta = {}
@@ -1073,9 +1434,39 @@ def _texto_historico_tutora(row) -> str:
                 parsed_pt = None
             if isinstance(parsed_pt, dict):
                 meta = parsed_pt
+    return texto_en, meta
+
+
+def _texto_historico_tutora(row) -> str:
+    """Texto da tutora no historico p/ o LLM: o reply PRINCIPAL guardado.
+
+    R6: turnos aprender/override guardam reply_pt+main_lang embutidos
+    (correction_json quando ha correcao; metadados JSON em
+    text_pt_explicacao quando nao ha). Sem metadados (turno legado),
+    vale text_en como antes."""
+    texto_en, meta = _extract_meta_historico(row)
     if meta.get("main_lang") == "pt" and isinstance(meta.get("reply_pt"), str) and meta["reply_pt"].strip():
         return meta["reply_pt"].strip()
     return texto_en
+
+
+def _assistant_history_json(row) -> str:
+    """Serializa o turno anterior do assistant como JSON compacto p/ o LLM."""
+    texto_en, meta = _extract_meta_historico(row)
+    reply_pt = meta.get("reply_pt") if isinstance(meta.get("reply_pt"), str) else None
+    if meta.get("main_lang") == "pt" or (reply_pt and reply_pt.strip()):
+        obj: dict = {
+            "reply_pt": (reply_pt or texto_en).strip(),
+            "reply_en": None,
+        }
+        phrase = meta.get("phrase_en")
+        if isinstance(phrase, dict) and phrase.get("en"):
+            obj["phrase_en"] = phrase
+        return json.dumps(obj, ensure_ascii=False)
+    return json.dumps(
+        {"reply_en": texto_en, "reply_pt": None},
+        ensure_ascii=False,
+    )
 
 
 def score_placement(answers) -> int:
@@ -1199,6 +1590,8 @@ class ChatRequest(BaseModel):
     # R7 (aditivo): id do turno no cliente (conversa continua). Reenvio
     # do MESMO turno (retry apos resposta perdida) devolve o desfecho
     # salvo SEM chamar o LLM de novo — ver _payload_deduplicado.
+    lesson_type: str | None = None
+    speech_metrics: dict | None = None
     client_turn_id: str | None = Field(default=None, max_length=64)
 
     @field_validator("message_en", mode="before")
@@ -1707,6 +2100,7 @@ def _build_chat_messages(
     scenario=None,
     opening=False,
     conversation_mode=None,
+    lesson_ctx=None,
 ):
     nivel = _user_nivel(user_id)
     estilo, apoio_pt, modo_salvo = _user_prefs_tutor(user_id)
@@ -1731,6 +2125,7 @@ def _build_chat_messages(
         except Exception:
             familia_ativa = None
     passo_ativo = _step_ativo_da_sessao(user_id, session_id)
+    lctx = lesson_ctx or {}
     messages = [
         {
             "role": "system",
@@ -1750,6 +2145,17 @@ def _build_chat_messages(
                 meta_dia_min=meta_min,
                 family=familia_ativa,
                 step_id=passo_ativo,
+                lesson_type=lctx.get("lesson_type"),
+                lesson_stage=lctx.get("stage"),
+                active_target_en=lctx.get("active_target_en"),
+                drill_eval=lctx.get("drill_result"),
+                must_insist=bool(lctx.get("must_insist")),
+                student_skipped=bool(lctx.get("student_skipped")),
+                attempts_on_target=int(lctx.get("attempts_on_target") or 0),
+                explicit_lesson_type=bool(lctx.get("explicit_lesson_type")),
+                resuming=bool(lctx.get("resuming")),
+                speech_metrics=lctx.get("speech_metrics"),
+                speed_request=lctx.get("speed_request"),
             ),
         }
     ]
@@ -1764,24 +2170,50 @@ def _build_chat_messages(
             messages.append({"role": "user", "content": row["text_en"]})
         else:
             messages.append(
-                {"role": "assistant", "content": _texto_historico_tutora(row)}
+                {"role": "assistant", "content": _assistant_history_json(row)}
             )
     if opening:
-        # Abertura R3: instrucao sintetica no lugar da fala do aluno —
-        # a tutora gera a primeira mensagem (nada do aluno e salvo).
-        partes = ["[Start the conversation now."]
-        if scenario and scenario in SCENARIOS:
-            cenario = SCENARIOS[scenario]
-            partes.append(
-                f"Scenario: {cenario['titulo_pt']} — goal: {cenario['goal_en']}.]"
+        if lctx.get("resuming"):
+            messages.append(
+                {
+                    "role": "user",
+                    "content": (
+                        "[Resume the voice lesson now. Greet briefly and immediately "
+                        "lead the next step or repeat target as the teacher.]"
+                    ),
+                }
             )
-        elif topic:
-            partes.append(f"Topic: {topic}.]")
         else:
-            partes.append("]")
-        messages.append({"role": "user", "content": " ".join(partes)})
+            # Abertura R3: instrucao sintetica no lugar da fala do aluno —
+            # a tutora gera a primeira mensagem (nada do aluno e salvo).
+            partes = ["[Start the lesson now."]
+            if lctx.get("lesson_type"):
+                partes.append(f"Lesson type: {lctx['lesson_type']}.")
+            if scenario and scenario in SCENARIOS:
+                cenario = SCENARIOS[scenario]
+                partes.append(
+                    f"Scenario: {cenario['titulo_pt']} — goal: {cenario['goal_en']}.]"
+                )
+            elif topic:
+                partes.append(f"Topic: {topic}.]")
+            else:
+                partes.append("]")
+            messages.append({"role": "user", "content": " ".join(partes)})
     else:
-        messages.append({"role": "user", "content": message_en})
+        # O que o LLM VÊ não pode acusar um erro que não existe: se o
+        # drill passou e a única diferença era número em dígito vs
+        # palavra ("6" vs "six"), ele recebe o próprio alvo. A mensagem
+        # salva/exibida continua a fala original do aluno.
+        conteudo_aluno = message_en
+        alvo_drill = (lesson_ctx or {}).get("active_target_en")
+        drill_result = (lesson_ctx or {}).get("drill_result") or {}
+        if (
+            alvo_drill
+            and drill_result.get("passed")
+            and lesson_engine.mesma_fala_normalizada(message_en, alvo_drill)
+        ):
+            conteudo_aluno = alvo_drill
+        messages.append({"role": "user", "content": conteudo_aluno})
     return messages
 
 
@@ -2038,6 +2470,18 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
                 + "."
             ),
         )
+    if (
+        payload.lesson_type is not None
+        and payload.lesson_type not in lesson_engine.LESSON_TYPES
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Tipo de aula não reconhecido. Escolha um de: "
+                + ", ".join(lesson_engine.LESSON_TYPES)
+                + "."
+            ),
+        )
     if payload.opening:
         if payload.message_en:
             raise HTTPException(
@@ -2047,7 +2491,13 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
                     "message_en vazia com opening=true."
                 ),
             )
-        if not (payload.topic or payload.scenario or payload.lesson_unit_id):
+        if not (
+            payload.topic
+            or payload.scenario
+            or payload.lesson_unit_id
+            or payload.lesson_type
+            or payload.session_id is not None
+        ):
             raise HTTPException(
                 status_code=422,
                 detail=(
@@ -2063,6 +2513,34 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
     # Sessao nova so e criada DEPOIS de uma resposta valida do LLM
     # (abaixo): se o LLM estiver fora do ar (502), nada fica salvo —
     # nem sessao orfa vazia, nem mensagem do aluno sem resposta.
+    lesson_ctx = lesson_engine.prepare_turn_context(
+        user_id,
+        session_id,
+        payload.message_en,
+        opening=payload.opening,
+        requested_lesson_type=payload.lesson_type,
+    )
+    lesson_ctx["explicit_lesson_type"] = payload.lesson_type is not None
+    if isinstance(payload.speech_metrics, dict) and payload.speech_metrics:
+        sm = {}
+        for k in ("duration_sec", "active_sec", "word_count", "words_per_sec"):
+            v = payload.speech_metrics.get(k)
+            if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(float(v)):
+                sm[k] = round(float(v), 2)
+        pace = payload.speech_metrics.get("pace")
+        if isinstance(pace, str) and pace in ("fast", "slow", "steady"):
+            sm["pace"] = pace
+        if sm:
+            lesson_ctx["speech_metrics"] = sm
+    if (
+        unit is None
+        and lesson_ctx["lesson_type"] == "aula"
+        and not payload.scenario
+        and not payload.topic
+    ):
+        unit = lesson_engine.pick_active_unit(
+            user_id, _user_nivel(user_id), UNITS_BY_LEVEL
+        )
     due_words = [
         r["en"] for r in db.get_due_vocab(user_id, limit=10) if r["en"]
     ]
@@ -2077,6 +2555,7 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
         scenario=payload.scenario,
         opening=payload.opening,
         conversation_mode=payload.conversation_mode,
+        lesson_ctx=lesson_ctx,
     )
     try:
         result = call_tutor_llm(messages, family=_familia_da_sessao(user_id, session_id))
@@ -2091,19 +2570,86 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
 
     if session_id is None:
         if payload.opening:
-            # Titulo da abertura: cenario > tema > unidade (curto, PT).
+            # Titulo da abertura: cenario > tema > unidade > tipo de aula.
             if payload.scenario:
                 titulo = SCENARIOS[payload.scenario]["titulo_pt"]
             elif payload.topic:
                 titulo = payload.topic
             elif unit is not None:
                 titulo = unit["titulo"]
+            elif payload.lesson_type:
+                titulo = lesson_engine.LESSON_TITLES_PT.get(
+                    payload.lesson_type, "Aula com a Mia"
+                )
             else:
                 titulo = "Nova conversa"
             session = db.create_session(user_id, titulo[:40])
         else:
             session = db.create_session(user_id, payload.message_en[:40])
         session_id = session["id"]
+
+    # Fonte unica da frase: phrase_en.en e target_en NUNCA podem divergir.
+    # Em insistencia, o alvo ativo manda (inclusive sobre phrase_en).
+    phrase_en = result.get("phrase_en")
+    if lesson_ctx.get("must_insist") and lesson_ctx.get("active_target_en"):
+        active_target = str(lesson_ctx.get("active_target_en")).strip()
+        active_pt = str(lesson_ctx.get("active_target_pt") or "").strip()
+        same_en = (
+            isinstance(phrase_en, dict)
+            and (phrase_en.get("en") or "").strip().casefold()
+            == active_target.casefold()
+        )
+        if not same_en:
+            pt = ""
+            if isinstance(phrase_en, dict):
+                pt = str(phrase_en.get("pt") or "").strip()
+            phrase_en = {"en": active_target, "pt": active_pt or pt}
+        result["phrase_en"] = phrase_en
+        result["target_en"] = active_target
+    elif isinstance(phrase_en, dict) and phrase_en.get("en"):
+        result["target_en"] = str(phrase_en["en"]).strip()
+
+    next_state = lesson_engine.compute_next_state(lesson_ctx, result)
+    lesson_engine.save_lesson_state(user_id, session_id, next_state)
+    final_target_en = next_state.get("target_en")
+    if (
+        isinstance(phrase_en, dict)
+        and final_target_en
+        and str(phrase_en.get("en") or "").strip().casefold()
+        != str(final_target_en).strip().casefold()
+    ):
+        phrase_en = {
+            "en": final_target_en,
+            "pt": phrase_en.get("pt") or next_state.get("target_pt") or "",
+        }
+    if lesson_ctx.get("must_insist") and final_target_en and not phrase_en:
+        phrase_en = {
+            "en": final_target_en,
+            "pt": next_state.get("target_pt") or "",
+        }
+
+    # Velocidade: pedido explicito (ou speech_speed do LLM) vale para os
+    # DOIS idiomas; erro/insistencia desacelera o modelo; alvo padrao fala
+    # devagar; e o PT tambem tem piso lento para iniciantes.
+    req_speed = None if payload.opening else lesson_ctx.get("speed_request")
+    if req_speed is None and not payload.opening:
+        req_speed = lesson_engine.detect_speed_request(payload.message_en)
+    requested_speech_speed = None
+    if req_speed is not None:
+        en_speech_speed = req_speed
+        pt_speech_speed = req_speed
+        requested_speech_speed = req_speed
+    elif lesson_ctx.get("must_insist"):
+        # A correcao NAO forca lentidao: quem controla o ritmo e o aluno
+        # (pedido explicito) ou o botao de velocidade.
+        en_speech_speed = None
+        pt_speech_speed = None
+    elif final_target_en:
+        en_speech_speed = None
+        pt_speech_speed = None
+    else:
+        en_speech_speed = None
+        pt_speech_speed = None
 
     # R6: modo efetivo deste turno + persistencia da troca vinda no
     # payload DEPOIS de resposta valida do LLM (502 nao grava nada).
@@ -2118,7 +2664,6 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
     force_pt = (not payload.opening) and pediu_portugues(payload.message_en)
     reply_en = result.get("reply_en")
     reply_pt = result.get("reply_pt")
-    phrase_en = result.get("phrase_en")
     # Idioma PRINCIPAL deste turno: aprender/override -> PT; demais EN.
     # Se o lado preferido veio null, o outro lado vira o principal.
     quer_pt = modo_turno == "aprender" or force_pt
@@ -2222,6 +2767,25 @@ def _process_chat_fresh(user_id: int, payload: ChatRequest, session_id) -> dict:
         "level_suggestion_applied": False,
         "user_message_id": user_row["id"] if user_row is not None else None,
         "assistant_message_id": assistant_row["id"],
+        "mood": result.get("mood"),
+        "gesture": result.get("gesture"),
+        "gesture_map": result.get("gesture_map") or [],
+        "voice_style": result.get("voice_style"),
+        "voice_direction": result.get("voice_direction"),
+        "voice_tags": result.get("voice_tags") or {},
+        "speech_speed": result.get("speech_speed"),
+        "en_speech_speed": en_speech_speed,
+        "pt_speech_speed": pt_speech_speed,
+        "requested_speech_speed": requested_speech_speed,
+        "lesson_type": next_state["lesson_type"],
+        "lesson_stage": next_state["stage"],
+        "lesson_stage_label": lesson_engine.STAGE_LABELS_PT.get(
+            next_state["stage"]
+        ),
+        "target_en": final_target_en,
+        "drill_result": lesson_ctx.get("drill_result"),
+        "must_insist": bool(lesson_ctx.get("must_insist")),
+        "attempts_on_target": int(next_state.get("attempts_on_target") or 0),
     }
 
 
